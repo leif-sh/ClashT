@@ -10,7 +10,10 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_shell::process::CommandEvent;
 
-use crate::{core::process::CoreProcess, error::AppError};
+use crate::{
+    core::{process::CoreProcess, MihomoAdapter},
+    error::AppError,
+};
 
 const CORE_STATUS_CHANGED: &str = "core://status-changed";
 const MAX_RECOVERY_ATTEMPTS: u8 = 3;
@@ -50,16 +53,23 @@ pub struct CoreStatus {
 pub struct CoreManager {
     status: CoreStatus,
     runtime_dir: PathBuf,
+    active_config_path: PathBuf,
     log_path: PathBuf,
     secret: String,
     process: Option<CoreProcess>,
 }
 
 impl CoreManager {
-    pub fn new(runtime_dir: PathBuf, log_path: PathBuf, secret: String) -> Self {
+    pub fn new(
+        runtime_dir: PathBuf,
+        active_config_path: PathBuf,
+        log_path: PathBuf,
+        secret: String,
+    ) -> Self {
         Self {
             status: CoreStatus::default(),
             runtime_dir,
+            active_config_path,
             log_path,
             secret,
             process: None,
@@ -78,11 +88,17 @@ impl CoreManager {
             });
         }
 
+        self.ensure_active_config()?;
         if reset_attempts {
             self.status.restart_attempts = 0;
         }
         self.transition(CorePhase::Starting)?;
-        let (process, receiver) = match CoreProcess::spawn(app, &self.runtime_dir, &self.secret) {
+        let (process, receiver) = match CoreProcess::spawn(
+            app,
+            &self.runtime_dir,
+            &self.active_config_path,
+            &self.secret,
+        ) {
             Ok(result) => result,
             Err(error) => {
                 self.record_error(error.to_string());
@@ -143,6 +159,23 @@ impl CoreManager {
             self.stop()?;
         }
         self.start(app, reset_attempts)
+    }
+
+    #[allow(dead_code)]
+    pub fn test_config(&self, app: &AppHandle, path: &Path) -> Result<(), AppError> {
+        MihomoAdapter::test_config(app, &self.runtime_dir, path)
+    }
+
+    #[allow(dead_code)]
+    pub fn reload_active_config(&self) -> Result<(), AppError> {
+        self.process
+            .as_ref()
+            .ok_or(AppError::CoreReloadFailed)?
+            .reload_config(&self.active_config_path)
+    }
+
+    fn ensure_active_config(&self) -> Result<(), AppError> {
+        MihomoAdapter::from_config(&self.active_config_path, &self.secret).map(|_| ())
     }
 
     pub fn transition(&mut self, target: CorePhase) -> Result<CoreStatus, AppError> {
@@ -245,8 +278,10 @@ fn schedule_recovery(app: AppHandle, mut attempt: u8) {
         if let Ok(manager) = app.state::<Mutex<CoreManager>>().lock() {
             let _ = app.emit(CORE_STATUS_CHANGED, manager.status());
         }
-        if result.is_ok() {
-            break;
+        match result {
+            Ok(_) => break,
+            Err(error) if !should_retry_recovery(&error) => break,
+            Err(_) => {}
         }
 
         let next = app
@@ -259,6 +294,13 @@ fn schedule_recovery(app: AppHandle, mut attempt: u8) {
             None => break,
         }
     });
+}
+
+fn should_retry_recovery(error: &AppError) -> bool {
+    !matches!(
+        error,
+        AppError::ProfileRequired | AppError::InvalidRuntimeConfig | AppError::CoreConfigTestFailed
+    )
 }
 
 fn append_core_log(path: &Path, stream: &str, bytes: &[u8], secret: &str) {
@@ -296,7 +338,8 @@ impl CorePhase {
 
 #[cfg(test)]
 mod tests {
-    use super::{append_core_log, CoreManager, CorePhase};
+    use super::{append_core_log, should_retry_recovery, CoreManager, CorePhase};
+    use crate::error::AppError;
     use std::{
         fs,
         path::PathBuf,
@@ -306,6 +349,7 @@ mod tests {
     fn manager() -> CoreManager {
         CoreManager::new(
             PathBuf::from("runtime"),
+            PathBuf::from("runtime/active.yaml"),
             PathBuf::from("logs/mihomo.log"),
             "secret".to_string(),
         )
@@ -368,5 +412,22 @@ mod tests {
         assert!(!contents.contains("private-value"));
         assert!(contents.contains("[REDACTED]"));
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn missing_profile_does_not_enter_recovery() {
+        assert!(!should_retry_recovery(&AppError::ProfileRequired));
+        assert!(should_retry_recovery(&AppError::CoreLaunchFailed));
+    }
+
+    #[test]
+    fn missing_profile_keeps_the_core_stopped() {
+        let manager = manager();
+
+        let error = manager.ensure_active_config().unwrap_err();
+
+        assert!(matches!(error, AppError::ProfileRequired));
+        assert_eq!(manager.status().phase, CorePhase::Stopped);
+        assert_eq!(manager.status().restart_attempts, 0);
     }
 }

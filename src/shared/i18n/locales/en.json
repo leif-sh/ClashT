@@ -1,7 +1,7 @@
 {
   "app": {
-    "stage": "Stage 1",
-    "foundationNote": "Application foundation and core management"
+    "stage": "Stage 2",
+    "foundationNote": "Subscriptions and profiles"
   },
   "navigation": {
     "label": "Primary navigation",
@@ -9,9 +9,9 @@
     "settings": "Settings"
   },
   "dashboard": {
-    "eyebrow": "CLASHZ / FOUNDATION",
+    "eyebrow": "CLASHZ / PROFILES",
     "title": "Runtime overview",
-    "description": "Stage 1 establishes the desktop foundation and reliable core lifecycle boundaries."
+    "description": "Stage 2 runs mihomo from validated profiles. The core remains stopped until a profile is available."
   },
   "core": {
     "eyebrow": "CORE LIFECYCLE",
@@ -25,7 +25,7 @@
     },
     "restartAttempts": "Recovery attempts",
     "lastError": "Latest error",
-    "foundationWarning": "ClashZ manages the core process. Its Controller is loopback-only and protected by a random Secret.",
+    "foundationWarning": "The core only uses a validated active profile. Starting it without a profile leaves it stopped.",
     "start": "Start core",
     "stop": "Stop core",
     "restart": "Restart core"
@@ -67,6 +67,10 @@
     "core_launch_failed": "The mihomo core could not be launched.",
     "core_health_failed": "The mihomo Controller did not become healthy in time.",
     "core_stop_failed": "The mihomo core could not be stopped.",
+    "profile_required": "Add a subscription or import a valid local profile first.",
+    "invalid_runtime_config": "The active profile is not safe to run.",
+    "core_config_test_failed": "Mihomo rejected the candidate profile.",
+    "core_reload_failed": "Mihomo could not reload the active profile.",
     "path_unavailable": "The application directory is unavailable.",
     "file_access": "Application storage cannot be accessed.",
     "invalid_settings": "The settings payload is invalid.",

@@ -15,6 +15,16 @@ pub enum AppError {
     CoreHealthFailed,
     #[error("failed to stop mihomo core")]
     CoreStopFailed,
+    #[error("a valid profile is required")]
+    ProfileRequired,
+    #[error("the active runtime configuration is invalid")]
+    InvalidRuntimeConfig,
+    #[error("mihomo rejected the candidate configuration")]
+    #[allow(dead_code)]
+    CoreConfigTestFailed,
+    #[error("mihomo could not reload the active configuration")]
+    #[allow(dead_code)]
+    CoreReloadFailed,
     #[error("application path is unavailable: {0}")]
     PathUnavailable(String),
     #[error("failed to access application file")]
@@ -44,6 +54,10 @@ impl From<AppError> for CommandError {
             AppError::CoreLaunchFailed => "core_launch_failed",
             AppError::CoreHealthFailed => "core_health_failed",
             AppError::CoreStopFailed => "core_stop_failed",
+            AppError::ProfileRequired => "profile_required",
+            AppError::InvalidRuntimeConfig => "invalid_runtime_config",
+            AppError::CoreConfigTestFailed => "core_config_test_failed",
+            AppError::CoreReloadFailed => "core_reload_failed",
             AppError::PathUnavailable(_) => "path_unavailable",
             AppError::FileAccess(_) => "file_access",
             AppError::InvalidSettings => "invalid_settings",
@@ -56,6 +70,12 @@ impl From<AppError> for CommandError {
             AppError::CoreLaunchFailed => "mihomo core could not be launched".to_string(),
             AppError::CoreHealthFailed => "mihomo controller did not become healthy".to_string(),
             AppError::CoreStopFailed => "mihomo core could not be stopped".to_string(),
+            AppError::ProfileRequired => {
+                "add or import a valid profile before starting mihomo".to_string()
+            }
+            AppError::InvalidRuntimeConfig => "the active profile is not safe to run".to_string(),
+            AppError::CoreConfigTestFailed => "mihomo rejected the candidate profile".to_string(),
+            AppError::CoreReloadFailed => "mihomo could not reload the active profile".to_string(),
             AppError::PathUnavailable(_) => "application directory is unavailable".to_string(),
             AppError::FileAccess(_) => "application storage is unavailable".to_string(),
             AppError::SecretGeneration => "controller secret could not be prepared".to_string(),
@@ -86,5 +106,16 @@ mod tests {
 
         assert_eq!(error.code, "core_already_stopped");
         assert_eq!(error.message, "core is already stopped");
+    }
+
+    #[test]
+    fn exposes_profile_required_without_a_private_path() {
+        let error = CommandError::from(AppError::ProfileRequired);
+
+        assert_eq!(error.code, "profile_required");
+        assert_eq!(
+            error.message,
+            "add or import a valid profile before starting mihomo"
+        );
     }
 }

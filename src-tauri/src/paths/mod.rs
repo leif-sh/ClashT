@@ -47,6 +47,24 @@ impl AppPaths {
         self.data.join("controller.secret")
     }
 
+    pub fn profiles_dir(&self) -> PathBuf {
+        self.data.join("profiles")
+    }
+
+    #[allow(dead_code)]
+    pub fn profile_index_file(&self) -> PathBuf {
+        self.profiles_dir().join("index.json")
+    }
+
+    pub fn active_config_file(&self) -> PathBuf {
+        self.runtime.join("active.yaml")
+    }
+
+    #[allow(dead_code)]
+    pub fn previous_active_config_file(&self) -> PathBuf {
+        self.runtime.join("previous-active.yaml")
+    }
+
     fn create_all(&self) -> Result<(), AppError> {
         for path in [
             &self.root,
@@ -55,6 +73,7 @@ impl AppPaths {
             &self.logs,
             &self.cache,
             &self.runtime,
+            &self.profiles_dir(),
         ] {
             create_directory(path)?;
         }
@@ -96,6 +115,19 @@ mod tests {
         assert!(paths.logs.is_dir());
         assert!(paths.cache.is_dir());
         assert!(paths.runtime.is_dir());
+        assert!(paths.profiles_dir().is_dir());
+        assert_eq!(
+            paths.profile_index_file(),
+            paths.data.join("profiles").join("index.json")
+        );
+        assert_eq!(
+            paths.active_config_file(),
+            paths.runtime.join("active.yaml")
+        );
+        assert_eq!(
+            paths.previous_active_config_file(),
+            paths.runtime.join("previous-active.yaml")
+        );
         fs::remove_dir_all(root).unwrap();
     }
 }

@@ -65,6 +65,51 @@ fn sidecar_survives_fifty_start_stop_cycles() {
     }
 }
 
+#[test]
+fn sidecar_accepts_valid_config_and_rejects_invalid_config() {
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let binary = manifest_dir
+        .join("binaries")
+        .join("mihomo-x86_64-pc-windows-msvc.exe");
+    let runtime = std::env::temp_dir().join(format!(
+        "clashz-mihomo-config-test-{}-{}",
+        std::process::id(),
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    fs::create_dir_all(&runtime).unwrap();
+
+    let valid = runtime.join("valid.yaml");
+    fs::write(
+        &valid,
+        "mixed-port: 7890\nexternal-controller: 127.0.0.1:9090\nsecret: test\nrules:\n  - MATCH,DIRECT\n",
+    )
+    .unwrap();
+    let invalid = runtime.join("invalid.yaml");
+    fs::write(&invalid, "proxies: [").unwrap();
+
+    let valid_status = Command::new(&binary)
+        .args(["-t", "-d", runtime.to_str().unwrap(), "-f"])
+        .arg(&valid)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .unwrap();
+    let invalid_status = Command::new(&binary)
+        .args(["-t", "-d", runtime.to_str().unwrap(), "-f"])
+        .arg(&invalid)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .unwrap();
+
+    assert!(valid_status.success());
+    assert!(!invalid_status.success());
+    fs::remove_dir_all(runtime).unwrap();
+}
+
 fn start_sidecar(label: &str, secret: &str) -> (ChildGuard, PathBuf, Client, String) {
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let binary = manifest_dir

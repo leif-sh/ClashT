@@ -26,7 +26,7 @@ fn build_app_info(core_installed: bool, controller_secret_ready: bool) -> AppInf
     AppInfo {
         name: "ClashZ",
         version: env!("CARGO_PKG_VERSION"),
-        stage: "stage_1",
+        stage: "stage_2",
         core_installed,
         controller_secret_ready,
     }
@@ -41,7 +41,7 @@ mod tests {
         let info = build_app_info(false, true);
 
         assert_eq!(info.name, "ClashZ");
-        assert_eq!(info.stage, "stage_1");
+        assert_eq!(info.stage, "stage_2");
         assert!(!info.core_installed);
         assert!(info.controller_secret_ready);
     }

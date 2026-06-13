@@ -38,6 +38,7 @@ pub fn run() {
             let secret = ControllerSecret::load_or_create(paths.controller_secret_file())?;
             let core = CoreManager::new(
                 paths.runtime.clone(),
+                paths.active_config_file(),
                 paths.logs.join("mihomo.log"),
                 secret.value().to_owned(),
             );

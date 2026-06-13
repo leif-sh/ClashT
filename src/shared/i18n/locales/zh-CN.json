@@ -1,7 +1,7 @@
 {
   "app": {
-    "stage": "阶段 1",
-    "foundationNote": "应用骨架与核心管理"
+    "stage": "阶段 2",
+    "foundationNote": "订阅与 Profile"
   },
   "navigation": {
     "label": "主导航",
@@ -9,9 +9,9 @@
     "settings": "设置"
   },
   "dashboard": {
-    "eyebrow": "CLASHZ / FOUNDATION",
+    "eyebrow": "CLASHZ / PROFILES",
     "title": "运行概览",
-    "description": "阶段 1 正在建立稳定的桌面应用骨架和核心生命周期边界。"
+    "description": "阶段 2 将由已校验的 Profile 驱动 mihomo；添加 Profile 前核心保持停止。"
   },
   "core": {
     "eyebrow": "CORE LIFECYCLE",
@@ -25,7 +25,7 @@
     },
     "restartAttempts": "恢复次数",
     "lastError": "最近错误",
-    "foundationWarning": "核心由 ClashZ 受控启动，Controller 仅监听回环地址并使用随机 Secret。",
+    "foundationWarning": "核心只使用已校验的活动 Profile。尚未添加 Profile 时，启动操作会保持核心停止。",
     "start": "启动核心",
     "stop": "停止核心",
     "restart": "重启核心"
@@ -67,6 +67,10 @@
     "core_launch_failed": "mihomo 核心启动失败。",
     "core_health_failed": "mihomo Controller 未能在限定时间内就绪。",
     "core_stop_failed": "mihomo 核心停止失败。",
+    "profile_required": "请先添加订阅或导入有效的本地 Profile。",
+    "invalid_runtime_config": "当前活动 Profile 不符合安全运行要求。",
+    "core_config_test_failed": "mihomo 未通过候选 Profile 的配置检查。",
+    "core_reload_failed": "mihomo 无法热加载当前活动 Profile。",
     "path_unavailable": "应用目录不可用。",
     "file_access": "无法读写应用存储。",
     "invalid_settings": "设置内容无效。",

@@ -1,12 +1,9 @@
 use std::{
-    fs,
-    net::TcpListener,
-    path::{Path, PathBuf},
+    path::Path,
     thread,
     time::{Duration, Instant},
 };
 
-use reqwest::blocking::Client;
 use tauri::AppHandle;
 use tauri_plugin_shell::{
     process::{CommandChild, CommandEvent},
@@ -15,25 +12,23 @@ use tauri_plugin_shell::{
 
 #[cfg(target_os = "windows")]
 use crate::core::windows_job::ProcessJob;
-use crate::error::AppError;
+use crate::{core::MihomoAdapter, error::AppError};
 
 pub struct CoreProcess {
     child: CommandChild,
     #[cfg(target_os = "windows")]
     _job: ProcessJob,
-    controller_url: String,
-    secret: String,
+    adapter: MihomoAdapter,
 }
 
 impl CoreProcess {
     pub fn spawn(
         app: &AppHandle,
         runtime_dir: &Path,
+        config_path: &Path,
         secret: &str,
     ) -> Result<(Self, tauri::async_runtime::Receiver<CommandEvent>), AppError> {
-        let controller_port = available_port()?;
-        let mixed_port = available_port()?;
-        let config_path = write_runtime_config(runtime_dir, secret, controller_port, mixed_port)?;
+        let adapter = MihomoAdapter::from_config(config_path, secret)?;
 
         let (receiver, child) = app
             .shell()
@@ -62,8 +57,7 @@ impl CoreProcess {
                 child,
                 #[cfg(target_os = "windows")]
                 _job: job,
-                controller_url: format!("http://127.0.0.1:{controller_port}"),
-                secret: secret.to_owned(),
+                adapter,
             },
             receiver,
         ))
@@ -74,19 +68,10 @@ impl CoreProcess {
     }
 
     pub fn wait_until_healthy(&self, timeout: Duration) -> Result<(), AppError> {
-        let client = Client::builder()
-            .no_proxy()
-            .timeout(Duration::from_millis(500))
-            .build()
-            .map_err(|_| AppError::CoreHealthFailed)?;
         let deadline = Instant::now() + timeout;
 
         while Instant::now() < deadline {
-            let response = client
-                .get(format!("{}/version", self.controller_url))
-                .bearer_auth(&self.secret)
-                .send();
-            if response.is_ok_and(|response| response.status().is_success()) {
+            if self.adapter.health().is_ok() {
                 return Ok(());
             }
             thread::sleep(Duration::from_millis(100));
@@ -98,41 +83,9 @@ impl CoreProcess {
     pub fn kill(self) -> Result<(), AppError> {
         self.child.kill().map_err(|_| AppError::CoreStopFailed)
     }
-}
 
-fn available_port() -> Result<u16, AppError> {
-    let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(|_| AppError::CoreLaunchFailed)?;
-    listener
-        .local_addr()
-        .map(|address| address.port())
-        .map_err(|_| AppError::CoreLaunchFailed)
-}
-
-fn write_runtime_config(
-    runtime_dir: &Path,
-    secret: &str,
-    controller_port: u16,
-    mixed_port: u16,
-) -> Result<PathBuf, AppError> {
-    fs::create_dir_all(runtime_dir)?;
-    let path = runtime_dir.join("mihomo-runtime.json");
-    let temporary = runtime_dir.join("mihomo-runtime.json.tmp");
-    let config = serde_json::json!({
-        "mixed-port": mixed_port,
-        "external-controller": format!("127.0.0.1:{controller_port}"),
-        "secret": secret,
-        "mode": "rule",
-        "log-level": "info",
-        "ipv6": false,
-        "proxies": [],
-        "proxy-groups": [],
-        "rules": ["MATCH,DIRECT"]
-    });
-    let bytes = serde_json::to_vec_pretty(&config).map_err(|_| AppError::CoreLaunchFailed)?;
-    fs::write(&temporary, bytes)?;
-    if path.exists() {
-        fs::remove_file(&path)?;
+    #[allow(dead_code)]
+    pub fn reload_config(&self, path: &Path) -> Result<(), AppError> {
+        self.adapter.reload_config(path)
     }
-    fs::rename(temporary, &path)?;
-    Ok(path)
 }
