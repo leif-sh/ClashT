@@ -1,18 +1,83 @@
 mod commands;
 mod core;
+mod desktop;
 mod error;
+mod paths;
+mod security;
+mod settings;
 
 use std::sync::Mutex;
+use tauri::Manager;
 
+use commands::core::{run_from_app, CoreOperation};
 use core::CoreManager;
+use desktop::{handle_close_request, setup_tray, show_main_window};
+use paths::AppPaths;
+use security::ControllerSecret;
+use settings::SettingsRepository;
 
 pub fn run() {
-    tauri::Builder::default()
-        .manage(Mutex::new(CoreManager::default()))
+    let application = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            let _ = show_main_window(app);
+        }))
+        .plugin(tauri_plugin_shell::init())
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(
+                    tauri_plugin_window_state::StateFlags::POSITION
+                        | tauri_plugin_window_state::StateFlags::SIZE
+                        | tauri_plugin_window_state::StateFlags::MAXIMIZED,
+                )
+                .build(),
+        )
+        .setup(|app| {
+            let paths = AppPaths::discover(app.handle())?;
+            let settings = SettingsRepository::load(paths.settings_file())?;
+            let start_core_on_launch = settings.get().start_core_on_launch;
+            let secret = ControllerSecret::load_or_create(paths.controller_secret_file())?;
+            let core = CoreManager::new(
+                paths.runtime.clone(),
+                paths.logs.join("mihomo.log"),
+                secret.value().to_owned(),
+            );
+
+            app.manage(paths);
+            app.manage(secret);
+            app.manage(Mutex::new(settings));
+            app.manage(Mutex::new(core));
+            setup_tray(app)?;
+            if start_core_on_launch {
+                let handle = app.handle().clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    let _ = run_from_app(&handle, CoreOperation::Start);
+                });
+            }
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                handle_close_request(window, api);
+            }
+        })
         .invoke_handler(tauri::generate_handler![
-            commands::get_core_status,
-            commands::simulate_core_transition
+            commands::app::get_app_info,
+            commands::settings::get_app_settings,
+            commands::settings::update_app_settings,
+            commands::core::get_core_status,
+            commands::core::start_core,
+            commands::core::stop_core,
+            commands::core::restart_core,
+            commands::window::show_main,
+            commands::window::hide_main,
+            commands::window::quit_app,
         ])
-        .run(tauri::generate_context!())
-        .expect("failed to run ClashZ");
+        .build(tauri::generate_context!())
+        .expect("failed to build ClashZ");
+
+    application.run(|app, event| {
+        if let tauri::RunEvent::ExitRequested { .. } = event {
+            let _ = run_from_app(app, CoreOperation::Stop);
+        }
+    });
 }

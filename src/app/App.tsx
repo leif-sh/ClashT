@@ -1,0 +1,18 @@
+import { Navigate, Route, Routes } from "react-router-dom";
+import { AppShell } from "../features/app-shell/AppShell";
+import { DashboardPage } from "../pages/dashboard/DashboardPage";
+import { SettingsPage } from "../pages/settings/SettingsPage";
+import { NotFoundPage } from "../pages/not-found/NotFoundPage";
+
+export function App() {
+  return (
+    <Routes>
+      <Route element={<AppShell />}>
+        <Route index element={<Navigate to="/dashboard" replace />} />
+        <Route path="/dashboard" element={<DashboardPage />} />
+        <Route path="/settings" element={<SettingsPage />} />
+        <Route path="*" element={<NotFoundPage />} />
+      </Route>
+    </Routes>
+  );
+}

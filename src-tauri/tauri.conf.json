@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "ClashZ 技术验证",
+        "title": "ClashZ",
         "width": 960,
         "height": 680,
         "minWidth": 720,
@@ -26,7 +26,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
-    "icon": []
+    "icon": ["icons/icon.ico", "icons/icon.png"],
+    "externalBin": ["binaries/mihomo"]
   }
 }
-

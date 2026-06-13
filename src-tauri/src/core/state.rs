@@ -1,6 +1,20 @@
-use serde::{Deserialize, Serialize};
+use std::{
+    fs::{self, OpenOptions},
+    io::Write,
+    path::{Path, PathBuf},
+    sync::Mutex,
+    time::Duration,
+};
 
-use crate::error::AppError;
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter, Manager};
+use tauri_plugin_shell::process::CommandEvent;
+
+use crate::{core::process::CoreProcess, error::AppError};
+
+const CORE_STATUS_CHANGED: &str = "core://status-changed";
+const MAX_RECOVERY_ATTEMPTS: u8 = 3;
+const MAX_LOG_SIZE: u64 = 5 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -33,14 +47,102 @@ pub struct CoreStatus {
     pub restart_attempts: u8,
 }
 
-#[derive(Debug, Default)]
 pub struct CoreManager {
     status: CoreStatus,
+    runtime_dir: PathBuf,
+    log_path: PathBuf,
+    secret: String,
+    process: Option<CoreProcess>,
 }
 
 impl CoreManager {
+    pub fn new(runtime_dir: PathBuf, log_path: PathBuf, secret: String) -> Self {
+        Self {
+            status: CoreStatus::default(),
+            runtime_dir,
+            log_path,
+            secret,
+            process: None,
+        }
+    }
+
     pub fn status(&self) -> CoreStatus {
         self.status.clone()
+    }
+
+    pub fn start(&mut self, app: &AppHandle, reset_attempts: bool) -> Result<CoreStatus, AppError> {
+        if matches!(self.status.phase, CorePhase::Starting | CorePhase::Running) {
+            return Err(AppError::InvalidTransition {
+                from: self.status.phase.to_string(),
+                to: CorePhase::Starting.to_string(),
+            });
+        }
+
+        if reset_attempts {
+            self.status.restart_attempts = 0;
+        }
+        self.transition(CorePhase::Starting)?;
+        let (process, receiver) = match CoreProcess::spawn(app, &self.runtime_dir, &self.secret) {
+            Ok(result) => result,
+            Err(error) => {
+                self.record_error(error.to_string());
+                return Err(error);
+            }
+        };
+        let pid = process.pid();
+        self.process = Some(process);
+
+        if let Err(error) = self
+            .process
+            .as_ref()
+            .expect("core process was just stored")
+            .wait_until_healthy(Duration::from_secs(5))
+        {
+            if let Some(process) = self.process.take() {
+                let _ = process.kill();
+            }
+            self.record_error(error.to_string());
+            return Err(error);
+        }
+
+        self.transition(CorePhase::Running)?;
+        monitor_process(
+            app.clone(),
+            receiver,
+            pid,
+            self.log_path.clone(),
+            self.secret.clone(),
+        );
+        Ok(self.status())
+    }
+
+    pub fn stop(&mut self) -> Result<CoreStatus, AppError> {
+        match self.status.phase {
+            CorePhase::Stopped => Err(AppError::CoreAlreadyStopped),
+            CorePhase::Stopping => Err(AppError::InvalidTransition {
+                from: self.status.phase.to_string(),
+                to: CorePhase::Stopped.to_string(),
+            }),
+            CorePhase::Starting | CorePhase::Running => {
+                self.transition(CorePhase::Stopping)?;
+                if let Some(process) = self.process.take() {
+                    process.kill()?;
+                }
+                self.transition(CorePhase::Stopped)
+            }
+            CorePhase::Error => self.transition(CorePhase::Stopped),
+        }
+    }
+
+    pub fn restart(
+        &mut self,
+        app: &AppHandle,
+        reset_attempts: bool,
+    ) -> Result<CoreStatus, AppError> {
+        if self.status.phase != CorePhase::Stopped {
+            self.stop()?;
+        }
+        self.start(app, reset_attempts)
     }
 
     pub fn transition(&mut self, target: CorePhase) -> Result<CoreStatus, AppError> {
@@ -54,9 +156,129 @@ impl CoreManager {
         self.status.phase = target;
         self.status.last_error =
             (target == CorePhase::Error).then(|| "simulated core failure".to_string());
-
         Ok(self.status())
     }
+
+    fn record_error(&mut self, message: String) {
+        self.status.phase = CorePhase::Error;
+        self.status.last_error = Some(message);
+    }
+
+    fn handle_termination(
+        &mut self,
+        pid: u32,
+        code: Option<i32>,
+    ) -> Option<(CoreStatus, Option<u8>)> {
+        if self
+            .process
+            .as_ref()
+            .is_some_and(|process| process.pid() == pid)
+        {
+            self.process = None;
+        }
+
+        if matches!(self.status.phase, CorePhase::Starting | CorePhase::Running) {
+            self.record_error(format!("mihomo exited unexpectedly with code {code:?}"));
+            let retry = self.next_recovery_attempt();
+            Some((self.status(), retry))
+        } else {
+            None
+        }
+    }
+
+    fn next_recovery_attempt(&mut self) -> Option<u8> {
+        if self.status.restart_attempts >= MAX_RECOVERY_ATTEMPTS {
+            None
+        } else {
+            self.status.restart_attempts += 1;
+            Some(self.status.restart_attempts)
+        }
+    }
+}
+
+fn monitor_process(
+    app: AppHandle,
+    mut receiver: tauri::async_runtime::Receiver<CommandEvent>,
+    pid: u32,
+    log_path: PathBuf,
+    secret: String,
+) {
+    tauri::async_runtime::spawn(async move {
+        while let Some(event) = receiver.recv().await {
+            match event {
+                CommandEvent::Stdout(line) => append_core_log(&log_path, "stdout", &line, &secret),
+                CommandEvent::Stderr(line) => append_core_log(&log_path, "stderr", &line, &secret),
+                CommandEvent::Error(message) => {
+                    append_core_log(&log_path, "error", message.as_bytes(), &secret);
+                }
+                CommandEvent::Terminated(payload) => {
+                    let outcome = app
+                        .state::<Mutex<CoreManager>>()
+                        .lock()
+                        .ok()
+                        .and_then(|mut manager| manager.handle_termination(pid, payload.code));
+                    if let Some((status, retry)) = outcome {
+                        let _ = app.emit(CORE_STATUS_CHANGED, status);
+                        if let Some(attempt) = retry {
+                            schedule_recovery(app.clone(), attempt);
+                        }
+                    }
+                    break;
+                }
+                _ => {}
+            }
+        }
+    });
+}
+
+fn schedule_recovery(app: AppHandle, mut attempt: u8) {
+    tauri::async_runtime::spawn_blocking(move || loop {
+        std::thread::sleep(Duration::from_secs(u64::from(attempt)));
+        let result = {
+            let manager = app.state::<Mutex<CoreManager>>();
+            manager
+                .lock()
+                .map_err(|_| AppError::StateUnavailable)
+                .and_then(|mut manager| manager.start(&app, false))
+        };
+
+        if let Ok(manager) = app.state::<Mutex<CoreManager>>().lock() {
+            let _ = app.emit(CORE_STATUS_CHANGED, manager.status());
+        }
+        if result.is_ok() {
+            break;
+        }
+
+        let next = app
+            .state::<Mutex<CoreManager>>()
+            .lock()
+            .ok()
+            .and_then(|mut manager| manager.next_recovery_attempt());
+        match next {
+            Some(next_attempt) => attempt = next_attempt,
+            None => break,
+        }
+    });
+}
+
+fn append_core_log(path: &Path, stream: &str, bytes: &[u8], secret: &str) {
+    let result = (|| -> std::io::Result<()> {
+        if fs::metadata(path).is_ok_and(|metadata| metadata.len() >= MAX_LOG_SIZE) {
+            let rotated = path.with_extension("log.1");
+            if rotated.exists() {
+                fs::remove_file(&rotated)?;
+            }
+            fs::rename(path, rotated)?;
+        }
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let mut file = OpenOptions::new().create(true).append(true).open(path)?;
+        let line = String::from_utf8_lossy(bytes).replace(secret, "[REDACTED]");
+        writeln!(file, "[{stream}] {line}")?;
+        Ok(())
+    })();
+    let _ = result;
 }
 
 impl CorePhase {
@@ -74,12 +296,24 @@ impl CorePhase {
 
 #[cfg(test)]
 mod tests {
-    use super::{CoreManager, CorePhase};
+    use super::{append_core_log, CoreManager, CorePhase};
+    use std::{
+        fs,
+        path::PathBuf,
+        time::{SystemTime, UNIX_EPOCH},
+    };
+
+    fn manager() -> CoreManager {
+        CoreManager::new(
+            PathBuf::from("runtime"),
+            PathBuf::from("logs/mihomo.log"),
+            "secret".to_string(),
+        )
+    }
 
     #[test]
     fn follows_the_normal_lifecycle() {
-        let mut manager = CoreManager::default();
-
+        let mut manager = manager();
         assert_eq!(
             manager.transition(CorePhase::Starting).unwrap().phase,
             CorePhase::Starting
@@ -100,10 +334,8 @@ mod tests {
 
     #[test]
     fn rejects_invalid_transitions_without_changing_state() {
-        let mut manager = CoreManager::default();
-
+        let mut manager = manager();
         let error = manager.transition(CorePhase::Running).unwrap_err();
-
         assert_eq!(
             error.to_string(),
             "invalid core transition: stopped -> running"
@@ -113,12 +345,28 @@ mod tests {
 
     #[test]
     fn records_and_clears_simulated_errors() {
-        let mut manager = CoreManager::default();
-
+        let mut manager = manager();
         let failed = manager.transition(CorePhase::Error).unwrap();
         assert_eq!(failed.last_error.as_deref(), Some("simulated core failure"));
-
         let recovered = manager.transition(CorePhase::Stopped).unwrap();
         assert_eq!(recovered.last_error, None);
+    }
+
+    #[test]
+    fn redacts_controller_secret_from_core_logs() {
+        let root = std::env::temp_dir().join(format!(
+            "clashz-log-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let path = root.join("mihomo.log");
+        append_core_log(&path, "stderr", b"secret=private-value", "private-value");
+        let contents = fs::read_to_string(&path).unwrap();
+        assert!(!contents.contains("private-value"));
+        assert!(contents.contains("[REDACTED]"));
+        fs::remove_dir_all(root).unwrap();
     }
 }

@@ -1,0 +1,101 @@
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+
+use tauri::{AppHandle, Manager};
+
+use crate::error::AppError;
+
+#[derive(Clone, Debug)]
+pub struct AppPaths {
+    pub root: PathBuf,
+    pub config: PathBuf,
+    pub data: PathBuf,
+    pub logs: PathBuf,
+    pub cache: PathBuf,
+    pub runtime: PathBuf,
+}
+
+impl AppPaths {
+    pub fn discover(app: &AppHandle) -> Result<Self, AppError> {
+        let root = app
+            .path()
+            .app_data_dir()
+            .map_err(|error| AppError::PathUnavailable(error.to_string()))?;
+        Self::from_root(root)
+    }
+
+    pub fn from_root(root: PathBuf) -> Result<Self, AppError> {
+        let paths = Self {
+            config: root.join("config"),
+            data: root.join("data"),
+            logs: root.join("logs"),
+            cache: root.join("cache"),
+            runtime: root.join("runtime"),
+            root,
+        };
+        paths.create_all()?;
+        Ok(paths)
+    }
+
+    pub fn settings_file(&self) -> PathBuf {
+        self.config.join("settings.json")
+    }
+
+    pub fn controller_secret_file(&self) -> PathBuf {
+        self.data.join("controller.secret")
+    }
+
+    fn create_all(&self) -> Result<(), AppError> {
+        for path in [
+            &self.root,
+            &self.config,
+            &self.data,
+            &self.logs,
+            &self.cache,
+            &self.runtime,
+        ] {
+            create_directory(path)?;
+        }
+        Ok(())
+    }
+}
+
+fn create_directory(path: &Path) -> Result<(), AppError> {
+    fs::create_dir_all(path)?;
+    let metadata = fs::metadata(path)?;
+    if !metadata.is_dir() {
+        return Err(AppError::PathUnavailable(path.display().to_string()));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::AppPaths;
+    use std::{
+        fs,
+        time::{SystemTime, UNIX_EPOCH},
+    };
+
+    #[test]
+    fn creates_the_application_directory_layout() {
+        let root = std::env::temp_dir().join(format!(
+            "clashz-paths-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let paths = AppPaths::from_root(root.clone()).unwrap();
+
+        assert!(paths.config.is_dir());
+        assert!(paths.data.is_dir());
+        assert!(paths.logs.is_dir());
+        assert!(paths.cache.is_dir());
+        assert!(paths.runtime.is_dir());
+        fs::remove_dir_all(root).unwrap();
+    }
+}

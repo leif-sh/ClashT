@@ -1,0 +1,78 @@
+{
+  "app": {
+    "stage": "阶段 1",
+    "foundationNote": "应用骨架与核心管理"
+  },
+  "navigation": {
+    "label": "主导航",
+    "dashboard": "概览",
+    "settings": "设置"
+  },
+  "dashboard": {
+    "eyebrow": "CLASHZ / FOUNDATION",
+    "title": "运行概览",
+    "description": "阶段 1 正在建立稳定的桌面应用骨架和核心生命周期边界。"
+  },
+  "core": {
+    "eyebrow": "CORE LIFECYCLE",
+    "title": "mihomo 核心",
+    "phase": {
+      "stopped": "已停止",
+      "starting": "启动中",
+      "running": "运行中",
+      "stopping": "停止中",
+      "error": "错误"
+    },
+    "restartAttempts": "恢复次数",
+    "lastError": "最近错误",
+    "foundationWarning": "核心由 ClashZ 受控启动，Controller 仅监听回环地址并使用随机 Secret。",
+    "start": "启动核心",
+    "stop": "停止核心",
+    "restart": "重启核心"
+  },
+  "settings": {
+    "eyebrow": "PREFERENCES",
+    "title": "基础设置",
+    "description": "基础偏好保存在 Rust 管理的版本化设置文件中。",
+    "theme": "界面主题",
+    "themeDescription": "选择浅色、深色或跟随 Windows 设置。",
+    "themeModes": {
+      "system": "跟随系统",
+      "light": "浅色",
+      "dark": "深色"
+    },
+    "language": "界面语言",
+    "languageDescription": "切换 ClashZ 的显示语言。",
+    "closeToTray": "关闭到托盘",
+    "closeToTrayDescription": "关闭主窗口时保持应用在后台运行。",
+    "startCoreOnLaunch": "启动时运行核心",
+    "startCoreOnLaunchDescription": "ClashZ 启动后自动拉起受管 mihomo 核心。"
+  },
+  "notFound": {
+    "title": "页面不存在",
+    "description": "这个地址还没有对应的 ClashZ 页面。",
+    "back": "返回概览"
+  },
+  "common": {
+    "none": "无",
+    "working": "处理中…",
+    "refresh": "刷新状态",
+    "enabled": "已启用",
+    "disabled": "已关闭"
+  },
+  "errors": {
+    "core_already_stopped": "核心已经停止。",
+    "invalid_transition": "当前状态不允许执行该操作。",
+    "state_unavailable": "核心状态暂时不可用。",
+    "core_launch_failed": "mihomo 核心启动失败。",
+    "core_health_failed": "mihomo Controller 未能在限定时间内就绪。",
+    "core_stop_failed": "mihomo 核心停止失败。",
+    "path_unavailable": "应用目录不可用。",
+    "file_access": "无法读写应用存储。",
+    "invalid_settings": "设置内容无效。",
+    "secret_generation": "无法准备 Controller Secret。",
+    "sensitive_file_permissions": "敏感应用文件没有获得仅限当前用户的访问权限。",
+    "desktop_integration": "桌面集成功能暂时不可用。",
+    "unknown": "无法连接到桌面后端。请在 ClashZ 桌面应用中重试。"
+  }
+}

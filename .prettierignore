@@ -1,0 +1,11 @@
+dist
+node_modules
+src-tauri/gen
+src-tauri/target
+package-lock.json
+src-tauri/Cargo.lock
+.codegraph
+.tools
+docs/clashz-development-plan.md
+docs/stage-0-technical-validation-plan.md
+docs/stage-1-application-foundation-plan.md
