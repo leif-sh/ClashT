@@ -1,0 +1,12 @@
+node_modules/
+dist/
+target/
+src-tauri/target/
+.codegraph/
+.tools/
+node-v*.msi
+node-v*.zip
+rustup-init.exe
+.idea/
+.vscode/
+*.log

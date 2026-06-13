@@ -1,0 +1,148 @@
+:root {
+  color: #f4f7fb;
+  background: #0b0f15;
+  font-family: Bahnschrift, "DIN Alternate", "Segoe UI", sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  background:
+    radial-gradient(circle at 15% 10%, #17314d 0, transparent 32rem),
+    #0b0f15;
+}
+
+button {
+  border: 1px solid #344257;
+  border-radius: 10px;
+  padding: 0.75rem 1rem;
+  color: #e8eef8;
+  background: #17202c;
+  cursor: pointer;
+}
+
+button:hover {
+  border-color: #64b5f6;
+  background: #202d3d;
+}
+
+button.danger:hover {
+  border-color: #ff7b72;
+}
+
+.shell {
+  width: min(880px, calc(100% - 2rem));
+  margin: 0 auto;
+  padding: 4rem 0;
+}
+
+.hero {
+  max-width: 680px;
+}
+
+.eyebrow {
+  color: #64b5f6;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+}
+
+h1 {
+  margin: 0.5rem 0;
+  font-size: clamp(2.2rem, 6vw, 4rem);
+  letter-spacing: -0.05em;
+}
+
+.description,
+.message {
+  color: #9ba9bc;
+  line-height: 1.7;
+}
+
+.status-card {
+  margin-top: 3rem;
+  padding: 1.5rem;
+  border: 1px solid #253246;
+  border-radius: 16px;
+  background: rgb(17 24 34 / 82%);
+  box-shadow: 0 20px 60px rgb(0 0 0 / 30%);
+}
+
+.status-card strong {
+  display: block;
+  margin: 0.75rem 0 1.5rem;
+  font-size: 2rem;
+}
+
+.status-label {
+  color: #9ba9bc;
+}
+
+.status-dot {
+  display: inline-block;
+  width: 0.65rem;
+  height: 0.65rem;
+  margin-right: 0.55rem;
+  border-radius: 50%;
+  background: #758195;
+}
+
+.status-running {
+  background: #4fd69c;
+  box-shadow: 0 0 16px #4fd69c;
+}
+
+.status-starting,
+.status-stopping {
+  background: #ffd166;
+}
+
+.status-error {
+  background: #ff6b6b;
+}
+
+dl {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 1rem;
+  margin: 0;
+}
+
+dl div {
+  padding: 1rem;
+  border-radius: 10px;
+  background: #101720;
+}
+
+dt {
+  color: #7f8da1;
+  font-size: 0.8rem;
+}
+
+dd {
+  margin: 0.35rem 0 0;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 1.5rem;
+}
+
+@media (max-width: 600px) {
+  .shell {
+    padding: 2rem 0;
+  }
+
+  dl {
+    grid-template-columns: 1fr;
+  }
+}
