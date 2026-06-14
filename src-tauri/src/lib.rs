@@ -3,6 +3,7 @@ mod core;
 mod desktop;
 mod error;
 mod paths;
+mod profile;
 mod security;
 mod settings;
 
@@ -13,6 +14,7 @@ use commands::core::{run_from_app, CoreOperation};
 use core::CoreManager;
 use desktop::{handle_close_request, setup_tray, show_main_window};
 use paths::AppPaths;
+use profile::ProfileService;
 use security::ControllerSecret;
 use settings::SettingsRepository;
 
@@ -36,6 +38,7 @@ pub fn run() {
             let settings = SettingsRepository::load(paths.settings_file())?;
             let start_core_on_launch = settings.get().start_core_on_launch;
             let secret = ControllerSecret::load_or_create(paths.controller_secret_file())?;
+            let profiles = ProfileService::load(paths.profiles_dir())?;
             let core = CoreManager::new(
                 paths.runtime.clone(),
                 paths.active_config_file(),
@@ -46,6 +49,7 @@ pub fn run() {
             app.manage(paths);
             app.manage(secret);
             app.manage(Mutex::new(settings));
+            app.manage(Mutex::new(profiles));
             app.manage(Mutex::new(core));
             setup_tray(app)?;
             if start_core_on_launch {

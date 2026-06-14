@@ -37,6 +37,24 @@ pub enum AppError {
     DesktopIntegration,
     #[error("failed to restrict sensitive file permissions")]
     SensitiveFilePermissions,
+    #[error("profile index is corrupt")]
+    ProfileIndexCorrupt,
+    #[error("profile storage schema is not supported")]
+    UnsupportedProfileSchema,
+    #[error("profile storage is invalid")]
+    ProfileStorageInvalid,
+    #[error("profile was not found")]
+    ProfileNotFound,
+    #[error("profile name is invalid")]
+    InvalidProfileName,
+    #[error("profile name already exists")]
+    ProfileNameConflict,
+    #[error("profile update interval is invalid")]
+    InvalidUpdateInterval,
+    #[error("subscription URL is invalid")]
+    InvalidSubscriptionUrl,
+    #[error("the active profile cannot be deleted")]
+    ActiveProfileDelete,
 }
 
 #[derive(Debug, Serialize)]
@@ -64,6 +82,15 @@ impl From<AppError> for CommandError {
             AppError::SecretGeneration => "secret_generation",
             AppError::DesktopIntegration => "desktop_integration",
             AppError::SensitiveFilePermissions => "sensitive_file_permissions",
+            AppError::ProfileIndexCorrupt => "profile_index_corrupt",
+            AppError::UnsupportedProfileSchema => "unsupported_profile_schema",
+            AppError::ProfileStorageInvalid => "profile_storage_invalid",
+            AppError::ProfileNotFound => "profile_not_found",
+            AppError::InvalidProfileName => "invalid_profile_name",
+            AppError::ProfileNameConflict => "profile_name_conflict",
+            AppError::InvalidUpdateInterval => "invalid_update_interval",
+            AppError::InvalidSubscriptionUrl => "invalid_subscription_url",
+            AppError::ActiveProfileDelete => "active_profile_delete",
         };
 
         let message = match &error {
@@ -82,6 +109,25 @@ impl From<AppError> for CommandError {
             AppError::DesktopIntegration => "desktop integration is unavailable".to_string(),
             AppError::SensitiveFilePermissions => {
                 "sensitive application storage is not private".to_string()
+            }
+            AppError::ProfileIndexCorrupt => {
+                "the profile index is damaged and was backed up".to_string()
+            }
+            AppError::UnsupportedProfileSchema => {
+                "the profile storage version is not supported".to_string()
+            }
+            AppError::ProfileStorageInvalid => "profile storage is invalid".to_string(),
+            AppError::ProfileNotFound => "the requested profile does not exist".to_string(),
+            AppError::InvalidProfileName => "profile name must be 1 to 80 characters".to_string(),
+            AppError::ProfileNameConflict => "profile name already exists".to_string(),
+            AppError::InvalidUpdateInterval => {
+                "profile update interval must be between 15 and 10080 minutes".to_string()
+            }
+            AppError::InvalidSubscriptionUrl => {
+                "subscription URL must use HTTP or HTTPS".to_string()
+            }
+            AppError::ActiveProfileDelete => {
+                "switch to another profile before deleting the active profile".to_string()
             }
             _ => error.to_string(),
         };
@@ -117,5 +163,14 @@ mod tests {
             error.message,
             "add or import a valid profile before starting mihomo"
         );
+    }
+
+    #[test]
+    fn subscription_url_errors_do_not_echo_credentials() {
+        let error = CommandError::from(AppError::InvalidSubscriptionUrl);
+
+        assert_eq!(error.code, "invalid_subscription_url");
+        assert!(!error.message.contains("token"));
+        assert!(!error.message.contains("http"));
     }
 }

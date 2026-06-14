@@ -490,8 +490,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1aa79e62e7697b8e29b513a68abacf485adcd1fe8284a4316c5ae868e6633327"
 dependencies = [
  "iana-time-zone",
+ "js-sys",
  "num-traits",
  "serde",
+ "wasm-bindgen",
  "windows-link 0.2.1",
 ]
 
@@ -499,17 +501,22 @@ dependencies = [
 name = "clashz"
 version = "0.0.1"
 dependencies = [
+ "chrono",
  "getrandom 0.4.2",
  "reqwest",
  "serde",
  "serde_json",
  "serde_yaml_ng",
+ "sha2",
  "tauri",
  "tauri-build",
  "tauri-plugin-shell",
  "tauri-plugin-single-instance",
  "tauri-plugin-window-state",
+ "tempfile",
  "thiserror 2.0.18",
+ "url",
+ "uuid",
  "windows-sys 0.61.2",
 ]
 

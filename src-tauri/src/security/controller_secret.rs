@@ -4,7 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::error::AppError;
+use crate::{error::AppError, security::restrict_sensitive_file};
 
 const SECRET_BYTES: usize = 32;
 
@@ -24,7 +24,7 @@ impl ControllerSecret {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => create_secret(&path)?,
             Err(error) => return Err(error.into()),
         };
-        restrict_permissions(&path)?;
+        restrict_sensitive_file(&path)?;
 
         Ok(Self { value })
     }
@@ -51,7 +51,7 @@ fn create_secret(path: &Path) -> Result<String, AppError> {
     file.write_all(value.as_bytes())?;
     file.sync_all()?;
     fs::rename(temporary, path)?;
-    restrict_permissions(path)?;
+    restrict_sensitive_file(path)?;
     Ok(value)
 }
 
@@ -65,47 +65,6 @@ fn backup_invalid_secret(path: &Path) -> Result<(), AppError> {
         fs::remove_file(&backup)?;
     }
     fs::rename(path, backup)?;
-    Ok(())
-}
-
-#[cfg(target_os = "windows")]
-fn restrict_permissions(path: &Path) -> Result<(), AppError> {
-    use std::process::{Command, Stdio};
-
-    let identity_output = Command::new("whoami.exe")
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .output()
-        .map_err(|_| AppError::SensitiveFilePermissions)?;
-    if !identity_output.status.success() {
-        return Err(AppError::SensitiveFilePermissions);
-    }
-    let identity = String::from_utf8(identity_output.stdout)
-        .map_err(|_| AppError::SensitiveFilePermissions)?
-        .trim()
-        .to_owned();
-    if identity.is_empty() {
-        return Err(AppError::SensitiveFilePermissions);
-    }
-
-    let status = Command::new("icacls.exe")
-        .arg(path)
-        .args(["/inheritance:r", "/grant:r"])
-        .arg(format!("{identity}:(F)"))
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .map_err(|_| AppError::SensitiveFilePermissions)?;
-
-    if status.success() {
-        Ok(())
-    } else {
-        Err(AppError::SensitiveFilePermissions)
-    }
-}
-
-#[cfg(not(target_os = "windows"))]
-fn restrict_permissions(_path: &Path) -> Result<(), AppError> {
     Ok(())
 }
 
