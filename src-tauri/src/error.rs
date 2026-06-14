@@ -55,6 +55,18 @@ pub enum AppError {
     InvalidSubscriptionUrl,
     #[error("the active profile cannot be deleted")]
     ActiveProfileDelete,
+    #[error("subscription credentials were rejected")]
+    SubscriptionAuthentication,
+    #[error("subscription source is unavailable")]
+    SubscriptionUnavailable,
+    #[error("subscription update failed temporarily")]
+    SubscriptionTemporary,
+    #[error("subscription response is too large")]
+    SubscriptionTooLarge,
+    #[error("subscription response is empty")]
+    SubscriptionEmpty,
+    #[error("local profile file is invalid")]
+    LocalProfileInvalid,
 }
 
 #[derive(Debug, Serialize)]
@@ -91,6 +103,12 @@ impl From<AppError> for CommandError {
             AppError::InvalidUpdateInterval => "invalid_update_interval",
             AppError::InvalidSubscriptionUrl => "invalid_subscription_url",
             AppError::ActiveProfileDelete => "active_profile_delete",
+            AppError::SubscriptionAuthentication => "subscription_authentication",
+            AppError::SubscriptionUnavailable => "subscription_unavailable",
+            AppError::SubscriptionTemporary => "subscription_temporary",
+            AppError::SubscriptionTooLarge => "subscription_too_large",
+            AppError::SubscriptionEmpty => "subscription_empty",
+            AppError::LocalProfileInvalid => "local_profile_invalid",
         };
 
         let message = match &error {
@@ -129,6 +147,20 @@ impl From<AppError> for CommandError {
             AppError::ActiveProfileDelete => {
                 "switch to another profile before deleting the active profile".to_string()
             }
+            AppError::SubscriptionAuthentication => {
+                "subscription credentials were rejected".to_string()
+            }
+            AppError::SubscriptionUnavailable => {
+                "the subscription source is unavailable".to_string()
+            }
+            AppError::SubscriptionTemporary => {
+                "the subscription update failed temporarily".to_string()
+            }
+            AppError::SubscriptionTooLarge => {
+                "the subscription response exceeds the size limit".to_string()
+            }
+            AppError::SubscriptionEmpty => "the subscription response is empty".to_string(),
+            AppError::LocalProfileInvalid => "select a readable YAML profile file".to_string(),
             _ => error.to_string(),
         };
 

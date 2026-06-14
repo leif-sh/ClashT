@@ -11,7 +11,8 @@ use crate::{
     error::AppError,
     profile::{
         model::{
-            PrivateProfileRecord, ProfileId, ProfileIndex, ProfileRecord, PROFILE_SCHEMA_VERSION,
+            PrivateProfileRecord, ProfileId, ProfileIndex, ProfileRecord, ProfileSourceKind,
+            SubscriptionUsage, PROFILE_SCHEMA_VERSION,
         },
         redaction::mask_url,
         storage::{atomic_write, backup_corrupt_file, recover_interrupted_write},
@@ -128,6 +129,88 @@ impl ProfileRepository {
         self.save_index(&next)?;
         self.index = next;
         Ok(updated)
+    }
+
+    pub(crate) fn subscription_url(&self, id: ProfileId) -> Result<String, AppError> {
+        let profile = self
+            .index
+            .profiles
+            .iter()
+            .find(|profile| profile.id == id)
+            .ok_or(AppError::ProfileNotFound)?;
+        if profile.source_kind != ProfileSourceKind::Subscription {
+            return Err(AppError::ProfileStorageInvalid);
+        }
+        let bytes = fs::read(self.profile_dir(id).join("private.json"))?;
+        let private: PrivateProfileRecord =
+            serde_json::from_slice(&bytes).map_err(|_| AppError::ProfileStorageInvalid)?;
+        if private.schema_version != PROFILE_SCHEMA_VERSION {
+            return Err(AppError::UnsupportedProfileSchema);
+        }
+        Ok(private.source_url)
+    }
+
+    // 候选源文件不参与核心启动；写入成功后再提交响应头元数据，失败不会影响现有配置。
+    pub(crate) fn stage_subscription_source(
+        &mut self,
+        id: ProfileId,
+        bytes: &[u8],
+        usage: SubscriptionUsage,
+        suggested_update_minutes: Option<u32>,
+        now: DateTime<Utc>,
+    ) -> Result<ProfileRecord, AppError> {
+        let current = self
+            .index
+            .profiles
+            .iter()
+            .find(|profile| profile.id == id)
+            .ok_or(AppError::ProfileNotFound)?;
+        if current.source_kind != ProfileSourceKind::Subscription {
+            return Err(AppError::ProfileStorageInvalid);
+        }
+        let profile_dir = self.profile_dir(id);
+        atomic_write(&profile_dir.join("source.candidate.yaml"), bytes)?;
+
+        let mut next = self.index.clone();
+        let profile = next
+            .profiles
+            .iter_mut()
+            .find(|profile| profile.id == id)
+            .ok_or(AppError::ProfileNotFound)?;
+        profile.subscription_usage = usage;
+        profile.suggested_update_interval_minutes = suggested_update_minutes;
+        profile.updated_at = now;
+        let updated = profile.clone();
+        self.save_index(&next)?;
+        self.index = next;
+        Ok(updated)
+    }
+
+    // 本地文件内容读取完成后才创建 Profile，源路径不会进入模型或持久化文件。
+    pub(crate) fn create_local_source(
+        &mut self,
+        name: &str,
+        bytes: &[u8],
+        now: DateTime<Utc>,
+    ) -> Result<ProfileRecord, AppError> {
+        let name = validate_name(name)?;
+        self.ensure_unique_name(&name, None)?;
+        let profile = ProfileRecord::local(name, now);
+        let profile_dir = self.profile_dir(profile.id);
+        fs::create_dir(&profile_dir)?;
+
+        let result = (|| {
+            atomic_write(&profile_dir.join("source.candidate.yaml"), bytes)?;
+            let mut next = self.index.clone();
+            next.profiles.push(profile.clone());
+            self.save_index(&next)?;
+            self.index = next;
+            Ok(profile.clone())
+        })();
+        if result.is_err() {
+            let _ = fs::remove_dir_all(profile_dir);
+        }
+        result
     }
 
     // 目录先改名为同根临时目录，索引提交失败时可以无损恢复，且 UUID 路径不会越出仓储根目录。
@@ -279,6 +362,7 @@ fn recover_profile_directories(root: &Path, index: &ProfileIndex) -> Result<(), 
 #[cfg(test)]
 mod tests {
     use super::ProfileRepository;
+    use crate::profile::model::SubscriptionUsage;
     use chrono::{TimeZone, Utc};
     use std::fs;
     use tempfile::tempdir;
@@ -445,5 +529,90 @@ mod tests {
             fs::read_to_string(orphan.join("private.json")).unwrap(),
             "secret"
         );
+    }
+
+    #[test]
+    fn stages_subscription_content_and_response_metadata() {
+        let root = tempdir().unwrap();
+        let mut repository = ProfileRepository::load(root.path().to_path_buf()).unwrap();
+        let now = Utc.with_ymd_and_hms(2026, 6, 14, 1, 0, 0).unwrap();
+        let profile = repository
+            .create_subscription("Primary", "https://example.com/sub?token=private", 60, now)
+            .unwrap();
+        let usage = SubscriptionUsage {
+            upload: Some(1),
+            download: Some(2),
+            total: Some(3),
+            expires_at: None,
+        };
+
+        let updated = repository
+            .stage_subscription_source(profile.id, b"proxies: []", usage, Some(360), now)
+            .unwrap();
+
+        assert_eq!(updated.subscription_usage.total, Some(3));
+        assert_eq!(updated.suggested_update_interval_minutes, Some(360));
+        assert_eq!(
+            fs::read(
+                root.path()
+                    .join(profile.id.to_string())
+                    .join("source.candidate.yaml")
+            )
+            .unwrap(),
+            b"proxies: []"
+        );
+        assert_eq!(
+            repository.subscription_url(profile.id).unwrap(),
+            "https://example.com/sub?token=private"
+        );
+    }
+
+    #[test]
+    fn creates_local_candidate_without_persisting_a_source_path() {
+        let root = tempdir().unwrap();
+        let mut repository = ProfileRepository::load(root.path().to_path_buf()).unwrap();
+        let now = Utc.with_ymd_and_hms(2026, 6, 14, 1, 0, 0).unwrap();
+
+        let profile = repository
+            .create_local_source("Local", b"proxies: []", now)
+            .unwrap();
+
+        let index = fs::read_to_string(root.path().join("index.json")).unwrap();
+        assert!(!index.contains(".yaml"));
+        assert!(!root
+            .path()
+            .join(profile.id.to_string())
+            .join("private.json")
+            .exists());
+        assert!(root
+            .path()
+            .join(profile.id.to_string())
+            .join("source.candidate.yaml")
+            .is_file());
+    }
+
+    #[test]
+    fn subscription_staging_rejects_local_profiles_before_writing() {
+        let root = tempdir().unwrap();
+        let mut repository = ProfileRepository::load(root.path().to_path_buf()).unwrap();
+        let now = Utc.with_ymd_and_hms(2026, 6, 14, 1, 0, 0).unwrap();
+        let profile = repository
+            .create_local_source("Local", b"original", now)
+            .unwrap();
+        let candidate = root
+            .path()
+            .join(profile.id.to_string())
+            .join("source.candidate.yaml");
+
+        assert!(repository
+            .stage_subscription_source(
+                profile.id,
+                b"replacement",
+                SubscriptionUsage::default(),
+                None,
+                now,
+            )
+            .is_err());
+        assert_eq!(fs::read(candidate).unwrap(), b"original");
     }
 }

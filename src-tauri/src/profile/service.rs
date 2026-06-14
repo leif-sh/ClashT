@@ -5,23 +5,31 @@ use chrono::{DateTime, Utc};
 use crate::{
     error::AppError,
     profile::{
+        importer::LocalImporter,
         model::{ProfileId, ProfileRecord},
         repository::ProfileRepository,
+        subscription::SubscriptionClient,
     },
 };
 
-#[derive(Debug)]
 pub struct ProfileService {
     repository: ProfileRepository,
+    subscription_client: SubscriptionClient,
+    local_importer: LocalImporter,
 }
 
 impl ProfileService {
     pub(crate) fn load(root: PathBuf) -> Result<Self, AppError> {
-        ProfileRepository::load(root).map(Self::new)
+        let repository = ProfileRepository::load(root)?;
+        Self::new(repository)
     }
 
-    pub(crate) fn new(repository: ProfileRepository) -> Self {
-        Self { repository }
+    pub(crate) fn new(repository: ProfileRepository) -> Result<Self, AppError> {
+        Ok(Self {
+            repository,
+            subscription_client: SubscriptionClient::new()?,
+            local_importer: LocalImporter,
+        })
     }
 
     #[allow(dead_code)]
@@ -55,20 +63,67 @@ impl ProfileService {
     pub(crate) fn delete(&mut self, id: ProfileId) -> Result<(), AppError> {
         self.repository.delete(id)
     }
+
+    #[allow(dead_code)]
+    pub(crate) fn refresh_source(
+        &mut self,
+        id: ProfileId,
+        now: DateTime<Utc>,
+    ) -> Result<ProfileRecord, AppError> {
+        let source_url = self.repository.subscription_url(id)?;
+        let download = self.subscription_client.download(&source_url)?;
+        self.repository.stage_subscription_source(
+            id,
+            &download.body,
+            download.usage,
+            download.suggested_update_minutes,
+            now,
+        )
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn import_local(
+        &mut self,
+        name: &str,
+        path: &std::path::Path,
+        now: DateTime<Utc>,
+    ) -> Result<ProfileRecord, AppError> {
+        let bytes = self.local_importer.read(path)?;
+        self.repository.create_local_source(name, &bytes, now)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::ProfileService;
     use crate::profile::repository::ProfileRepository;
+    use chrono::{TimeZone, Utc};
+    use std::fs;
     use tempfile::tempdir;
 
     #[test]
     fn exposes_an_empty_repository_snapshot() {
         let root = tempdir().unwrap();
         let repository = ProfileRepository::load(root.path().to_path_buf()).unwrap();
-        let service = ProfileService::new(repository);
+        let service = ProfileService::new(repository).unwrap();
 
         assert!(service.list().is_empty());
+    }
+
+    #[test]
+    fn imports_local_yaml_by_value() {
+        let storage = tempdir().unwrap();
+        let source_root = tempdir().unwrap();
+        let source = source_root.path().join("local.yaml");
+        fs::write(&source, "proxies: []").unwrap();
+        let repository = ProfileRepository::load(storage.path().to_path_buf()).unwrap();
+        let mut service = ProfileService::new(repository).unwrap();
+        let now = Utc.with_ymd_and_hms(2026, 6, 14, 1, 0, 0).unwrap();
+
+        let profile = service.import_local("Local", &source, now).unwrap();
+        fs::remove_file(source).unwrap();
+
+        assert_eq!(profile.name, "Local");
+        assert_eq!(service.list().len(), 1);
     }
 }

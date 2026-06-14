@@ -67,6 +67,8 @@ pub(crate) struct ProfileRecord {
     pub last_success_at: Option<DateTime<Utc>>,
     pub masked_source_url: Option<String>,
     pub update_interval_minutes: Option<u32>,
+    #[serde(default)]
+    pub suggested_update_interval_minutes: Option<u32>,
     pub next_update_at: Option<DateTime<Utc>>,
     pub consecutive_failures: u32,
     pub last_error: Option<String>,
@@ -92,6 +94,28 @@ impl ProfileRecord {
             last_success_at: None,
             masked_source_url: Some(masked_source_url),
             update_interval_minutes: Some(update_interval_minutes),
+            suggested_update_interval_minutes: None,
+            next_update_at: None,
+            consecutive_failures: 0,
+            last_error: None,
+            subscription_usage: SubscriptionUsage::default(),
+            config_version: 0,
+            config_hash: None,
+        }
+    }
+
+    pub(crate) fn local(name: String, now: DateTime<Utc>) -> Self {
+        Self {
+            id: ProfileId::new(),
+            name,
+            source_kind: ProfileSourceKind::Local,
+            status: ProfileStatus::Pending,
+            created_at: now,
+            updated_at: now,
+            last_success_at: None,
+            masked_source_url: None,
+            update_interval_minutes: None,
+            suggested_update_interval_minutes: None,
             next_update_at: None,
             consecutive_failures: 0,
             last_error: None,
