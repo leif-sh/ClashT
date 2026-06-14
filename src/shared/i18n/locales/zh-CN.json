@@ -86,6 +86,7 @@
     "subscription_too_large": "订阅响应超过 10 MiB 限制。",
     "subscription_empty": "订阅响应为空。",
     "local_profile_invalid": "请选择可读取的 YAML Profile 文件。",
+    "invalid_profile_yaml": "Profile YAML 结构无效或暂不支持。",
     "path_unavailable": "应用目录不可用。",
     "file_access": "无法读写应用存储。",
     "invalid_settings": "设置内容无效。",

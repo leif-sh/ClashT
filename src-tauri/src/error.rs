@@ -67,6 +67,8 @@ pub enum AppError {
     SubscriptionEmpty,
     #[error("local profile file is invalid")]
     LocalProfileInvalid,
+    #[error("profile YAML is invalid")]
+    InvalidProfileYaml,
 }
 
 #[derive(Debug, Serialize)]
@@ -109,6 +111,7 @@ impl From<AppError> for CommandError {
             AppError::SubscriptionTooLarge => "subscription_too_large",
             AppError::SubscriptionEmpty => "subscription_empty",
             AppError::LocalProfileInvalid => "local_profile_invalid",
+            AppError::InvalidProfileYaml => "invalid_profile_yaml",
         };
 
         let message = match &error {
@@ -161,6 +164,9 @@ impl From<AppError> for CommandError {
             }
             AppError::SubscriptionEmpty => "the subscription response is empty".to_string(),
             AppError::LocalProfileInvalid => "select a readable YAML profile file".to_string(),
+            AppError::InvalidProfileYaml => {
+                "the profile YAML structure is invalid or unsupported".to_string()
+            }
             _ => error.to_string(),
         };
 
@@ -204,5 +210,14 @@ mod tests {
         assert_eq!(error.code, "invalid_subscription_url");
         assert!(!error.message.contains("token"));
         assert!(!error.message.contains("http"));
+    }
+
+    #[test]
+    fn yaml_validation_errors_do_not_echo_profile_content() {
+        let error = CommandError::from(AppError::InvalidProfileYaml);
+
+        assert_eq!(error.code, "invalid_profile_yaml");
+        assert!(!error.message.contains("password"));
+        assert!(!error.message.contains("uuid"));
     }
 }

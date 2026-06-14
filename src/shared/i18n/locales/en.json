@@ -86,6 +86,7 @@
     "subscription_too_large": "The subscription response exceeds the 10 MiB limit.",
     "subscription_empty": "The subscription response is empty.",
     "local_profile_invalid": "Select a readable YAML profile file.",
+    "invalid_profile_yaml": "The profile YAML structure is invalid or unsupported.",
     "path_unavailable": "The application directory is unavailable.",
     "file_access": "Application storage cannot be accessed.",
     "invalid_settings": "The settings payload is invalid.",

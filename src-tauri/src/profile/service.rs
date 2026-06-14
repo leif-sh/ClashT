@@ -1,14 +1,17 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Utc};
+use tauri::AppHandle;
 
 use crate::{
     error::AppError,
     profile::{
+        generator::ConfigGenerator,
         importer::LocalImporter,
         model::{ProfileId, ProfileRecord},
         repository::ProfileRepository,
         subscription::SubscriptionClient,
+        validator::ConfigValidator,
     },
 };
 
@@ -90,6 +93,26 @@ impl ProfileService {
     ) -> Result<ProfileRecord, AppError> {
         let bytes = self.local_importer.read(path)?;
         self.repository.create_local_source(name, &bytes, now)
+    }
+
+    // 生成、真实校验和提交保持串行；任何一步失败都不会改动当前 generated.yaml。
+    #[allow(dead_code)]
+    pub(crate) fn prepare_candidate(
+        &mut self,
+        app: &AppHandle,
+        id: ProfileId,
+        runtime_dir: &Path,
+        controller_secret: &str,
+        now: DateTime<Utc>,
+    ) -> Result<ProfileRecord, AppError> {
+        let source = self.repository.candidate_source(id)?;
+        let generated = ConfigGenerator::generate(&source, controller_secret)?;
+        let candidate_path = self
+            .repository
+            .stage_generated_config(id, &generated.bytes)?;
+        ConfigValidator::validate(app, runtime_dir, &candidate_path)?;
+        self.repository
+            .commit_validated_config(id, generated.hash, now)
     }
 }
 

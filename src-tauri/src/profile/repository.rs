@@ -6,6 +6,7 @@ use std::{
 };
 
 use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
 
 use crate::{
     error::AppError,
@@ -56,6 +57,7 @@ impl ProfileRepository {
             Err(error) => return Err(error.into()),
         };
         recover_profile_directories(&root, &index)?;
+        recover_config_commits(&root, &index)?;
 
         let repository = Self {
             root,
@@ -70,6 +72,22 @@ impl ProfileRepository {
 
     pub(crate) fn list(&self) -> Vec<ProfileRecord> {
         self.index.profiles.clone()
+    }
+
+    pub(crate) fn candidate_source(&self, id: ProfileId) -> Result<Vec<u8>, AppError> {
+        self.ensure_profile_exists(id)?;
+        fs::read(self.profile_dir(id).join("source.candidate.yaml")).map_err(AppError::from)
+    }
+
+    pub(crate) fn stage_generated_config(
+        &self,
+        id: ProfileId,
+        bytes: &[u8],
+    ) -> Result<PathBuf, AppError> {
+        self.ensure_profile_exists(id)?;
+        let path = self.profile_dir(id).join("generated.candidate.yaml");
+        atomic_write(&path, bytes)?;
+        Ok(path)
     }
 
     // 私有记录必须先安全落盘，公共索引最后提交；任一步失败都会删除本次创建的目录。
@@ -213,6 +231,84 @@ impl ProfileRepository {
         result
     }
 
+    // 索引是提交点。事务日志记录目标版本，启动恢复时据此判断清理已提交事务还是回滚半成品。
+    pub(crate) fn commit_validated_config(
+        &mut self,
+        id: ProfileId,
+        hash: String,
+        now: DateTime<Utc>,
+    ) -> Result<ProfileRecord, AppError> {
+        let current = self
+            .index
+            .profiles
+            .iter()
+            .find(|profile| profile.id == id)
+            .ok_or(AppError::ProfileNotFound)?;
+        let target_version = current
+            .config_version
+            .checked_add(1)
+            .ok_or(AppError::ProfileStorageInvalid)?;
+        let profile_dir = self.profile_dir(id);
+        let source_candidate = profile_dir.join("source.candidate.yaml");
+        let generated_candidate = profile_dir.join("generated.candidate.yaml");
+        if !source_candidate.is_file() || !generated_candidate.is_file() {
+            return Err(AppError::ProfileStorageInvalid);
+        }
+
+        let journal_path = profile_dir.join("config.commit.json");
+        let mut journal = ConfigCommitJournal {
+            target_version,
+            target_hash: hash.clone(),
+            phase: ConfigCommitPhase::Prepared,
+        };
+        write_commit_journal(&journal_path, &journal)?;
+
+        let result = (|| {
+            backup_config_file(&profile_dir.join("source.yaml"))?;
+            backup_config_file(&profile_dir.join("generated.yaml"))?;
+            backup_config_file(&profile_dir.join("previous.yaml"))?;
+            journal.phase = ConfigCommitPhase::BackedUp;
+            write_commit_journal(&journal_path, &journal)?;
+
+            fs::rename(&source_candidate, profile_dir.join("source.yaml"))?;
+            let generated_backup = commit_backup_path(&profile_dir.join("generated.yaml"))?;
+            if generated_backup.is_file() {
+                fs::copy(&generated_backup, profile_dir.join("previous.yaml"))?;
+            }
+            fs::rename(&generated_candidate, profile_dir.join("generated.yaml"))?;
+
+            let mut next = self.index.clone();
+            let profile = next
+                .profiles
+                .iter_mut()
+                .find(|profile| profile.id == id)
+                .ok_or(AppError::ProfileNotFound)?;
+            profile.status = crate::profile::model::ProfileStatus::Ready;
+            profile.updated_at = now;
+            profile.last_success_at = Some(now);
+            profile.consecutive_failures = 0;
+            profile.last_error = None;
+            profile.config_version = target_version;
+            profile.config_hash = Some(hash);
+            let updated = profile.clone();
+            self.save_index(&next)?;
+            self.index = next;
+            Ok(updated)
+        })();
+
+        if let Err(error) = result {
+            let _ = rollback_config_commit(&profile_dir, &journal);
+            return Err(error);
+        }
+        let _ = finalize_config_commit(&profile_dir);
+        self.index
+            .profiles
+            .iter()
+            .find(|profile| profile.id == id)
+            .cloned()
+            .ok_or(AppError::ProfileNotFound)
+    }
+
     // 目录先改名为同根临时目录，索引提交失败时可以无损恢复，且 UUID 路径不会越出仓储根目录。
     pub(crate) fn delete(&mut self, id: ProfileId) -> Result<(), AppError> {
         if self.index.active_profile_id == Some(id) {
@@ -266,6 +362,123 @@ impl ProfileRepository {
             Ok(())
         }
     }
+
+    fn ensure_profile_exists(&self, id: ProfileId) -> Result<(), AppError> {
+        self.index
+            .profiles
+            .iter()
+            .any(|profile| profile.id == id)
+            .then_some(())
+            .ok_or(AppError::ProfileNotFound)
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum ConfigCommitPhase {
+    Prepared,
+    BackedUp,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+struct ConfigCommitJournal {
+    target_version: u64,
+    target_hash: String,
+    phase: ConfigCommitPhase,
+}
+
+fn write_commit_journal(path: &Path, journal: &ConfigCommitJournal) -> Result<(), AppError> {
+    let bytes = serde_json::to_vec_pretty(journal).map_err(|_| AppError::ProfileStorageInvalid)?;
+    atomic_write(path, &bytes)
+}
+
+fn backup_config_file(path: &Path) -> Result<(), AppError> {
+    if path.exists() {
+        let backup = commit_backup_path(path)?;
+        if backup.exists() {
+            return Err(AppError::ProfileStorageInvalid);
+        }
+        fs::rename(path, backup)?;
+    }
+    Ok(())
+}
+
+fn commit_backup_path(path: &Path) -> Result<PathBuf, AppError> {
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| AppError::PathUnavailable(path.display().to_string()))?;
+    Ok(path.with_file_name(format!("{name}.commit-backup")))
+}
+
+// 回滚先把新文件放回候选区，再恢复三份旧文件；这样验证成功但提交失败的候选仍可重试。
+fn rollback_config_commit(
+    profile_dir: &Path,
+    journal: &ConfigCommitJournal,
+) -> Result<(), AppError> {
+    if matches!(journal.phase, ConfigCommitPhase::BackedUp) {
+        return rollback_backed_up_commit(profile_dir);
+    }
+    for name in ["source.yaml", "generated.yaml", "previous.yaml"] {
+        restore_commit_backup(&profile_dir.join(name))?;
+    }
+    remove_commit_journal(profile_dir)
+}
+
+fn rollback_backed_up_commit(profile_dir: &Path) -> Result<(), AppError> {
+    for (target, candidate) in [
+        ("source.yaml", "source.candidate.yaml"),
+        ("generated.yaml", "generated.candidate.yaml"),
+    ] {
+        let target = profile_dir.join(target);
+        let candidate = profile_dir.join(candidate);
+        if !candidate.exists() && target.exists() {
+            fs::rename(target, candidate)?;
+        }
+    }
+    for name in ["source.yaml", "generated.yaml"] {
+        restore_commit_backup(&profile_dir.join(name))?;
+    }
+    let previous = profile_dir.join("previous.yaml");
+    let previous_backup = commit_backup_path(&previous)?;
+    if previous_backup.exists() {
+        if previous.exists() {
+            fs::remove_file(&previous)?;
+        }
+        fs::rename(previous_backup, previous)?;
+    } else if previous.exists() {
+        fs::remove_file(previous)?;
+    }
+    remove_commit_journal(profile_dir)
+}
+
+fn restore_commit_backup(path: &Path) -> Result<(), AppError> {
+    let backup = commit_backup_path(path)?;
+    if backup.exists() {
+        if path.exists() {
+            fs::remove_file(path)?;
+        }
+        fs::rename(backup, path)?;
+    }
+    Ok(())
+}
+
+fn finalize_config_commit(profile_dir: &Path) -> Result<(), AppError> {
+    for name in ["source.yaml", "generated.yaml", "previous.yaml"] {
+        let backup = commit_backup_path(&profile_dir.join(name))?;
+        if backup.exists() {
+            fs::remove_file(backup)?;
+        }
+    }
+    remove_commit_journal(profile_dir)
+}
+
+fn remove_commit_journal(profile_dir: &Path) -> Result<(), AppError> {
+    let journal = profile_dir.join("config.commit.json");
+    if journal.exists() {
+        fs::remove_file(journal)?;
+    }
+    Ok(())
 }
 
 fn validate_index(index: &ProfileIndex) -> Result<(), AppError> {
@@ -354,6 +567,28 @@ fn recover_profile_directories(root: &Path, index: &ProfileIndex) -> Result<(), 
             if !ids.contains(&id) {
                 fs::remove_dir_all(entry.path())?;
             }
+        }
+    }
+    Ok(())
+}
+
+fn recover_config_commits(root: &Path, index: &ProfileIndex) -> Result<(), AppError> {
+    for profile in &index.profiles {
+        let profile_dir = root.join(profile.id.to_string());
+        let journal_path = profile_dir.join("config.commit.json");
+        recover_interrupted_write(&journal_path)?;
+        if !journal_path.exists() {
+            continue;
+        }
+        let bytes = fs::read(&journal_path)?;
+        let journal: ConfigCommitJournal =
+            serde_json::from_slice(&bytes).map_err(|_| AppError::ProfileStorageInvalid)?;
+        let committed = profile.config_version == journal.target_version
+            && profile.config_hash.as_deref() == Some(journal.target_hash.as_str());
+        if committed {
+            finalize_config_commit(&profile_dir)?;
+        } else {
+            rollback_config_commit(&profile_dir, &journal)?;
         }
     }
     Ok(())
@@ -614,5 +849,184 @@ mod tests {
             )
             .is_err());
         assert_eq!(fs::read(candidate).unwrap(), b"original");
+    }
+
+    #[test]
+    fn commits_validated_files_and_moves_the_current_config_to_previous() {
+        let root = tempdir().unwrap();
+        let mut repository = ProfileRepository::load(root.path().to_path_buf()).unwrap();
+        let now = Utc.with_ymd_and_hms(2026, 6, 14, 1, 0, 0).unwrap();
+        let profile = repository
+            .create_local_source("Local", b"new-source", now)
+            .unwrap();
+        let profile_dir = root.path().join(profile.id.to_string());
+        fs::write(profile_dir.join("source.yaml"), "old-source").unwrap();
+        fs::write(profile_dir.join("generated.yaml"), "old-generated").unwrap();
+        fs::write(profile_dir.join("previous.yaml"), "older-generated").unwrap();
+        repository
+            .stage_generated_config(profile.id, b"new-generated")
+            .unwrap();
+
+        let updated = repository
+            .commit_validated_config(profile.id, "a".repeat(64), now)
+            .unwrap();
+
+        assert_eq!(updated.config_version, 1);
+        assert_eq!(updated.config_hash, Some("a".repeat(64)));
+        assert_eq!(
+            fs::read(profile_dir.join("source.yaml")).unwrap(),
+            b"new-source"
+        );
+        assert_eq!(
+            fs::read(profile_dir.join("generated.yaml")).unwrap(),
+            b"new-generated"
+        );
+        assert_eq!(
+            fs::read(profile_dir.join("previous.yaml")).unwrap(),
+            b"old-generated"
+        );
+        assert!(!profile_dir.join("config.commit.json").exists());
+    }
+
+    #[test]
+    fn restores_all_files_when_index_commit_fails() {
+        let root = tempdir().unwrap();
+        let mut repository = ProfileRepository::load(root.path().to_path_buf()).unwrap();
+        let now = Utc.with_ymd_and_hms(2026, 6, 14, 1, 0, 0).unwrap();
+        let profile = repository
+            .create_local_source("Local", b"new-source", now)
+            .unwrap();
+        let profile_dir = root.path().join(profile.id.to_string());
+        fs::write(profile_dir.join("source.yaml"), "old-source").unwrap();
+        fs::write(profile_dir.join("generated.yaml"), "old-generated").unwrap();
+        fs::write(profile_dir.join("previous.yaml"), "older-generated").unwrap();
+        repository
+            .stage_generated_config(profile.id, b"new-generated")
+            .unwrap();
+        fs::create_dir(root.path().join("index.json.previous")).unwrap();
+
+        assert!(repository
+            .commit_validated_config(profile.id, "b".repeat(64), now)
+            .is_err());
+
+        assert_eq!(
+            fs::read(profile_dir.join("source.yaml")).unwrap(),
+            b"old-source"
+        );
+        assert_eq!(
+            fs::read(profile_dir.join("generated.yaml")).unwrap(),
+            b"old-generated"
+        );
+        assert_eq!(
+            fs::read(profile_dir.join("previous.yaml")).unwrap(),
+            b"older-generated"
+        );
+        assert_eq!(
+            fs::read(profile_dir.join("source.candidate.yaml")).unwrap(),
+            b"new-source"
+        );
+        assert_eq!(
+            fs::read(profile_dir.join("generated.candidate.yaml")).unwrap(),
+            b"new-generated"
+        );
+    }
+
+    #[test]
+    fn recovers_an_interrupted_uncommitted_config_transaction() {
+        let root = tempdir().unwrap();
+        let mut repository = ProfileRepository::load(root.path().to_path_buf()).unwrap();
+        let now = Utc.with_ymd_and_hms(2026, 6, 14, 1, 0, 0).unwrap();
+        let profile = repository
+            .create_local_source("Local", b"new-source", now)
+            .unwrap();
+        let profile_dir = root.path().join(profile.id.to_string());
+        fs::write(profile_dir.join("source.yaml.commit-backup"), "old-source").unwrap();
+        fs::write(
+            profile_dir.join("generated.yaml.commit-backup"),
+            "old-generated",
+        )
+        .unwrap();
+        fs::write(profile_dir.join("source.yaml"), "new-source").unwrap();
+        fs::write(profile_dir.join("generated.yaml"), "new-generated").unwrap();
+        fs::remove_file(profile_dir.join("source.candidate.yaml")).unwrap();
+        fs::write(
+            profile_dir.join("config.commit.json"),
+            serde_json::to_vec(&super::ConfigCommitJournal {
+                target_version: 1,
+                target_hash: "c".repeat(64),
+                phase: super::ConfigCommitPhase::BackedUp,
+            })
+            .unwrap(),
+        )
+        .unwrap();
+        drop(repository);
+
+        ProfileRepository::load(root.path().to_path_buf()).unwrap();
+
+        assert_eq!(
+            fs::read(profile_dir.join("source.yaml")).unwrap(),
+            b"old-source"
+        );
+        assert_eq!(
+            fs::read(profile_dir.join("generated.yaml")).unwrap(),
+            b"old-generated"
+        );
+        assert_eq!(
+            fs::read(profile_dir.join("source.candidate.yaml")).unwrap(),
+            b"new-source"
+        );
+        assert_eq!(
+            fs::read(profile_dir.join("generated.candidate.yaml")).unwrap(),
+            b"new-generated"
+        );
+    }
+
+    #[test]
+    fn finalizes_cleanup_for_an_already_committed_transaction() {
+        let root = tempdir().unwrap();
+        let mut repository = ProfileRepository::load(root.path().to_path_buf()).unwrap();
+        let now = Utc.with_ymd_and_hms(2026, 6, 14, 1, 0, 0).unwrap();
+        let profile = repository
+            .create_local_source("Local", b"new-source", now)
+            .unwrap();
+        let profile_dir = root.path().join(profile.id.to_string());
+        repository
+            .stage_generated_config(profile.id, b"new-generated")
+            .unwrap();
+        repository
+            .commit_validated_config(profile.id, "d".repeat(64), now)
+            .unwrap();
+        fs::write(profile_dir.join("source.yaml.commit-backup"), "old-source").unwrap();
+        fs::write(
+            profile_dir.join("generated.yaml.commit-backup"),
+            "old-generated",
+        )
+        .unwrap();
+        fs::write(
+            profile_dir.join("config.commit.json"),
+            serde_json::to_vec(&super::ConfigCommitJournal {
+                target_version: 1,
+                target_hash: "d".repeat(64),
+                phase: super::ConfigCommitPhase::BackedUp,
+            })
+            .unwrap(),
+        )
+        .unwrap();
+        drop(repository);
+
+        let loaded = ProfileRepository::load(root.path().to_path_buf()).unwrap();
+
+        assert_eq!(loaded.list()[0].config_version, 1);
+        assert_eq!(
+            fs::read(profile_dir.join("source.yaml")).unwrap(),
+            b"new-source"
+        );
+        assert_eq!(
+            fs::read(profile_dir.join("generated.yaml")).unwrap(),
+            b"new-generated"
+        );
+        assert!(!profile_dir.join("config.commit.json").exists());
+        assert!(!profile_dir.join("source.yaml.commit-backup").exists());
+        assert!(!profile_dir.join("generated.yaml.commit-backup").exists());
     }
 }
