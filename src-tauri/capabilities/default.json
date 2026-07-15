@@ -3,6 +3,6 @@
   "identifier": "default",
   "description": "Minimal permissions for the clashT desktop window",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "dialog:allow-open"]
 }
 

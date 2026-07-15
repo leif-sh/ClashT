@@ -8,4 +8,7 @@ mod storage;
 mod subscription;
 mod validator;
 
+pub(crate) use model::{
+    ProfileId, ProfileRecord, ProfileSourceKind, ProfileStatus, SubscriptionUsage,
+};
 pub use service::ProfileService;

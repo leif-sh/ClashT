@@ -1,12 +1,27 @@
 # clashT 阶段 2：订阅与 Profile 详细开发计划
 
-> 文档版本：0.1
-> 更新日期：2026-06-14
+> 文档版本：0.2
+> 更新日期：2026-07-15
 > 上级规划：`docs/clasht-development-plan.md`
 > 设计规格：`docs/superpowers/specs/2026-06-14-stage-2-subscription-profile-design.md`
 > 前置阶段：`docs/stage-1-application-foundation-plan.md`
 > 阶段目标：完成从订阅或本地 YAML 到已校验运行配置、Profile 切换、失败回滚和自动更新的完整闭环
-> 阶段状态：待开发
+> 阶段状态：进行中（关卡一至五已完成）
+
+## 0. 开发进度
+
+| 关卡 | 状态 | 完成日期 | 验证文档 |
+|---|---|---|---|
+| 一：核心配置边界与路径基础 | 已完成 | 2026-06-14 | `docs/validation/stage-2/core-config-boundary.md` |
+| 二：Profile 模型、仓储与敏感存储 | 已完成 | 2026-06-14 | `docs/validation/stage-2/profile-storage.md` |
+| 三：订阅下载、响应头与本地导入 | 已完成 | 2026-06-14 | `docs/validation/stage-2/subscription-import.md` |
+| 四：配置生成、校验与事务提交 | 已完成 | 2026-06-14 | `docs/validation/stage-2/config-generation-validation.md` |
+| 五：Profile Commands、Events 与管理界面 | 已完成 | 2026-07-15 | `docs/validation/stage-2/profile-ui.md` |
+| 六：Profile 切换、热加载与失败回滚 | 待开发 | - | - |
+| 七：自动更新、持久化恢复与指数退避 | 待开发 | - | - |
+| 八：安全、稳定性、真实样本与阶段收口 | 待开发 | - | - |
+
+> 关卡五建立并验证 Profile 管理命令、事件和页面；`switch_profile`、`profile://active-changed` 及切换确认交互依赖关卡六的事务切换与回滚边界，在关卡六一并启用，避免先交付无法保证回滚的运行时切换。
 
 ## 1. 阶段目标
 

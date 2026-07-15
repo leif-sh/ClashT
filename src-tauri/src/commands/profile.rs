@@ -1,0 +1,344 @@
+use std::{path::PathBuf, str::FromStr, sync::Mutex};
+
+use chrono::Utc;
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter, Manager, State};
+
+use crate::{
+    error::{AppError, CommandError},
+    paths::AppPaths,
+    profile::{
+        ProfileId, ProfileRecord, ProfileService, ProfileSourceKind, ProfileStatus,
+        SubscriptionUsage,
+    },
+    security::ControllerSecret,
+};
+
+const LIST_CHANGED: &str = "profile://list-changed";
+const UPDATE_PROGRESS: &str = "profile://update-progress";
+const OPERATION_FAILED: &str = "profile://operation-failed";
+const MAX_NAME_CHARS: usize = 80;
+const MAX_URL_CHARS: usize = 2048;
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ProfileDto {
+    id: String,
+    name: String,
+    source_kind: ProfileSourceKind,
+    status: ProfileStatus,
+    created_at: String,
+    updated_at: String,
+    last_success_at: Option<String>,
+    masked_source_url: Option<String>,
+    update_interval_minutes: Option<u32>,
+    suggested_update_interval_minutes: Option<u32>,
+    next_update_at: Option<String>,
+    consecutive_failures: u32,
+    last_error: Option<String>,
+    subscription_usage: SubscriptionUsage,
+    config_version: u64,
+    config_hash: Option<String>,
+    is_active: bool,
+}
+
+impl ProfileDto {
+    fn from_record(record: ProfileRecord, active_id: Option<ProfileId>) -> Self {
+        Self {
+            id: record.id.to_string(),
+            name: record.name,
+            source_kind: record.source_kind,
+            status: record.status,
+            created_at: record.created_at.to_rfc3339(),
+            updated_at: record.updated_at.to_rfc3339(),
+            last_success_at: record.last_success_at.map(|value| value.to_rfc3339()),
+            masked_source_url: record.masked_source_url,
+            update_interval_minutes: record.update_interval_minutes,
+            suggested_update_interval_minutes: record.suggested_update_interval_minutes,
+            next_update_at: record.next_update_at.map(|value| value.to_rfc3339()),
+            consecutive_failures: record.consecutive_failures,
+            last_error: record.last_error,
+            subscription_usage: record.subscription_usage,
+            config_version: record.config_version,
+            config_hash: record.config_hash,
+            is_active: active_id == Some(record.id),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateSubscriptionInput {
+    name: String,
+    source_url: String,
+    update_interval_minutes: u32,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateSubscriptionInput {
+    id: String,
+    source_url: String,
+    update_interval_minutes: u32,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ImportLocalProfileInput {
+    name: String,
+    path: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RenameProfileInput {
+    id: String,
+    name: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+struct ProgressEvent {
+    profile_id: String,
+    stage: &'static str,
+    percent: u8,
+}
+
+#[derive(Clone, Debug, Serialize)]
+struct FailedEvent {
+    profile_id: Option<String>,
+    code: &'static str,
+    message: String,
+}
+
+#[tauri::command]
+pub fn list_profiles(
+    service: State<'_, Mutex<ProfileService>>,
+) -> Result<Vec<ProfileDto>, CommandError> {
+    let service = service.lock().map_err(|_| AppError::StateUnavailable)?;
+    let active_id = service.active_profile_id();
+    Ok(service
+        .list()
+        .into_iter()
+        .map(|record| ProfileDto::from_record(record, active_id))
+        .collect())
+}
+
+#[tauri::command]
+pub fn get_profile_detail(
+    id: String,
+    service: State<'_, Mutex<ProfileService>>,
+) -> Result<ProfileDto, CommandError> {
+    let id = parse_id(&id)?;
+    let service = service.lock().map_err(|_| AppError::StateUnavailable)?;
+    Ok(ProfileDto::from_record(
+        service.get(id)?,
+        service.active_profile_id(),
+    ))
+}
+
+#[tauri::command]
+pub fn create_subscription(
+    app: AppHandle,
+    input: CreateSubscriptionInput,
+    service: State<'_, Mutex<ProfileService>>,
+) -> Result<ProfileDto, CommandError> {
+    validate_name(&input.name)?;
+    validate_url(&input.source_url)?;
+    let mut service = service.lock().map_err(|_| AppError::StateUnavailable)?;
+    let record = service.create_subscription(
+        &input.name,
+        &input.source_url,
+        input.update_interval_minutes,
+        Utc::now(),
+    )?;
+    let dto = ProfileDto::from_record(record, service.active_profile_id());
+    emit_list_changed(&app)?;
+    Ok(dto)
+}
+
+#[tauri::command]
+pub fn update_subscription(
+    app: AppHandle,
+    input: UpdateSubscriptionInput,
+    service: State<'_, Mutex<ProfileService>>,
+) -> Result<ProfileDto, CommandError> {
+    validate_url(&input.source_url)?;
+    let id = parse_id(&input.id)?;
+    let mut service = service.lock().map_err(|_| AppError::StateUnavailable)?;
+    let record = service.update_subscription(
+        id,
+        &input.source_url,
+        input.update_interval_minutes,
+        Utc::now(),
+    )?;
+    let dto = ProfileDto::from_record(record, service.active_profile_id());
+    emit_list_changed(&app)?;
+    Ok(dto)
+}
+
+#[tauri::command]
+pub async fn import_local_profile(
+    app: AppHandle,
+    input: ImportLocalProfileInput,
+) -> Result<ProfileDto, CommandError> {
+    validate_name(&input.name)?;
+    let path = PathBuf::from(input.path);
+    run_blocking(app, None, move |app, service| {
+        emit_progress(app, None, "importing", 20)?;
+        let record = service.import_local(&input.name, &path, Utc::now())?;
+        let id = record.id;
+        emit_progress(app, Some(id), "validating", 60)?;
+        prepare(app, service, id)?;
+        emit_progress(app, Some(id), "saved", 100)?;
+        Ok(id)
+    })
+    .await
+}
+
+#[tauri::command]
+pub fn rename_profile(
+    app: AppHandle,
+    input: RenameProfileInput,
+    service: State<'_, Mutex<ProfileService>>,
+) -> Result<ProfileDto, CommandError> {
+    validate_name(&input.name)?;
+    let id = parse_id(&input.id)?;
+    let mut service = service.lock().map_err(|_| AppError::StateUnavailable)?;
+    let record = service.rename(id, &input.name, Utc::now())?;
+    let dto = ProfileDto::from_record(record, service.active_profile_id());
+    emit_list_changed(&app)?;
+    Ok(dto)
+}
+
+#[tauri::command]
+pub fn delete_profile(
+    app: AppHandle,
+    id: String,
+    service: State<'_, Mutex<ProfileService>>,
+) -> Result<(), CommandError> {
+    let id = parse_id(&id)?;
+    service
+        .lock()
+        .map_err(|_| AppError::StateUnavailable)?
+        .delete(id)?;
+    emit_list_changed(&app)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn refresh_profile(app: AppHandle, id: String) -> Result<ProfileDto, CommandError> {
+    let id = parse_id(&id)?;
+    run_blocking(app, Some(id), move |app, service| {
+        emit_progress(app, Some(id), "downloading", 15)?;
+        service.refresh_source(id, Utc::now())?;
+        emit_progress(app, Some(id), "validating", 60)?;
+        prepare(app, service, id)?;
+        emit_progress(app, Some(id), "saved", 100)?;
+        Ok(id)
+    })
+    .await
+}
+
+async fn run_blocking<F>(
+    app: AppHandle,
+    event_id: Option<ProfileId>,
+    operation: F,
+) -> Result<ProfileDto, CommandError>
+where
+    F: FnOnce(&AppHandle, &mut ProfileService) -> Result<ProfileId, AppError> + Send + 'static,
+{
+    let event_app = app.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<Mutex<ProfileService>>();
+        let mut service = state.lock().map_err(|_| AppError::StateUnavailable)?;
+        let id = operation(&app, &mut service)?;
+        let dto = ProfileDto::from_record(service.get(id)?, service.active_profile_id());
+        emit_list_changed(&app)?;
+        Ok::<_, AppError>(dto)
+    })
+    .await
+    .map_err(|_| CommandError::from(AppError::StateUnavailable))?;
+
+    result.map_err(|error| {
+        let command_error = CommandError::from(error);
+        let _ = event_app.emit(
+            OPERATION_FAILED,
+            FailedEvent {
+                profile_id: event_id.map(|id| id.to_string()),
+                code: command_error.code,
+                message: command_error.message.clone(),
+            },
+        );
+        command_error
+    })
+}
+
+fn prepare(app: &AppHandle, service: &mut ProfileService, id: ProfileId) -> Result<(), AppError> {
+    let paths = app.state::<AppPaths>();
+    let secret = app.state::<ControllerSecret>();
+    service.prepare_candidate(app, id, &paths.runtime, secret.value(), Utc::now())?;
+    Ok(())
+}
+
+fn parse_id(value: &str) -> Result<ProfileId, AppError> {
+    ProfileId::from_str(value).map_err(|_| AppError::ProfileNotFound)
+}
+
+fn validate_name(value: &str) -> Result<(), AppError> {
+    let count = value.trim().chars().count();
+    if count == 0 || count > MAX_NAME_CHARS {
+        return Err(AppError::InvalidProfileName);
+    }
+    Ok(())
+}
+
+fn validate_url(value: &str) -> Result<(), AppError> {
+    if value.chars().count() > MAX_URL_CHARS {
+        return Err(AppError::InvalidSubscriptionUrl);
+    }
+    Ok(())
+}
+
+fn emit_progress(
+    app: &AppHandle,
+    id: Option<ProfileId>,
+    stage: &'static str,
+    percent: u8,
+) -> Result<(), AppError> {
+    app.emit(
+        UPDATE_PROGRESS,
+        ProgressEvent {
+            profile_id: id.map(|value| value.to_string()).unwrap_or_default(),
+            stage,
+            percent,
+        },
+    )
+    .map_err(|_| AppError::StateUnavailable)
+}
+
+fn emit_list_changed(app: &AppHandle) -> Result<(), AppError> {
+    app.emit(LIST_CHANGED, ())
+        .map_err(|_| AppError::StateUnavailable)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{validate_name, validate_url, ProfileDto};
+    use crate::profile::ProfileRecord;
+    use chrono::{TimeZone, Utc};
+
+    #[test]
+    fn command_boundaries_reject_oversized_values() {
+        assert!(validate_name(&"n".repeat(81)).is_err());
+        assert!(validate_url(&"u".repeat(2049)).is_err());
+    }
+
+    #[test]
+    fn public_dto_does_not_serialize_private_fields() {
+        let record = ProfileRecord::subscription(
+            "Private".to_string(),
+            "https://example.com/…".to_string(),
+            60,
+            Utc.with_ymd_and_hms(2026, 6, 14, 1, 0, 0).unwrap(),
+        );
+        let value = serde_json::to_value(ProfileDto::from_record(record, None)).unwrap();
+        assert!(value.get("source_url").is_none());
+        assert!(value.get("yaml").is_none());
+        assert_eq!(value["masked_source_url"], "https://example.com/…");
+    }
+}

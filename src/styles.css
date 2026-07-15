@@ -44,8 +44,26 @@ body {
 }
 
 button,
-a {
+a,
+input {
   font: inherit;
+}
+
+input {
+  width: 100%;
+  min-height: 2.5rem;
+  margin-top: 0.4rem;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 0.55rem 0.7rem;
+  color: var(--text);
+  background: var(--surface-muted);
+}
+
+input:focus-visible {
+  border-color: var(--accent);
+  outline: 2px solid color-mix(in srgb, var(--accent) 28%, transparent);
+  outline-offset: 2px;
 }
 
 button {
@@ -286,6 +304,10 @@ button.primary,
   color: var(--danger);
 }
 
+.callout.warning {
+  border-left-color: #d99000;
+}
+
 .actions,
 .segmented {
   display: flex;
@@ -300,6 +322,78 @@ button.primary,
 .settings-panel {
   display: grid;
   gap: 0;
+}
+
+.profiles-page {
+  display: grid;
+  gap: 1.5rem;
+}
+
+.profiles-page .page-header {
+  margin-bottom: 0.5rem;
+}
+
+.profile-form,
+.profile-edit {
+  display: grid;
+  gap: 1rem;
+}
+
+.profile-form label,
+.profile-edit label {
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.profiles-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.profiles-heading h2 {
+  margin: 0;
+}
+
+.profile-list {
+  display: grid;
+  gap: 1rem;
+}
+
+.profile-details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  margin: 1.5rem 0;
+}
+
+.profile-details div {
+  min-width: 0;
+  border-radius: 12px;
+  padding: 0.9rem;
+  background: var(--surface-muted);
+}
+
+.profile-details dt {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.profile-details dd {
+  overflow: hidden;
+  margin: 0.35rem 0 0;
+  text-overflow: ellipsis;
+}
+
+.danger-button {
+  color: var(--danger);
+}
+
+.profile-empty {
+  color: var(--muted);
+  text-align: center;
 }
 
 .setting-row {
@@ -383,6 +477,10 @@ button.primary,
   }
 
   .metrics {
+    grid-template-columns: 1fr;
+  }
+
+  .profile-details {
     grid-template-columns: 1fr;
   }
 }

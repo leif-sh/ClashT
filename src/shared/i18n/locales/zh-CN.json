@@ -6,7 +6,56 @@
   "navigation": {
     "label": "主导航",
     "dashboard": "概览",
+    "profiles": "Profile",
     "settings": "设置"
+  },
+  "profiles": {
+    "eyebrow": "SUBSCRIPTIONS / PROFILES",
+    "title": "Profile 管理",
+    "description": "添加订阅或导入本地 YAML。原始地址和配置正文始终由 Rust 私有存储管理。",
+    "addEyebrow": "NEW PROFILE",
+    "addTitle": "添加 Profile",
+    "name": "名称",
+    "url": "订阅地址",
+    "newUrl": "新订阅地址",
+    "keepUrl": "留空以保留当前地址",
+    "interval": "更新间隔（分钟）",
+    "httpWarning": "HTTP 订阅未加密，可能暴露订阅凭据。建议使用 HTTPS。",
+    "addSubscription": "添加订阅",
+    "importLocal": "导入本地 YAML",
+    "saved": "已保存的 Profile",
+    "empty": "还没有 Profile。请添加订阅或导入本地 YAML。",
+    "active": "当前",
+    "sourceUrl": "来源",
+    "localManaged": "由 clashT 管理的本地副本",
+    "updated": "最近成功更新",
+    "usage": "已用 / 总量",
+    "expires": "到期时间",
+    "edit": "编辑",
+    "refresh": "更新并校验",
+    "delete": "删除",
+    "save": "保存",
+    "cancel": "取消",
+    "confirmDelete": "确定删除这个 Profile？此操作无法撤销。",
+    "confirmSourceChange": "确定覆盖当前订阅地址？保存后需要重新更新 Profile。",
+    "source": {
+      "subscription": "订阅",
+      "local": "本地 YAML"
+    },
+    "status": {
+      "pending": "等待更新",
+      "ready": "配置已保存",
+      "updating": "更新中",
+      "invalid": "配置无效",
+      "failed": "更新失败",
+      "disabled": "已停用"
+    },
+    "progress": {
+      "importing": "正在复制本地配置",
+      "downloading": "正在下载订阅",
+      "validating": "正在生成并校验配置",
+      "saved": "配置已保存"
+    }
   },
   "dashboard": {
     "eyebrow": "CLASHT / PROFILES",

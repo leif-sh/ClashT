@@ -17,6 +17,7 @@ export function AppShell() {
 
         <nav aria-label={t("navigation.label")}>
           <NavLink to="/dashboard">{t("navigation.dashboard")}</NavLink>
+          <NavLink to="/profiles">{t("navigation.profiles")}</NavLink>
           <NavLink to="/settings">{t("navigation.settings")}</NavLink>
         </nav>
 

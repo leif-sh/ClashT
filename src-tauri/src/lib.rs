@@ -24,6 +24,7 @@ pub fn run() {
             let _ = show_main_window(app);
         }))
         .plugin(tauri_plugin_shell::init())
+        .plugin(tauri_plugin_dialog::init())
         .plugin(
             tauri_plugin_window_state::Builder::default()
                 .with_state_flags(
@@ -73,6 +74,14 @@ pub fn run() {
             commands::core::start_core,
             commands::core::stop_core,
             commands::core::restart_core,
+            commands::profile::list_profiles,
+            commands::profile::get_profile_detail,
+            commands::profile::create_subscription,
+            commands::profile::update_subscription,
+            commands::profile::import_local_profile,
+            commands::profile::rename_profile,
+            commands::profile::delete_profile,
+            commands::profile::refresh_profile,
             commands::window::show_main,
             commands::window::hide_main,
             commands::window::quit_app,

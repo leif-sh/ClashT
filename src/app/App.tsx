@@ -3,6 +3,7 @@ import { AppShell } from "../features/app-shell/AppShell";
 import { DashboardPage } from "../pages/dashboard/DashboardPage";
 import { SettingsPage } from "../pages/settings/SettingsPage";
 import { NotFoundPage } from "../pages/not-found/NotFoundPage";
+import { ProfilesPage } from "../pages/profiles/ProfilesPage";
 
 export function App() {
   return (
@@ -10,6 +11,7 @@ export function App() {
       <Route element={<AppShell />}>
         <Route index element={<Navigate to="/dashboard" replace />} />
         <Route path="/dashboard" element={<DashboardPage />} />
+        <Route path="/profiles" element={<ProfilesPage />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>

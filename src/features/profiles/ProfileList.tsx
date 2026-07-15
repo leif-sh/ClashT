@@ -1,0 +1,223 @@
+import { useState, type FormEvent } from "react";
+import { useTranslation } from "react-i18next";
+import type { Profile, ProfileProgress } from "../../shared/api/profiles";
+
+interface Props {
+  profiles: Profile[];
+  progress: Record<string, ProfileProgress>;
+  onRename: (id: string, name: string) => Promise<unknown>;
+  onUpdate: (id: string, url: string, interval: number) => Promise<unknown>;
+  onRefresh: (id: string) => Promise<unknown>;
+  onDelete: (id: string) => Promise<unknown>;
+}
+
+function formatBytes(value: number | null, locale: string) {
+  if (value === null) return "—";
+  return new Intl.NumberFormat(locale, {
+    style: "unit",
+    unit: "megabyte",
+    maximumFractionDigits: 1,
+  }).format(value / 1024 / 1024);
+}
+
+function formatDate(value: string | null, locale: string) {
+  return value ? new Intl.DateTimeFormat(locale).format(new Date(value)) : "—";
+}
+
+export function ProfileList({
+  profiles,
+  progress,
+  onRename,
+  onUpdate,
+  onRefresh,
+  onDelete,
+}: Props) {
+  const { t, i18n } = useTranslation();
+  const [editing, setEditing] = useState<string | null>(null);
+
+  if (profiles.length === 0) {
+    return <div className="panel profile-empty">{t("profiles.empty")}</div>;
+  }
+
+  return (
+    <div className="profile-list">
+      {profiles.map((profile) => {
+        const operation = progress[profile.id];
+        const busy = operation !== undefined && operation.percent < 100;
+        return (
+          <article className="panel profile-card" key={profile.id}>
+            <div className="panel-heading">
+              <div>
+                <p className="eyebrow">
+                  {t(`profiles.source.${profile.source_kind}`)}
+                </p>
+                <h2>{profile.name}</h2>
+              </div>
+              <span className={`status-pill status-${profile.status}`}>
+                {profile.is_active && <strong>{t("profiles.active")}</strong>}
+                {t(`profiles.status.${profile.status}`)}
+              </span>
+            </div>
+
+            <dl className="profile-details">
+              <div>
+                <dt>{t("profiles.sourceUrl")}</dt>
+                <dd>
+                  {profile.masked_source_url ?? t("profiles.localManaged")}
+                </dd>
+              </div>
+              <div>
+                <dt>{t("profiles.updated")}</dt>
+                <dd>{formatDate(profile.last_success_at, i18n.language)}</dd>
+              </div>
+              <div>
+                <dt>{t("profiles.usage")}</dt>
+                <dd>
+                  {formatBytes(
+                    profile.subscription_usage.download,
+                    i18n.language,
+                  )}{" "}
+                  /{" "}
+                  {formatBytes(profile.subscription_usage.total, i18n.language)}
+                </dd>
+              </div>
+              <div>
+                <dt>{t("profiles.expires")}</dt>
+                <dd>
+                  {formatDate(
+                    profile.subscription_usage.expires_at,
+                    i18n.language,
+                  )}
+                </dd>
+              </div>
+            </dl>
+
+            {operation && (
+              <p className="callout" role="status">
+                {t(`profiles.progress.${operation.stage}`)} ({operation.percent}
+                %)
+              </p>
+            )}
+
+            {editing === profile.id ? (
+              <EditProfile
+                profile={profile}
+                busy={busy}
+                onCancel={() => setEditing(null)}
+                onRename={onRename}
+                onUpdate={onUpdate}
+              />
+            ) : (
+              <div className="actions">
+                <button disabled={busy} onClick={() => setEditing(profile.id)}>
+                  {t("profiles.edit")}
+                </button>
+                {profile.source_kind === "subscription" && (
+                  <button
+                    disabled={busy}
+                    onClick={() => void onRefresh(profile.id)}
+                  >
+                    {t("profiles.refresh")}
+                  </button>
+                )}
+                <button
+                  className="danger-button"
+                  disabled={busy || profile.is_active}
+                  onClick={() => {
+                    if (window.confirm(t("profiles.confirmDelete"))) {
+                      void onDelete(profile.id);
+                    }
+                  }}
+                >
+                  {t("profiles.delete")}
+                </button>
+              </div>
+            )}
+          </article>
+        );
+      })}
+    </div>
+  );
+}
+
+function EditProfile({
+  profile,
+  busy,
+  onCancel,
+  onRename,
+  onUpdate,
+}: {
+  profile: Profile;
+  busy: boolean;
+  onCancel: () => void;
+  onRename: Props["onRename"];
+  onUpdate: Props["onUpdate"];
+}) {
+  const { t } = useTranslation();
+  const [name, setName] = useState(profile.name);
+  const [url, setUrl] = useState("");
+  const [interval, setInterval] = useState(
+    profile.update_interval_minutes ?? 1440,
+  );
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (name !== profile.name) await onRename(profile.id, name);
+    if (profile.source_kind === "subscription" && url) {
+      if (
+        window.confirm(t("profiles.confirmSourceChange")) &&
+        (await onUpdate(profile.id, url, interval))
+      ) {
+        onCancel();
+      }
+      return;
+    }
+    onCancel();
+  }
+
+  return (
+    <form className="profile-edit" onSubmit={submit}>
+      <label>
+        {t("profiles.name")}
+        <input
+          value={name}
+          maxLength={80}
+          required
+          onChange={(event) => setName(event.target.value)}
+        />
+      </label>
+      {profile.source_kind === "subscription" && (
+        <>
+          <label>
+            {t("profiles.newUrl")}
+            <input
+              value={url}
+              type="url"
+              maxLength={2048}
+              placeholder={t("profiles.keepUrl")}
+              onChange={(event) => setUrl(event.target.value)}
+            />
+          </label>
+          <label>
+            {t("profiles.interval")}
+            <input
+              value={interval}
+              type="number"
+              min={15}
+              max={10080}
+              onChange={(event) => setInterval(Number(event.target.value))}
+            />
+          </label>
+        </>
+      )}
+      <div className="actions">
+        <button className="primary" disabled={busy} type="submit">
+          {t("profiles.save")}
+        </button>
+        <button disabled={busy} type="button" onClick={onCancel}>
+          {t("profiles.cancel")}
+        </button>
+      </div>
+    </form>
+  );
+}

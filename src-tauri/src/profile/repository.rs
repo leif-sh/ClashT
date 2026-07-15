@@ -74,6 +74,19 @@ impl ProfileRepository {
         self.index.profiles.clone()
     }
 
+    pub(crate) fn get(&self, id: ProfileId) -> Result<ProfileRecord, AppError> {
+        self.index
+            .profiles
+            .iter()
+            .find(|profile| profile.id == id)
+            .cloned()
+            .ok_or(AppError::ProfileNotFound)
+    }
+
+    pub(crate) fn active_profile_id(&self) -> Option<ProfileId> {
+        self.index.active_profile_id
+    }
+
     pub(crate) fn candidate_source(&self, id: ProfileId) -> Result<Vec<u8>, AppError> {
         self.ensure_profile_exists(id)?;
         fs::read(self.profile_dir(id).join("source.candidate.yaml")).map_err(AppError::from)
@@ -145,6 +158,49 @@ impl ProfileRepository {
         profile.updated_at = now;
         let updated = profile.clone();
         self.save_index(&next)?;
+        self.index = next;
+        Ok(updated)
+    }
+
+    pub(crate) fn update_subscription(
+        &mut self,
+        id: ProfileId,
+        source_url: &str,
+        update_interval_minutes: u32,
+        now: DateTime<Utc>,
+    ) -> Result<ProfileRecord, AppError> {
+        validate_update_interval(update_interval_minutes)?;
+        let masked = mask_url(source_url)?;
+        let current = self.get(id)?;
+        if current.source_kind != ProfileSourceKind::Subscription {
+            return Err(AppError::ProfileStorageInvalid);
+        }
+
+        let private_path = self.profile_dir(id).join("private.json");
+        let previous_private = fs::read(&private_path)?;
+        let private = PrivateProfileRecord::subscription(source_url.to_string());
+        let private_bytes =
+            serde_json::to_vec_pretty(&private).map_err(|_| AppError::ProfileStorageInvalid)?;
+        atomic_write(&private_path, &private_bytes)?;
+        if let Err(error) = restrict_sensitive_file(&private_path) {
+            let _ = atomic_write(&private_path, &previous_private);
+            return Err(error);
+        }
+
+        let mut next = self.index.clone();
+        let profile = next
+            .profiles
+            .iter_mut()
+            .find(|profile| profile.id == id)
+            .ok_or(AppError::ProfileNotFound)?;
+        profile.masked_source_url = Some(masked);
+        profile.update_interval_minutes = Some(update_interval_minutes);
+        profile.updated_at = now;
+        let updated = profile.clone();
+        if let Err(error) = self.save_index(&next) {
+            let _ = atomic_write(&private_path, &previous_private);
+            return Err(error);
+        }
         self.index = next;
         Ok(updated)
     }
@@ -629,6 +685,33 @@ mod tests {
         assert_eq!(
             profile.masked_source_url.as_deref(),
             Some("https://example.com/…")
+        );
+    }
+
+    #[test]
+    fn updates_subscription_private_data_without_leaking_it() {
+        let root = tempdir().unwrap();
+        let mut repository = ProfileRepository::load(root.path().to_path_buf()).unwrap();
+        let now = Utc.with_ymd_and_hms(2026, 6, 14, 1, 0, 0).unwrap();
+        let profile = repository
+            .create_subscription("Primary", "https://example.com/old", 60, now)
+            .unwrap();
+
+        let updated = repository
+            .update_subscription(
+                profile.id,
+                "https://new.example.com/sub?token=new-private-token",
+                120,
+                now,
+            )
+            .unwrap();
+
+        let index = fs::read_to_string(root.path().join("index.json")).unwrap();
+        assert!(!index.contains("new-private-token"));
+        assert_eq!(updated.update_interval_minutes, Some(120));
+        assert_eq!(
+            repository.subscription_url(profile.id).unwrap(),
+            "https://new.example.com/sub?token=new-private-token"
         );
     }
 

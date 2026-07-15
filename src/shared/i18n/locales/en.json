@@ -6,7 +6,56 @@
   "navigation": {
     "label": "Primary navigation",
     "dashboard": "Overview",
+    "profiles": "Profiles",
     "settings": "Settings"
+  },
+  "profiles": {
+    "eyebrow": "SUBSCRIPTIONS / PROFILES",
+    "title": "Profile management",
+    "description": "Add a subscription or import local YAML. Source URLs and configuration bodies remain in Rust-managed private storage.",
+    "addEyebrow": "NEW PROFILE",
+    "addTitle": "Add a profile",
+    "name": "Name",
+    "url": "Subscription URL",
+    "newUrl": "New subscription URL",
+    "keepUrl": "Leave blank to keep the current URL",
+    "interval": "Update interval (minutes)",
+    "httpWarning": "HTTP subscriptions are not encrypted and may expose credentials. Prefer HTTPS.",
+    "addSubscription": "Add subscription",
+    "importLocal": "Import local YAML",
+    "saved": "Saved profiles",
+    "empty": "No profiles yet. Add a subscription or import local YAML.",
+    "active": "Active",
+    "sourceUrl": "Source",
+    "localManaged": "Local copy managed by clashT",
+    "updated": "Last successful update",
+    "usage": "Used / Total",
+    "expires": "Expires",
+    "edit": "Edit",
+    "refresh": "Update and validate",
+    "delete": "Delete",
+    "save": "Save",
+    "cancel": "Cancel",
+    "confirmDelete": "Delete this profile? This cannot be undone.",
+    "confirmSourceChange": "Replace the current subscription URL? Refresh the profile after saving.",
+    "source": {
+      "subscription": "Subscription",
+      "local": "Local YAML"
+    },
+    "status": {
+      "pending": "Waiting for update",
+      "ready": "Configuration saved",
+      "updating": "Updating",
+      "invalid": "Invalid configuration",
+      "failed": "Update failed",
+      "disabled": "Disabled"
+    },
+    "progress": {
+      "importing": "Copying local configuration",
+      "downloading": "Downloading subscription",
+      "validating": "Generating and validating configuration",
+      "saved": "Configuration saved"
+    }
   },
   "dashboard": {
     "eyebrow": "CLASHT / PROFILES",

@@ -40,6 +40,14 @@ impl ProfileService {
         self.repository.list()
     }
 
+    pub(crate) fn get(&self, id: ProfileId) -> Result<ProfileRecord, AppError> {
+        self.repository.get(id)
+    }
+
+    pub(crate) fn active_profile_id(&self) -> Option<ProfileId> {
+        self.repository.active_profile_id()
+    }
+
     #[allow(dead_code)]
     pub(crate) fn create_subscription(
         &mut self,
@@ -60,6 +68,17 @@ impl ProfileService {
         now: DateTime<Utc>,
     ) -> Result<ProfileRecord, AppError> {
         self.repository.rename(id, name, now)
+    }
+
+    pub(crate) fn update_subscription(
+        &mut self,
+        id: ProfileId,
+        source_url: &str,
+        update_interval_minutes: u32,
+        now: DateTime<Utc>,
+    ) -> Result<ProfileRecord, AppError> {
+        self.repository
+            .update_subscription(id, source_url, update_interval_minutes, now)
     }
 
     #[allow(dead_code)]

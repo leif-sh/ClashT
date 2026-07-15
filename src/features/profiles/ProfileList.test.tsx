@@ -1,0 +1,58 @@
+// @vitest-environment jsdom
+
+import "@testing-library/jest-dom/vitest";
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import i18n from "../../shared/i18n";
+import type { Profile } from "../../shared/api/profiles";
+import { ProfileList } from "./ProfileList";
+
+const profile: Profile = {
+  id: "e4ae2254-62dd-4887-91af-f3a3a96e57f6",
+  name: "Work",
+  source_kind: "subscription",
+  status: "ready",
+  created_at: "2026-06-14T00:00:00Z",
+  updated_at: "2026-06-14T00:00:00Z",
+  last_success_at: "2026-06-14T00:00:00Z",
+  masked_source_url: "https://example.com/…",
+  update_interval_minutes: 60,
+  suggested_update_interval_minutes: null,
+  next_update_at: null,
+  consecutive_failures: 0,
+  last_error: null,
+  subscription_usage: {
+    upload: 0,
+    download: 1024,
+    total: 2048,
+    expires_at: null,
+  },
+  config_version: 1,
+  config_hash: "hash",
+  is_active: false,
+};
+
+const handlers = {
+  onRename: vi.fn(),
+  onUpdate: vi.fn(),
+  onRefresh: vi.fn(),
+  onDelete: vi.fn(),
+};
+
+afterEach(cleanup);
+beforeAll(() => i18n.changeLanguage("zh-CN"));
+
+describe("ProfileList", () => {
+  it("shows an accessible empty state", () => {
+    render(<ProfileList profiles={[]} progress={{}} {...handlers} />);
+    expect(screen.getByText(/还没有 Profile/)).toBeInTheDocument();
+  });
+
+  it("renders only masked subscription details", () => {
+    render(<ProfileList profiles={[profile]} progress={{}} {...handlers} />);
+    expect(screen.getByRole("heading", { name: "Work" })).toBeInTheDocument();
+    expect(screen.getByText("https://example.com/…")).toBeInTheDocument();
+    expect(screen.queryByText(/token=/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "编辑" })).toBeEnabled();
+  });
+});

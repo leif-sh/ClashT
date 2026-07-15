@@ -1,0 +1,119 @@
+import { useCallback, useEffect, useState } from "react";
+import {
+  createSubscription,
+  deleteProfile,
+  importLocalProfile,
+  listProfiles,
+  onProfileListChanged,
+  onProfileOperationFailed,
+  onProfileProgress,
+  refreshProfile,
+  renameProfile,
+  updateSubscription,
+  type Profile,
+  type ProfileProgress,
+} from "../../shared/api/profiles";
+import { normalizeCommandError } from "../../shared/api/errors";
+
+export function useProfiles() {
+  const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
+  const [progress, setProgress] = useState<Record<string, ProfileProgress>>({});
+
+  const load = useCallback(async () => {
+    try {
+      setProfiles(await listProfiles());
+      setErrorCode(null);
+    } catch (error) {
+      setErrorCode(normalizeCommandError(error).code);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let disposed = false;
+    void listProfiles()
+      .then((records) => {
+        if (!disposed) {
+          setProfiles(records);
+          setErrorCode(null);
+        }
+      })
+      .catch((error) => {
+        if (!disposed) setErrorCode(normalizeCommandError(error).code);
+      })
+      .finally(() => {
+        if (!disposed) setLoading(false);
+      });
+    const subscriptions = [
+      onProfileListChanged(() => void load()),
+      onProfileProgress((event) => {
+        const key = event.profile_id || "import";
+        setProgress((current) => {
+          const next = { ...current, [key]: event };
+          if (event.profile_id) delete next.import;
+          return next;
+        });
+      }),
+      onProfileOperationFailed((event) => {
+        setErrorCode(event.code);
+        setProgress((current) => {
+          const next = { ...current };
+          delete next[event.profile_id || "import"];
+          return next;
+        });
+      }),
+    ];
+    return () => {
+      disposed = true;
+      void Promise.all(subscriptions).then((unlisteners) => {
+        unlisteners.forEach((unlisten) => unlisten());
+      });
+    };
+  }, [load]);
+
+  const run = useCallback(
+    async <T>(operation: () => Promise<T>): Promise<T | null> => {
+      try {
+        setErrorCode(null);
+        const result = await operation();
+        await load();
+        return result;
+      } catch (error) {
+        setErrorCode(normalizeCommandError(error).code);
+        return null;
+      }
+    },
+    [load],
+  );
+
+  return {
+    profiles,
+    loading,
+    errorCode,
+    progress,
+    reload: load,
+    create: (name: string, sourceUrl: string, interval: number) =>
+      run(() =>
+        createSubscription({
+          name,
+          source_url: sourceUrl,
+          update_interval_minutes: interval,
+        }),
+      ),
+    importLocal: (name: string) => run(() => importLocalProfile(name)),
+    rename: (id: string, name: string) => run(() => renameProfile(id, name)),
+    update: (id: string, sourceUrl: string, interval: number) =>
+      run(() =>
+        updateSubscription({
+          id,
+          source_url: sourceUrl,
+          update_interval_minutes: interval,
+        }),
+      ),
+    refresh: (id: string) => run(() => refreshProfile(id)),
+    remove: (id: string) => run(() => deleteProfile(id)),
+  };
+}
