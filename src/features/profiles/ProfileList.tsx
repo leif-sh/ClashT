@@ -8,6 +8,7 @@ interface Props {
   onRename: (id: string, name: string) => Promise<unknown>;
   onUpdate: (id: string, url: string, interval: number) => Promise<unknown>;
   onRefresh: (id: string) => Promise<unknown>;
+  onSwitch: (id: string) => Promise<unknown>;
   onDelete: (id: string) => Promise<unknown>;
 }
 
@@ -30,6 +31,7 @@ export function ProfileList({
   onRename,
   onUpdate,
   onRefresh,
+  onSwitch,
   onDelete,
 }: Props) {
   const { t, i18n } = useTranslation();
@@ -120,6 +122,19 @@ export function ProfileList({
                     {t("profiles.refresh")}
                   </button>
                 )}
+                <button
+                  className="primary"
+                  disabled={
+                    busy || profile.is_active || profile.status !== "ready"
+                  }
+                  onClick={() => {
+                    if (window.confirm(t("profiles.confirmSwitch"))) {
+                      void onSwitch(profile.id);
+                    }
+                  }}
+                >
+                  {t("profiles.switch")}
+                </button>
                 <button
                   className="danger-button"
                   disabled={busy || profile.is_active}

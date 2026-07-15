@@ -80,6 +80,10 @@ impl CoreManager {
         self.status.clone()
     }
 
+    pub(crate) fn is_running(&self) -> bool {
+        self.status.phase == CorePhase::Running && self.process.is_some()
+    }
+
     pub fn start(&mut self, app: &AppHandle, reset_attempts: bool) -> Result<CoreStatus, AppError> {
         if matches!(self.status.phase, CorePhase::Starting | CorePhase::Running) {
             return Err(AppError::InvalidTransition {
@@ -166,12 +170,14 @@ impl CoreManager {
         MihomoAdapter::test_config(app, &self.runtime_dir, path)
     }
 
-    #[allow(dead_code)]
     pub fn reload_active_config(&self) -> Result<(), AppError> {
-        self.process
-            .as_ref()
-            .ok_or(AppError::CoreReloadFailed)?
-            .reload_config(&self.active_config_path)
+        let process = self.process.as_ref().ok_or(AppError::CoreReloadFailed)?;
+        process.reload_config(&self.active_config_path)?;
+        process.wait_until_healthy(Duration::from_secs(3))
+    }
+
+    pub(crate) fn mark_config_error(&mut self) {
+        self.record_error("active profile rollback failed".to_string());
     }
 
     fn ensure_active_config(&self) -> Result<(), AppError> {

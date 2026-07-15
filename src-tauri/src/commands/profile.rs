@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::{
+    core::CoreManager,
     error::{AppError, CommandError},
     paths::AppPaths,
     profile::{
@@ -16,6 +17,7 @@ use crate::{
 
 const LIST_CHANGED: &str = "profile://list-changed";
 const UPDATE_PROGRESS: &str = "profile://update-progress";
+const ACTIVE_CHANGED: &str = "profile://active-changed";
 const OPERATION_FAILED: &str = "profile://operation-failed";
 const MAX_NAME_CHARS: usize = 80;
 const MAX_URL_CHARS: usize = 2048;
@@ -103,6 +105,12 @@ struct FailedEvent {
     profile_id: Option<String>,
     code: &'static str,
     message: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+struct ActiveChangedEvent {
+    profile_id: String,
+    config_version: u64,
 }
 
 #[tauri::command]
@@ -234,6 +242,45 @@ pub async fn refresh_profile(app: AppHandle, id: String) -> Result<ProfileDto, C
     .await
 }
 
+#[tauri::command]
+pub async fn switch_profile(app: AppHandle, id: String) -> Result<ProfileDto, CommandError> {
+    let id = parse_id(&id)?;
+    let event_app = app.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let paths = app.state::<AppPaths>();
+        let profiles = app.state::<Mutex<ProfileService>>();
+        let core = app.state::<Mutex<CoreManager>>();
+        let result = {
+            let mut profiles = profiles.lock().map_err(|_| AppError::StateUnavailable)?;
+            let mut core = core.lock().map_err(|_| AppError::StateUnavailable)?;
+            let result = profiles.switch_profile(
+                id,
+                &paths.active_config_file(),
+                &paths.previous_active_config_file(),
+                &mut *core,
+            );
+            if matches!(result, Err(AppError::ProfileRollbackFailed)) {
+                let _ = app.emit("core://status-changed", core.status());
+            }
+            result.map(|record| ProfileDto::from_record(record, Some(id)))
+        }?;
+        emit_list_changed(&app)?;
+        app.emit(
+            ACTIVE_CHANGED,
+            ActiveChangedEvent {
+                profile_id: result.id.clone(),
+                config_version: result.config_version,
+            },
+        )
+        .map_err(|_| AppError::StateUnavailable)?;
+        Ok::<_, AppError>(result)
+    })
+    .await
+    .map_err(|_| CommandError::from(AppError::StateUnavailable))?;
+
+    result.map_err(|error| emit_operation_failed(&event_app, Some(id), error))
+}
+
 async fn run_blocking<F>(
     app: AppHandle,
     event_id: Option<ProfileId>,
@@ -254,18 +301,20 @@ where
     .await
     .map_err(|_| CommandError::from(AppError::StateUnavailable))?;
 
-    result.map_err(|error| {
-        let command_error = CommandError::from(error);
-        let _ = event_app.emit(
-            OPERATION_FAILED,
-            FailedEvent {
-                profile_id: event_id.map(|id| id.to_string()),
-                code: command_error.code,
-                message: command_error.message.clone(),
-            },
-        );
-        command_error
-    })
+    result.map_err(|error| emit_operation_failed(&event_app, event_id, error))
+}
+
+fn emit_operation_failed(app: &AppHandle, id: Option<ProfileId>, error: AppError) -> CommandError {
+    let command_error = CommandError::from(error);
+    let _ = app.emit(
+        OPERATION_FAILED,
+        FailedEvent {
+            profile_id: id.map(|value| value.to_string()),
+            code: command_error.code,
+            message: command_error.message.clone(),
+        },
+    );
+    command_error
 }
 
 fn prepare(app: &AppHandle, service: &mut ProfileService, id: ProfileId) -> Result<(), AppError> {

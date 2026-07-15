@@ -40,8 +40,13 @@ export interface Profile {
 
 export interface ProfileProgress {
   profile_id: string;
-  stage: "importing" | "downloading" | "validating" | "saved";
+  stage: "importing" | "downloading" | "validating" | "saved" | "switched";
   percent: number;
+}
+
+export interface ActiveProfileChanged {
+  profile_id: string;
+  config_version: number;
 }
 
 export interface ProfileOperationFailed {
@@ -82,6 +87,10 @@ export function refreshProfile(id: string): Promise<Profile> {
   return invoke<Profile>("refresh_profile", { id });
 }
 
+export function switchProfile(id: string): Promise<Profile> {
+  return invoke<Profile>("switch_profile", { id });
+}
+
 export async function importLocalProfile(
   name: string,
 ): Promise<Profile | null> {
@@ -114,4 +123,12 @@ export function onProfileOperationFailed(
   return listen<ProfileOperationFailed>("profile://operation-failed", (event) =>
     handler(event.payload),
   );
+}
+
+export function onActiveProfileChanged(
+  handler: (event: ActiveProfileChanged) => void,
+): Promise<UnlistenFn> {
+  return listen<ActiveProfileChanged>("profile://active-changed", (event) => {
+    handler(event.payload);
+  });
 }

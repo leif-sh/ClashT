@@ -33,11 +33,13 @@
     "expires": "到期时间",
     "edit": "编辑",
     "refresh": "更新并校验",
+    "switch": "切换到此 Profile",
     "delete": "删除",
     "save": "保存",
     "cancel": "取消",
     "confirmDelete": "确定删除这个 Profile？此操作无法撤销。",
     "confirmSourceChange": "确定覆盖当前订阅地址？保存后需要重新更新 Profile。",
+    "confirmSwitch": "确定切换运行配置？核心运行时将执行热加载，失败会自动回滚。",
     "source": {
       "subscription": "订阅",
       "local": "本地 YAML"
@@ -54,7 +56,8 @@
       "importing": "正在复制本地配置",
       "downloading": "正在下载订阅",
       "validating": "正在生成并校验配置",
-      "saved": "配置已保存"
+      "saved": "配置已保存",
+      "switched": "运行配置已切换"
     }
   },
   "dashboard": {
@@ -119,7 +122,8 @@
     "profile_required": "请先添加订阅或导入有效的本地 Profile。",
     "invalid_runtime_config": "当前活动 Profile 不符合安全运行要求。",
     "core_config_test_failed": "mihomo 未通过候选 Profile 的配置检查。",
-    "core_reload_failed": "mihomo 无法热加载当前活动 Profile。",
+    "core_reload_failed": "运行配置切换失败，已恢复此前的活动 Profile。",
+    "profile_rollback_failed": "切换失败，且此前运行配置无法恢复。核心已进入错误状态。",
     "profile_index_corrupt": "Profile 索引已损坏并完成备份。",
     "unsupported_profile_schema": "当前版本不支持此 Profile 存储格式。",
     "profile_storage_invalid": "Profile 存储内容无效。",

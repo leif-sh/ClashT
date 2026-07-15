@@ -25,6 +25,8 @@ pub enum AppError {
     #[error("mihomo could not reload the active configuration")]
     #[allow(dead_code)]
     CoreReloadFailed,
+    #[error("the previous active configuration could not be restored")]
+    ProfileRollbackFailed,
     #[error("application path is unavailable: {0}")]
     PathUnavailable(String),
     #[error("failed to access application file")]
@@ -90,6 +92,7 @@ impl From<AppError> for CommandError {
             AppError::InvalidRuntimeConfig => "invalid_runtime_config",
             AppError::CoreConfigTestFailed => "core_config_test_failed",
             AppError::CoreReloadFailed => "core_reload_failed",
+            AppError::ProfileRollbackFailed => "profile_rollback_failed",
             AppError::PathUnavailable(_) => "path_unavailable",
             AppError::FileAccess(_) => "file_access",
             AppError::InvalidSettings => "invalid_settings",
@@ -124,6 +127,9 @@ impl From<AppError> for CommandError {
             AppError::InvalidRuntimeConfig => "the active profile is not safe to run".to_string(),
             AppError::CoreConfigTestFailed => "mihomo rejected the candidate profile".to_string(),
             AppError::CoreReloadFailed => "mihomo could not reload the active profile".to_string(),
+            AppError::ProfileRollbackFailed => {
+                "the previous active profile could not be restored".to_string()
+            }
             AppError::PathUnavailable(_) => "application directory is unavailable".to_string(),
             AppError::FileAccess(_) => "application storage is unavailable".to_string(),
             AppError::SecretGeneration => "controller secret could not be prepared".to_string(),

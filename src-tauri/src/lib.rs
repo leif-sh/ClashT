@@ -82,6 +82,7 @@ pub fn run() {
             commands::profile::rename_profile,
             commands::profile::delete_profile,
             commands::profile::refresh_profile,
+            commands::profile::switch_profile,
             commands::window::show_main,
             commands::window::hide_main,
             commands::window::quit_app,

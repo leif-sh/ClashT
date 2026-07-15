@@ -11,6 +11,7 @@ use crate::{
         model::{ProfileId, ProfileRecord},
         repository::ProfileRepository,
         subscription::SubscriptionClient,
+        switcher::{rollback_runtime, ActiveConfigTransaction, RuntimeConfigController},
         validator::ConfigValidator,
     },
 };
@@ -86,6 +87,34 @@ impl ProfileService {
         self.repository.delete(id)
     }
 
+    pub(crate) fn switch_profile<C: RuntimeConfigController>(
+        &mut self,
+        id: ProfileId,
+        active_path: &Path,
+        previous_active_path: &Path,
+        controller: &mut C,
+    ) -> Result<ProfileRecord, AppError> {
+        let candidate_path = self.repository.generated_config_path(id)?;
+        let transaction =
+            ActiveConfigTransaction::begin(active_path, previous_active_path, &candidate_path)?;
+        let was_running = controller.is_running();
+
+        if was_running {
+            if let Err(error) = controller.reload_active_config() {
+                rollback_runtime(&transaction, controller)?;
+                return Err(error);
+            }
+        }
+
+        match self.repository.set_active_profile(id) {
+            Ok(profile) => Ok(profile),
+            Err(error) => {
+                rollback_runtime(&transaction, controller)?;
+                Err(error)
+            }
+        }
+    }
+
     #[allow(dead_code)]
     pub(crate) fn refresh_source(
         &mut self,
@@ -138,9 +167,12 @@ impl ProfileService {
 #[cfg(test)]
 mod tests {
     use super::ProfileService;
-    use crate::profile::repository::ProfileRepository;
+    use crate::{
+        error::AppError,
+        profile::{repository::ProfileRepository, switcher::RuntimeConfigController},
+    };
     use chrono::{TimeZone, Utc};
-    use std::fs;
+    use std::{collections::VecDeque, fs};
     use tempfile::tempdir;
 
     #[test]
@@ -167,5 +199,134 @@ mod tests {
 
         assert_eq!(profile.name, "Local");
         assert_eq!(service.list().len(), 1);
+    }
+
+    struct FakeController {
+        running: bool,
+        reloads: VecDeque<Result<(), AppError>>,
+        marked_error: bool,
+    }
+
+    impl FakeController {
+        fn stopped() -> Self {
+            Self {
+                running: false,
+                reloads: VecDeque::new(),
+                marked_error: false,
+            }
+        }
+
+        fn running(reloads: Vec<Result<(), AppError>>) -> Self {
+            Self {
+                running: true,
+                reloads: reloads.into(),
+                marked_error: false,
+            }
+        }
+    }
+
+    impl RuntimeConfigController for FakeController {
+        fn is_running(&self) -> bool {
+            self.running
+        }
+
+        fn reload_active_config(&mut self) -> Result<(), AppError> {
+            self.reloads.pop_front().unwrap_or(Ok(()))
+        }
+
+        fn mark_config_error(&mut self) {
+            self.marked_error = true;
+        }
+    }
+
+    fn ready_profile(
+        repository: &mut ProfileRepository,
+        name: &str,
+        bytes: &[u8],
+    ) -> crate::profile::ProfileRecord {
+        let now = Utc.with_ymd_and_hms(2026, 6, 14, 1, 0, 0).unwrap();
+        let profile = repository.create_local_source(name, bytes, now).unwrap();
+        repository
+            .stage_generated_config(profile.id, bytes)
+            .unwrap();
+        repository
+            .commit_validated_config(profile.id, format!("hash-{name}"), now)
+            .unwrap()
+    }
+
+    #[test]
+    fn stopped_switch_commits_without_starting_or_reloading_core() {
+        let storage = tempdir().unwrap();
+        let runtime = tempdir().unwrap();
+        let mut repository = ProfileRepository::load(storage.path().to_path_buf()).unwrap();
+        let old = ready_profile(&mut repository, "Old", b"profile: old");
+        let target = ready_profile(&mut repository, "Target", b"profile: target");
+        repository.set_active_profile(old.id).unwrap();
+        let mut service = ProfileService::new(repository).unwrap();
+        let mut controller = FakeController::stopped();
+        let active = runtime.path().join("active.yaml");
+        let previous = runtime.path().join("previous-active.yaml");
+        fs::write(&active, "profile: old").unwrap();
+
+        service
+            .switch_profile(target.id, &active, &previous, &mut controller)
+            .unwrap();
+
+        assert_eq!(service.active_profile_id(), Some(target.id));
+        assert_eq!(fs::read_to_string(active).unwrap(), "profile: target");
+        assert_eq!(fs::read_to_string(previous).unwrap(), "profile: old");
+        assert!(controller.reloads.is_empty());
+        assert!(service.delete(target.id).is_err());
+        service.delete(old.id).unwrap();
+    }
+
+    #[test]
+    fn failed_hot_reload_restores_old_profile_and_runtime_config() {
+        let storage = tempdir().unwrap();
+        let runtime = tempdir().unwrap();
+        let mut repository = ProfileRepository::load(storage.path().to_path_buf()).unwrap();
+        let old = ready_profile(&mut repository, "Old", b"profile: old");
+        let target = ready_profile(&mut repository, "Target", b"profile: target");
+        repository.set_active_profile(old.id).unwrap();
+        let mut service = ProfileService::new(repository).unwrap();
+        let active = runtime.path().join("active.yaml");
+        let previous = runtime.path().join("previous-active.yaml");
+        fs::write(&active, "profile: old").unwrap();
+        let mut controller = FakeController::running(vec![Err(AppError::CoreReloadFailed), Ok(())]);
+
+        let error = service
+            .switch_profile(target.id, &active, &previous, &mut controller)
+            .unwrap_err();
+
+        assert!(matches!(error, AppError::CoreReloadFailed));
+        assert_eq!(service.active_profile_id(), Some(old.id));
+        assert_eq!(fs::read_to_string(active).unwrap(), "profile: old");
+        assert!(!controller.marked_error);
+    }
+
+    #[test]
+    fn failed_rollback_marks_the_core_as_errored() {
+        let storage = tempdir().unwrap();
+        let runtime = tempdir().unwrap();
+        let mut repository = ProfileRepository::load(storage.path().to_path_buf()).unwrap();
+        let old = ready_profile(&mut repository, "Old", b"profile: old");
+        let target = ready_profile(&mut repository, "Target", b"profile: target");
+        repository.set_active_profile(old.id).unwrap();
+        let mut service = ProfileService::new(repository).unwrap();
+        let active = runtime.path().join("active.yaml");
+        let previous = runtime.path().join("previous-active.yaml");
+        fs::write(&active, "profile: old").unwrap();
+        let mut controller = FakeController::running(vec![
+            Err(AppError::CoreReloadFailed),
+            Err(AppError::CoreReloadFailed),
+        ]);
+
+        let error = service
+            .switch_profile(target.id, &active, &previous, &mut controller)
+            .unwrap_err();
+
+        assert!(matches!(error, AppError::ProfileRollbackFailed));
+        assert_eq!(service.active_profile_id(), Some(old.id));
+        assert!(controller.marked_error);
     }
 }

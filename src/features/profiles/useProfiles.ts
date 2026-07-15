@@ -4,11 +4,13 @@ import {
   deleteProfile,
   importLocalProfile,
   listProfiles,
+  onActiveProfileChanged,
   onProfileListChanged,
   onProfileOperationFailed,
   onProfileProgress,
   refreshProfile,
   renameProfile,
+  switchProfile,
   updateSubscription,
   type Profile,
   type ProfileProgress,
@@ -65,6 +67,17 @@ export function useProfiles() {
           return next;
         });
       }),
+      onActiveProfileChanged((event) => {
+        setProgress((current) => ({
+          ...current,
+          [event.profile_id]: {
+            profile_id: event.profile_id,
+            stage: "switched",
+            percent: 100,
+          },
+        }));
+        void load();
+      }),
     ];
     return () => {
       disposed = true;
@@ -114,6 +127,7 @@ export function useProfiles() {
         }),
       ),
     refresh: (id: string) => run(() => refreshProfile(id)),
+    switchActive: (id: string) => run(() => switchProfile(id)),
     remove: (id: string) => run(() => deleteProfile(id)),
   };
 }

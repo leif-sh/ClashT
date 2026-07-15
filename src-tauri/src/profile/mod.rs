@@ -6,6 +6,7 @@ mod repository;
 mod service;
 mod storage;
 mod subscription;
+mod switcher;
 mod validator;
 
 pub(crate) use model::{

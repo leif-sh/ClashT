@@ -87,6 +87,29 @@ impl ProfileRepository {
         self.index.active_profile_id
     }
 
+    pub(crate) fn generated_config_path(&self, id: ProfileId) -> Result<PathBuf, AppError> {
+        let profile = self.get(id)?;
+        if profile.status != crate::profile::model::ProfileStatus::Ready
+            || profile.config_version == 0
+        {
+            return Err(AppError::ProfileRequired);
+        }
+        let path = self.profile_dir(id).join("generated.yaml");
+        path.is_file()
+            .then_some(path)
+            .ok_or(AppError::ProfileRequired)
+    }
+
+    pub(crate) fn set_active_profile(&mut self, id: ProfileId) -> Result<ProfileRecord, AppError> {
+        let profile = self.get(id)?;
+        self.generated_config_path(id)?;
+        let mut next = self.index.clone();
+        next.active_profile_id = Some(id);
+        self.save_index(&next)?;
+        self.index = next;
+        Ok(profile)
+    }
+
     pub(crate) fn candidate_source(&self, id: ProfileId) -> Result<Vec<u8>, AppError> {
         self.ensure_profile_exists(id)?;
         fs::read(self.profile_dir(id).join("source.candidate.yaml")).map_err(AppError::from)

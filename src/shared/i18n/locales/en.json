@@ -33,11 +33,13 @@
     "expires": "Expires",
     "edit": "Edit",
     "refresh": "Update and validate",
+    "switch": "Switch to this profile",
     "delete": "Delete",
     "save": "Save",
     "cancel": "Cancel",
     "confirmDelete": "Delete this profile? This cannot be undone.",
     "confirmSourceChange": "Replace the current subscription URL? Refresh the profile after saving.",
+    "confirmSwitch": "Switch the runtime configuration? A running core will hot reload and roll back on failure.",
     "source": {
       "subscription": "Subscription",
       "local": "Local YAML"
@@ -54,7 +56,8 @@
       "importing": "Copying local configuration",
       "downloading": "Downloading subscription",
       "validating": "Generating and validating configuration",
-      "saved": "Configuration saved"
+      "saved": "Configuration saved",
+      "switched": "Runtime configuration switched"
     }
   },
   "dashboard": {
@@ -119,7 +122,8 @@
     "profile_required": "Add a subscription or import a valid local profile first.",
     "invalid_runtime_config": "The active profile is not safe to run.",
     "core_config_test_failed": "Mihomo rejected the candidate profile.",
-    "core_reload_failed": "Mihomo could not reload the active profile.",
+    "core_reload_failed": "The runtime switch failed and the previous active profile was restored.",
+    "profile_rollback_failed": "The switch failed and the previous runtime configuration could not be restored. The core is now in an error state.",
     "profile_index_corrupt": "The profile index is damaged and has been backed up.",
     "unsupported_profile_schema": "This profile storage version is not supported.",
     "profile_storage_invalid": "Profile storage is invalid.",

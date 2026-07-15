@@ -52,6 +52,7 @@ export function ProfilesPage() {
           onRename={profiles.rename}
           onUpdate={profiles.update}
           onRefresh={profiles.refresh}
+          onSwitch={profiles.switchActive}
           onDelete={profiles.remove}
         />
       )}

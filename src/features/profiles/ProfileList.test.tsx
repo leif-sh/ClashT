@@ -36,6 +36,7 @@ const handlers = {
   onRename: vi.fn(),
   onUpdate: vi.fn(),
   onRefresh: vi.fn(),
+  onSwitch: vi.fn(),
   onDelete: vi.fn(),
 };
 
