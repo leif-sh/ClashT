@@ -1,11 +1,11 @@
-# Repository workflow
+# 仓库工作流程
 
-## Automatic commits
+## 自动提交
 
-- After completing and verifying a user-requested code, configuration, or documentation change, automatically create a Git commit for that completed requirement.
-- Stage only files that belong to the current requirement. Preserve and exclude unrelated pre-existing changes unless the user explicitly asks to commit all current changes.
-- Use a concise Conventional Commit message that describes the requirement.
-- Do not amend an existing commit unless the user explicitly requests it.
-- Do not push commits or create pull requests unless the user explicitly requests it.
-- If the user explicitly asks not to commit a change, follow that instruction for the current requirement.
-- If verification cannot be completed or the implementation remains incomplete, report the blocker instead of creating a misleading completion commit.
+- 完成并验证用户要求的代码、配置或文档修改后，自动为已完成的需求创建 Git 提交。
+- 只暂存属于当前需求的文件。保留并排除与当前需求无关的既有修改，除非用户明确要求提交当前全部修改。
+- 使用简洁的 Conventional Commits 格式提交信息来描述本次需求。
+- 除非用户明确要求，否则不要修改已有提交。
+- 除非用户明确要求，否则不要推送提交或创建拉取请求。
+- 如果用户明确要求当前修改不要提交，则当前需求遵循该指示。
+- 如果无法完成验证或实现仍未完成，应报告阻塞原因，不要创建具有误导性的完成提交。
