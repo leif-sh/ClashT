@@ -9,7 +9,7 @@ use crate::{
     error::{AppError, CommandError},
     paths::AppPaths,
     profile::{
-        random_sample, ProfileId, ProfileRecord, ProfileService, ProfileSourceKind, ProfileStatus,
+        ProfileId, ProfileRecord, ProfileService, ProfileSourceKind, ProfileStatus,
         SubscriptionUsage,
     },
     security::ControllerSecret,
@@ -235,17 +235,11 @@ pub async fn refresh_profile(app: AppHandle, id: String) -> Result<ProfileDto, C
     let id = parse_id(&id)?;
     run_blocking(app, Some(id), move |app, service| {
         emit_progress(app, Some(id), "downloading", 15)?;
-        emit_progress(app, Some(id), "validating", 60)?;
         let paths = app.state::<AppPaths>();
         let secret = app.state::<ControllerSecret>();
-        service.refresh_and_prepare(
-            app,
-            id,
-            &paths.runtime,
-            secret.value(),
-            Utc::now(),
-            random_sample(),
-        )?;
+        service.refresh_and_prepare(app, id, &paths.runtime, secret.value(), Utc::now(), || {
+            let _ = emit_progress(app, Some(id), "validating", 60);
+        })?;
         emit_progress(app, Some(id), "saved", 100)?;
         Ok(id)
     })

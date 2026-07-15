@@ -728,7 +728,7 @@ fn recover_config_commits(root: &Path, index: &ProfileIndex) -> Result<(), AppEr
 #[cfg(test)]
 mod tests {
     use super::ProfileRepository;
-    use crate::profile::model::SubscriptionUsage;
+    use crate::{error::AppError, profile::model::SubscriptionUsage};
     use chrono::{TimeZone, Utc};
     use std::fs;
     use tempfile::tempdir;
@@ -823,6 +823,72 @@ mod tests {
             .unwrap();
         assert!(resumed.update_paused_reason.is_none());
         assert_eq!(repository.due_subscription_ids(now), vec![profile.id]);
+    }
+
+    #[test]
+    fn repeated_profile_lifecycle_remains_consistent() {
+        let root = tempdir().unwrap();
+        let mut repository = ProfileRepository::load(root.path().to_path_buf()).unwrap();
+        let now = Utc.with_ymd_and_hms(2026, 7, 15, 2, 0, 0).unwrap();
+        let mut previous = None;
+
+        for index in 0..50 {
+            let profile = repository
+                .create_local_source(&format!("Profile {index}"), b"rules: [MATCH,DIRECT]", now)
+                .unwrap();
+            repository
+                .stage_generated_config(profile.id, b"rules: [MATCH,DIRECT]")
+                .unwrap();
+            repository
+                .commit_validated_config(profile.id, format!("hash-{index}"), now)
+                .unwrap();
+            repository.set_active_profile(profile.id).unwrap();
+            if let Some(old) = previous.replace(profile.id) {
+                repository.delete(old).unwrap();
+            }
+        }
+
+        let reloaded = ProfileRepository::load(root.path().to_path_buf()).unwrap();
+        assert_eq!(reloaded.list().len(), 1);
+        assert_eq!(reloaded.active_profile_id(), previous);
+    }
+
+    #[test]
+    fn corrupted_private_and_missing_generated_files_fail_closed() {
+        let root = tempdir().unwrap();
+        let mut repository = ProfileRepository::load(root.path().to_path_buf()).unwrap();
+        let now = Utc.with_ymd_and_hms(2026, 7, 15, 2, 0, 0).unwrap();
+        let subscription = repository
+            .create_subscription("Private", "https://example.com/sub", 60, now)
+            .unwrap();
+        fs::write(
+            root.path()
+                .join(subscription.id.to_string())
+                .join("private.json"),
+            "{broken",
+        )
+        .unwrap();
+        assert!(repository.subscription_url(subscription.id).is_err());
+
+        let local = repository
+            .create_local_source("Generated", b"rules: [MATCH,DIRECT]", now)
+            .unwrap();
+        repository
+            .stage_generated_config(local.id, b"rules: [MATCH,DIRECT]")
+            .unwrap();
+        repository
+            .commit_validated_config(local.id, "hash".to_string(), now)
+            .unwrap();
+        fs::remove_file(
+            root.path()
+                .join(local.id.to_string())
+                .join("generated.yaml"),
+        )
+        .unwrap();
+        assert!(matches!(
+            repository.generated_config_path(local.id),
+            Err(AppError::ProfileRequired)
+        ));
     }
 
     #[test]

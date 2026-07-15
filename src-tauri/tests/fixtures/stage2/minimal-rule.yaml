@@ -1,0 +1,5 @@
+mode: rule
+proxies: []
+proxy-groups: []
+rules:
+  - MATCH,DIRECT

@@ -196,4 +196,37 @@ rules:
 
         assert!(status.success());
     }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn deidentified_stage_two_samples_pass_the_fixed_mihomo_test() {
+        let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests")
+            .join("fixtures")
+            .join("stage2");
+        let binary = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("binaries")
+            .join("mihomo-x86_64-pc-windows-msvc.exe");
+
+        for name in [
+            "minimal-rule.yaml",
+            "select-group.yaml",
+            "dns-and-http.yaml",
+        ] {
+            let generated =
+                ConfigGenerator::generate(&fs::read(fixtures.join(name)).unwrap(), "sample-secret")
+                    .unwrap();
+            let runtime = tempdir().unwrap();
+            let config = runtime.path().join("generated.yaml");
+            fs::write(&config, generated.bytes).unwrap();
+            let status = Command::new(&binary)
+                .args(["-t", "-d", runtime.path().to_str().unwrap(), "-f"])
+                .arg(config)
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .unwrap();
+            assert!(status.success(), "fixture {name} was rejected");
+        }
+    }
 }

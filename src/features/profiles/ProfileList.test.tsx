@@ -57,4 +57,14 @@ describe("ProfileList", () => {
     expect(screen.queryByText(/token=/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "编辑" })).toBeEnabled();
   });
+
+  it("renders the same controls in English", async () => {
+    await i18n.changeLanguage("en");
+    render(<ProfileList profiles={[profile]} progress={{}} {...handlers} />);
+    expect(screen.getByRole("button", { name: "Edit" })).toBeEnabled();
+    expect(
+      screen.getByRole("button", { name: "Switch to this profile" }),
+    ).toBeEnabled();
+    await i18n.changeLanguage("zh-CN");
+  });
 });

@@ -99,14 +99,16 @@ fn run_scheduled_update(app: &AppHandle, id: ProfileId) {
         if !profiles.is_due(id, now) {
             return Ok(());
         }
-        profiles.refresh_and_prepare(
-            app,
-            id,
-            &paths.runtime,
-            secret.value(),
-            now,
-            random_sample(),
-        )?;
+        profiles.refresh_and_prepare(app, id, &paths.runtime, secret.value(), now, || {
+            let _ = app.emit(
+                "profile://update-progress",
+                ScheduledProgressEvent {
+                    profile_id: id.to_string(),
+                    stage: "validating",
+                    percent: 60,
+                },
+            );
+        })?;
 
         if profiles.active_profile_id() == Some(id) {
             let core = app.state::<Mutex<CoreManager>>();

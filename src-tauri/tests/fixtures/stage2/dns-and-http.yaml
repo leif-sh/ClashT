@@ -1,0 +1,18 @@
+mode: rule
+dns:
+  enable: true
+  nameserver:
+    - 1.1.1.1
+proxies:
+  - name: Example HTTP
+    type: http
+    server: 192.0.2.1
+    port: 8080
+proxy-groups:
+  - name: Proxy
+    type: select
+    proxies:
+      - Example HTTP
+      - DIRECT
+rules:
+  - MATCH,Proxy

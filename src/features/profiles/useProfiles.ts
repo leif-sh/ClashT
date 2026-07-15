@@ -36,6 +36,11 @@ export function useProfiles() {
 
   useEffect(() => {
     let disposed = false;
+    const subscribe = (subscription: Promise<() => void>) =>
+      subscription.catch((error) => {
+        if (!disposed) setErrorCode(normalizeCommandError(error).code);
+        return () => undefined;
+      });
     void listProfiles()
       .then((records) => {
         if (!disposed) {
@@ -50,34 +55,40 @@ export function useProfiles() {
         if (!disposed) setLoading(false);
       });
     const subscriptions = [
-      onProfileListChanged(() => void load()),
-      onProfileProgress((event) => {
-        const key = event.profile_id || "import";
-        setProgress((current) => {
-          const next = { ...current, [key]: event };
-          if (event.profile_id) delete next.import;
-          return next;
-        });
-      }),
-      onProfileOperationFailed((event) => {
-        setErrorCode(event.code);
-        setProgress((current) => {
-          const next = { ...current };
-          delete next[event.profile_id || "import"];
-          return next;
-        });
-      }),
-      onActiveProfileChanged((event) => {
-        setProgress((current) => ({
-          ...current,
-          [event.profile_id]: {
-            profile_id: event.profile_id,
-            stage: "switched",
-            percent: 100,
-          },
-        }));
-        void load();
-      }),
+      subscribe(onProfileListChanged(() => void load())),
+      subscribe(
+        onProfileProgress((event) => {
+          const key = event.profile_id || "import";
+          setProgress((current) => {
+            const next = { ...current, [key]: event };
+            if (event.profile_id) delete next.import;
+            return next;
+          });
+        }),
+      ),
+      subscribe(
+        onProfileOperationFailed((event) => {
+          setErrorCode(event.code);
+          setProgress((current) => {
+            const next = { ...current };
+            delete next[event.profile_id || "import"];
+            return next;
+          });
+        }),
+      ),
+      subscribe(
+        onActiveProfileChanged((event) => {
+          setProgress((current) => ({
+            ...current,
+            [event.profile_id]: {
+              profile_id: event.profile_id,
+              stage: "switched",
+              percent: 100,
+            },
+          }));
+          void load();
+        }),
+      ),
     ];
     return () => {
       disposed = true;

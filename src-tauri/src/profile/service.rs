@@ -10,7 +10,9 @@ use crate::{
         importer::LocalImporter,
         model::{ProfileId, ProfileRecord},
         repository::ProfileRepository,
-        scheduler::{is_permanent, public_error_code, retry_after_seconds, retry_at},
+        scheduler::{
+            is_permanent, public_error_code, random_sample, retry_after_seconds, retry_at,
+        },
         subscription::SubscriptionClient,
         switcher::{rollback_runtime, ActiveConfigTransaction, RuntimeConfigController},
         validator::ConfigValidator,
@@ -141,22 +143,26 @@ impl ProfileService {
         )
     }
 
-    pub(crate) fn refresh_and_prepare(
+    pub(crate) fn refresh_and_prepare<F>(
         &mut self,
         app: &AppHandle,
         id: ProfileId,
         runtime_dir: &Path,
         controller_secret: &str,
         now: DateTime<Utc>,
-        jitter_sample: u32,
-    ) -> Result<ProfileRecord, AppError> {
-        let result = self
-            .refresh_source(id, now)
-            .and_then(|_| self.prepare_candidate(app, id, runtime_dir, controller_secret, now));
+        on_downloaded: F,
+    ) -> Result<ProfileRecord, AppError>
+    where
+        F: FnOnce(),
+    {
+        let result = self.refresh_source(id, now).and_then(|_| {
+            on_downloaded();
+            self.prepare_candidate(app, id, runtime_dir, controller_secret, now)
+        });
         match result {
             Ok(profile) => Ok(profile),
             Err(error) => {
-                self.record_update_error(id, &error, now, jitter_sample)?;
+                self.record_update_error(id, &error, now, random_sample())?;
                 Err(error)
             }
         }

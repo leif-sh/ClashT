@@ -13,5 +13,5 @@ mod validator;
 pub(crate) use model::{
     ProfileId, ProfileRecord, ProfileSourceKind, ProfileStatus, SubscriptionUsage,
 };
-pub(crate) use scheduler::{random_sample, ProfileScheduler};
+pub(crate) use scheduler::ProfileScheduler;
 pub use service::ProfileService;
