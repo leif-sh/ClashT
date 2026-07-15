@@ -8,7 +8,7 @@
 
 - 新增结构化 YAML 生成器，使用 `serde_yaml_ng::Value` 修改配置，不执行文本替换。
 - 拒绝 YAML 语法错误、空映射、非映射根节点和不兼容的 TUN 结构。
-- 保留未被 ClashZ 管理的合法未知字段。
+- 保留未被 clashT 管理的合法未知字段。
 - 强制使用 `mixed-port: 7890` 和 `external-controller: 127.0.0.1:9090`。
 - 强制写入应用持有的 Controller Secret。
 - 强制关闭 `allow-lan` 和 TUN，并将 `bind-address` 限制为回环地址。
@@ -73,4 +73,4 @@ node node_modules/vite/bin/vite.js build
 
 ## 结论
 
-阶段 2 已形成从候选源 YAML 到已校验运行配置的稳定后端流水线。外部配置只能影响未受 ClashZ 管理的字段，真实 mihomo 验证与可恢复事务共同保证失败候选不会替换现有可运行版本。
+阶段 2 已形成从候选源 YAML 到已校验运行配置的稳定后端流水线。外部配置只能影响未受 clashT 管理的字段，真实 mihomo 验证与可恢复事务共同保证失败候选不会替换现有可运行版本。

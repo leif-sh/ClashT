@@ -159,7 +159,7 @@ mod tests {
     fn config_path() -> PathBuf {
         std::env::temp_dir()
             .join(format!(
-                "clashz-runtime-config-{}-{}",
+                "clasht-runtime-config-{}-{}",
                 std::process::id(),
                 SystemTime::now()
                     .duration_since(UNIX_EPOCH)

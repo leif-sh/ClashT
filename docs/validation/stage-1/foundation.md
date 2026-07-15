@@ -85,7 +85,7 @@ npm run tauri -- build --no-bundle
 - Clippy 在 `-D warnings` 条件下通过。
 - Rust 运行 10 项单元测试和 1 项真实 Sidecar 集成测试，全部通过。
 - Tauri release 构建通过。
-- release 产物：`src-tauri/target/release/clashz.exe`。
+- release 产物：`src-tauri/target/release/clasht.exe`。
 - release 产物大小：16,324,096 字节。
 - release SHA-256：`0956A1C8F8462D161EA0D0DBD6B790E2B0883328BC8663914CB1C5C53B9F8832`。
 - npm 安装审计报告 0 个已知漏洞。

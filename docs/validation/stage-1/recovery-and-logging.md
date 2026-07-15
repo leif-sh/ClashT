@@ -16,7 +16,7 @@
 - 连续 50 次 mihomo 启动、健康检查、停止、进程回收和运行目录清理通过。
 - 压力测试结束后未检测到 mihomo 残留进程。
 - Windows Job Object 关闭终止子进程单元测试通过。
-- 强制终止 ClashZ 后，受管 mihomo 在 3 秒内退出，残留数量为 0。
+- 强制终止 clashT 后，受管 mihomo 在 3 秒内退出，残留数量为 0。
 - 前端格式检查、ESLint、单元测试和生产构建通过。
 
 ## 尚待验证
@@ -26,9 +26,9 @@
 
 ## 缺陷修复记录
 
-- 修复前：ClashZ PID `21092` 被强制终止后，mihomo PID `27524` 仍然存活。
+- 修复前：clashT PID `21092` 被强制终止后，mihomo PID `27524` 仍然存活。
 - 修复方式：使用 Windows Job Object 和 `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` 绑定核心生命周期。
-- 修复后：ClashZ PID `18528` 被强制终止后，mihomo PID `27040` 在 3 秒内退出，残留数量为 0。
+- 修复后：clashT PID `18528` 被强制终止后，mihomo PID `27040` 在 3 秒内退出，残留数量为 0。
 - 两次测试均已恢复原设置并清理测试进程。
 
 ## 结论

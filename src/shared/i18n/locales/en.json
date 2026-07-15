@@ -9,7 +9,7 @@
     "settings": "Settings"
   },
   "dashboard": {
-    "eyebrow": "CLASHZ / PROFILES",
+    "eyebrow": "CLASHT / PROFILES",
     "title": "Runtime overview",
     "description": "Stage 2 runs mihomo from validated profiles. The core remains stopped until a profile is available."
   },
@@ -42,15 +42,15 @@
       "dark": "Dark"
     },
     "language": "Interface language",
-    "languageDescription": "Change the language used by ClashZ.",
+    "languageDescription": "Change the language used by clashT.",
     "closeToTray": "Close to tray",
     "closeToTrayDescription": "Keep the application running when the main window is closed.",
     "startCoreOnLaunch": "Start core on launch",
-    "startCoreOnLaunchDescription": "Automatically start the managed mihomo core when ClashZ opens."
+    "startCoreOnLaunchDescription": "Automatically start the managed mihomo core when clashT opens."
   },
   "notFound": {
     "title": "Page not found",
-    "description": "There is no ClashZ page at this address yet.",
+    "description": "There is no clashT page at this address yet.",
     "back": "Back to overview"
   },
   "common": {
@@ -93,6 +93,6 @@
     "secret_generation": "The Controller Secret could not be prepared.",
     "sensitive_file_permissions": "Sensitive application files could not be restricted to the current user.",
     "desktop_integration": "Desktop integration is temporarily unavailable.",
-    "unknown": "The desktop backend is unavailable. Retry inside the ClashZ desktop app."
+    "unknown": "The desktop backend is unavailable. Retry inside the clashT desktop app."
   }
 }

@@ -109,7 +109,7 @@ mod tests {
     fn test_path(name: &str) -> std::path::PathBuf {
         std::env::temp_dir()
             .join(format!(
-                "clashz-settings-{}-{}",
+                "clasht-settings-{}-{}",
                 std::process::id(),
                 SystemTime::now()
                     .duration_since(UNIX_EPOCH)

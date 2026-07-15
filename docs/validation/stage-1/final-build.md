@@ -24,7 +24,7 @@
 
 | 文件                                  |            大小 | SHA256                                                             |
 | ------------------------------------- | --------------: | ------------------------------------------------------------------ |
-| `src-tauri/target/release/clashz.exe` | 16,339,456 字节 | `DFFB709BB53F6D37B4340916DEB546EE8BDFD90DD1F90F5F7DDE729E7A6DE95E` |
+| `src-tauri/target/release/clasht.exe` | 16,339,456 字节 | `DFFB709BB53F6D37B4340916DEB546EE8BDFD90DD1F90F5F7DDE729E7A6DE95E` |
 | `src-tauri/target/release/mihomo.exe` | 47,169,024 字节 | `77F8DEE03001916C2B7C28C3094690BC5F78F0E8C2187F1488073214417DC44D` |
 
 `mihomo.exe` 的哈希与阶段 1 锁定的官方 x86_64 Sidecar 哈希一致。

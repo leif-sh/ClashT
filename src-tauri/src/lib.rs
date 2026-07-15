@@ -78,7 +78,7 @@ pub fn run() {
             commands::window::quit_app,
         ])
         .build(tauri::generate_context!())
-        .expect("failed to build ClashZ");
+        .expect("failed to build clashT");
 
     application.run(|app, event| {
         if let tauri::RunEvent::ExitRequested { .. } = event {

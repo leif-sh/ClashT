@@ -24,7 +24,7 @@
 
 ## 实机验证结果
 
-- Secret 文件：`%APPDATA%\com.clashz.desktop\data\controller.secret`。
+- Secret 文件：`%APPDATA%\com.clasht.desktop\data\controller.secret`。
 - 文件长度：64 字节。
 - 格式检查：64 位十六进制字符串。
 - ACL 所有者：`lingPC\leif`。

@@ -6,6 +6,6 @@ package-lock.json
 src-tauri/Cargo.lock
 .codegraph
 .tools
-docs/clashz-development-plan.md
+docs/clasht-development-plan.md
 docs/stage-0-technical-validation-plan.md
 docs/stage-1-application-foundation-plan.md

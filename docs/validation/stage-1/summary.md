@@ -41,9 +41,9 @@
 ## 验收构建
 
 - 以下为阶段验收时生成的历史 Release 记录；本地构建目录已在后续项目清理中删除，可通过源码重新生成。
-- ClashZ release：`src-tauri/target/release/clashz.exe`
-- ClashZ 大小：16,339,456 字节
-- ClashZ SHA-256：`DFFB709BB53F6D37B4340916DEB546EE8BDFD90DD1F90F5F7DDE729E7A6DE95E`
+- clashT release：`src-tauri/target/release/clasht.exe`
+- clashT 大小：16,339,456 字节
+- clashT SHA-256：`DFFB709BB53F6D37B4340916DEB546EE8BDFD90DD1F90F5F7DDE729E7A6DE95E`
 - mihomo release：`src-tauri/target/release/mihomo.exe`
 - mihomo 大小：47,169,024 字节
 - mihomo SHA-256：`77F8DEE03001916C2B7C28C3094690BC5F78F0E8C2187F1488073214417DC44D`

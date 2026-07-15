@@ -399,7 +399,7 @@ mod tests {
     #[test]
     fn redacts_controller_secret_from_core_logs() {
         let root = std::env::temp_dir().join(format!(
-            "clashz-log-{}-{}",
+            "clasht-log-{}-{}",
             std::process::id(),
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)

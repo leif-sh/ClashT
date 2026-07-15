@@ -16,7 +16,7 @@ pub(crate) const MAX_SUBSCRIPTION_BYTES: u64 = 10 * 1024 * 1024;
 const MAX_REDIRECTS: usize = 5;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
-const USER_AGENT: &str = "ClashZ/0.0.1";
+const USER_AGENT: &str = "clashT/0.0.1";
 
 pub(crate) struct SubscriptionDownload {
     pub(crate) body: Vec<u8>,

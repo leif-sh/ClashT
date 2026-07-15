@@ -1,8 +1,8 @@
-# ClashZ 阶段 2：订阅与 Profile 详细开发计划
+# clashT 阶段 2：订阅与 Profile 详细开发计划
 
 > 文档版本：0.1
 > 更新日期：2026-06-14
-> 上级规划：`docs/clashz-development-plan.md`
+> 上级规划：`docs/clasht-development-plan.md`
 > 设计规格：`docs/superpowers/specs/2026-06-14-stage-2-subscription-profile-design.md`
 > 前置阶段：`docs/stage-1-application-foundation-plan.md`
 > 阶段目标：完成从订阅或本地 YAML 到已校验运行配置、Profile 切换、失败回滚和自动更新的完整闭环
@@ -18,9 +18,9 @@
 
 - 建立 Profile 领域模型、仓储、目录和版本化索引。
 - 支持订阅添加、编辑、删除、重命名、手动更新和自动更新。
-- 支持本地 YAML 导入，导入后由 ClashZ 独立管理。
+- 支持本地 YAML 导入，导入后由 clashT 独立管理。
 - 解析订阅流量、总量、到期时间等响应头。
-- 生成由 ClashZ 控制安全字段的运行配置。
+- 生成由 clashT 控制安全字段的运行配置。
 - 在替换当前配置前完成 YAML 解析和真实 mihomo 配置测试。
 - 通过原子写入保护当前和上一份可运行配置。
 - 支持核心停止时切换待启动配置。
@@ -418,7 +418,7 @@ HTTP 测试使用本地测试服务器，不依赖公网订阅。
 
 ### 9.1 目标
 
-将原始 YAML 转换成受 ClashZ 控制的运行配置，通过真实 mihomo 验证后原子提交。
+将原始 YAML 转换成受 clashT 控制的运行配置，通过真实 mihomo 验证后原子提交。
 
 ### 9.2 主要文件
 
@@ -431,7 +431,7 @@ HTTP 测试使用本地测试服务器，不依赖公网订阅。
 - 修改 `src-tauri/src/error.rs`
 - 增加 `src-tauri/tests/profile_pipeline.rs`
 
-### 9.3 ClashZ 强制覆盖项
+### 9.3 clashT 强制覆盖项
 
 - `external-controller` 只监听回环地址。
 - `secret` 使用阶段 1 生成的 Controller Secret。
@@ -445,7 +445,7 @@ HTTP 测试使用本地测试服务器，不依赖公网订阅。
 1. 使用 YAML Value 或领域结构解析，不通过字符串替换修改配置。
 2. 拒绝非映射根节点、空配置和明显不兼容结构。
 3. 保留 mihomo 可识别的未知字段，避免无必要丢失订阅能力。
-4. 在最后一步写入 ClashZ 强制覆盖项，确保订阅值无法反向覆盖。
+4. 在最后一步写入 clashT 强制覆盖项，确保订阅值无法反向覆盖。
 5. 输出确定性 YAML：
    - 相同输入和覆盖项得到相同语义与哈希。
    - 不在生成内容中加入当前时间等不稳定字段。
@@ -630,7 +630,7 @@ profile://operation-failed
 
 ### 12.1 目标
 
-完整实现 ClashZ 运行期间的自动更新，并确保重启恢复、任务去重和失败退避行为可测试。
+完整实现 clashT 运行期间的自动更新，并确保重启恢复、任务去重和失败退避行为可测试。
 
 ### 12.2 主要文件
 

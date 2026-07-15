@@ -72,7 +72,7 @@ fn sidecar_accepts_valid_config_and_rejects_invalid_config() {
         .join("binaries")
         .join("mihomo-x86_64-pc-windows-msvc.exe");
     let runtime = std::env::temp_dir().join(format!(
-        "clashz-mihomo-config-test-{}-{}",
+        "clasht-mihomo-config-test-{}-{}",
         std::process::id(),
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -118,7 +118,7 @@ fn start_sidecar(label: &str, secret: &str) -> (ChildGuard, PathBuf, Client, Str
     assert!(binary.is_file(), "missing fixed mihomo x64 binary");
 
     let runtime = std::env::temp_dir().join(format!(
-        "clashz-mihomo-{label}-{}-{}",
+        "clasht-mihomo-{label}-{}-{}",
         std::process::id(),
         SystemTime::now()
             .duration_since(UNIX_EPOCH)

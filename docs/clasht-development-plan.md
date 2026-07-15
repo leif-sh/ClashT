@@ -1,4 +1,4 @@
-# ClashZ 开发规划
+# clashT 开发规划
 
 > 文档版本：0.1  
 > 更新日期：2026-06-14
@@ -9,7 +9,7 @@
 
 ## 1. 项目目标
 
-ClashZ 是一个基于 Rust、Tauri 和 mihomo 的跨平台代理客户端。第一阶段优先完成稳定的 Windows 桌面客户端，提供订阅管理、节点选择、系统代理、流量监控和实验性 TUN 等功能。
+clashT 是一个基于 Rust、Tauri 和 mihomo 的跨平台代理客户端。第一阶段优先完成稳定的 Windows 桌面客户端，提供订阅管理、节点选择、系统代理、流量监控和实验性 TUN 等功能。
 
 客户端本身按照 GPL-3.0 开源。收入主要来自独立部署的代理订阅、账户、套餐和客户服务系统。客户端不得内置未经授权的节点，不在客户端仓库中保存支付密钥、订阅签名私钥或服务端管理凭据。
 
@@ -58,7 +58,7 @@ Rust Application Services
 
 ### 2.1 进程划分
 
-1. `clashz.exe`
+1. `clasht.exe`
    - 提供用户界面和普通权限下的客户端业务。
    - 管理配置、订阅、托盘、自动更新和 mihomo API。
 
@@ -66,7 +66,7 @@ Rust Application Services
    - 作为 Tauri Sidecar 打包。
    - 负责协议、规则、DNS、代理入站和 TUN 数据面。
 
-3. `clashz-service.exe`
+3. `clasht-service.exe`
    - 第一版仅在实验性 TUN 阶段引入。
    - 使用 Windows Service 处理管理员权限操作。
    - 负责启动特权 mihomo、管理 TUN 和恢复系统网络设置。

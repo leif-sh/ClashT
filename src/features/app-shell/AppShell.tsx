@@ -10,7 +10,7 @@ export function AppShell() {
         <div className="brand">
           <span className="brand-mark">CZ</span>
           <div>
-            <strong>ClashZ</strong>
+            <strong>clashT</strong>
             <small>{t("app.stage")}</small>
           </div>
         </div>

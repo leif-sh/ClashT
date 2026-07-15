@@ -24,7 +24,7 @@ pub fn get_app_info(app: AppHandle, secret: State<'_, ControllerSecret>) -> AppI
 
 fn build_app_info(core_installed: bool, controller_secret_ready: bool) -> AppInfo {
     AppInfo {
-        name: "ClashZ",
+        name: "clashT",
         version: env!("CARGO_PKG_VERSION"),
         stage: "stage_2",
         core_installed,
@@ -40,7 +40,7 @@ mod tests {
     fn reports_the_current_application_stage() {
         let info = build_app_info(false, true);
 
-        assert_eq!(info.name, "ClashZ");
+        assert_eq!(info.name, "clashT");
         assert_eq!(info.stage, "stage_2");
         assert!(!info.core_installed);
         assert!(info.controller_secret_ready);

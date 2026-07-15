@@ -101,7 +101,7 @@ mod tests {
     #[test]
     fn creates_the_application_directory_layout() {
         let root = std::env::temp_dir().join(format!(
-            "clashz-paths-{}-{}",
+            "clasht-paths-{}-{}",
             std::process::id(),
             SystemTime::now()
                 .duration_since(UNIX_EPOCH)

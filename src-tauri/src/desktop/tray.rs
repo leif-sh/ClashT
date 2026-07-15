@@ -17,7 +17,7 @@ const STOP_CORE: &str = "stop_core";
 const QUIT: &str = "quit";
 
 pub fn setup_tray(app: &App) -> Result<(), AppError> {
-    let show = MenuItem::with_id(app, SHOW, "显示 ClashZ", true, None::<&str>)
+    let show = MenuItem::with_id(app, SHOW, "显示 clashT", true, None::<&str>)
         .map_err(|_| AppError::DesktopIntegration)?;
     let hide = MenuItem::with_id(app, HIDE, "隐藏窗口", true, None::<&str>)
         .map_err(|_| AppError::DesktopIntegration)?;
@@ -26,14 +26,14 @@ pub fn setup_tray(app: &App) -> Result<(), AppError> {
     let stop = MenuItem::with_id(app, STOP_CORE, "停止核心", true, None::<&str>)
         .map_err(|_| AppError::DesktopIntegration)?;
     let separator = PredefinedMenuItem::separator(app).map_err(|_| AppError::DesktopIntegration)?;
-    let quit = MenuItem::with_id(app, QUIT, "退出 ClashZ", true, None::<&str>)
+    let quit = MenuItem::with_id(app, QUIT, "退出 clashT", true, None::<&str>)
         .map_err(|_| AppError::DesktopIntegration)?;
     let menu = Menu::with_items(app, &[&show, &hide, &start, &stop, &separator, &quit])
         .map_err(|_| AppError::DesktopIntegration)?;
 
     let mut builder = TrayIconBuilder::with_id("main")
         .menu(&menu)
-        .tooltip("ClashZ")
+        .tooltip("clashT")
         .show_menu_on_left_click(true)
         .on_menu_event(|app, event| match event.id().as_ref() {
             SHOW => {

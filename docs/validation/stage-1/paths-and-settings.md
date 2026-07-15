@@ -32,7 +32,7 @@ app://settings-changed
 
 ## 实机验证结果
 
-- release 应用启动后成功创建 `%APPDATA%\com.clashz.desktop`。
+- release 应用启动后成功创建 `%APPDATA%\com.clasht.desktop`。
 - `config/settings.json` 自动生成，文件大小 120 字节。
 - `data/controller.secret` 自动生成。
 - 目录服务在启动阶段完成初始化，失败会阻止应用进入不完整状态。

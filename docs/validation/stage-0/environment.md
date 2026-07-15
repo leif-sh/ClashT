@@ -50,7 +50,7 @@ npm run tauri -- build --no-bundle
 - Clippy 在 `-D warnings` 条件下通过。
 - Rust 状态机测试 3 项全部通过。
 - Tauri release 构建通过。
-- 产物：`src-tauri/target/release/clashz.exe`
+- 产物：`src-tauri/target/release/clasht.exe`
 - 产物大小：8,877,568 字节。
 - SHA-256：`38862F5717A4F16BF5961DEEEFA832A729DC714A6B72ECC25DE67CE555B9057A`
 

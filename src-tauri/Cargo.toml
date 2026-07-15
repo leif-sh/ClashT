@@ -1,13 +1,13 @@
 [package]
-name = "clashz"
+name = "clasht"
 version = "0.0.1"
-description = "ClashZ desktop client technical validation"
-authors = ["ClashZ Contributors"]
+description = "clashT desktop client technical validation"
+authors = ["clashT Contributors"]
 edition = "2021"
 license = "GPL-3.0"
 
 [lib]
-name = "clashz_lib"
+name = "clasht_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

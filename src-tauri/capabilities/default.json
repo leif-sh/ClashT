@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Minimal permissions for the ClashZ desktop window",
+  "description": "Minimal permissions for the clashT desktop window",
   "windows": ["main"],
   "permissions": ["core:default"]
 }

@@ -9,7 +9,7 @@
     "settings": "设置"
   },
   "dashboard": {
-    "eyebrow": "CLASHZ / PROFILES",
+    "eyebrow": "CLASHT / PROFILES",
     "title": "运行概览",
     "description": "阶段 2 将由已校验的 Profile 驱动 mihomo；添加 Profile 前核心保持停止。"
   },
@@ -42,15 +42,15 @@
       "dark": "深色"
     },
     "language": "界面语言",
-    "languageDescription": "切换 ClashZ 的显示语言。",
+    "languageDescription": "切换 clashT 的显示语言。",
     "closeToTray": "关闭到托盘",
     "closeToTrayDescription": "关闭主窗口时保持应用在后台运行。",
     "startCoreOnLaunch": "启动时运行核心",
-    "startCoreOnLaunchDescription": "ClashZ 启动后自动拉起受管 mihomo 核心。"
+    "startCoreOnLaunchDescription": "clashT 启动后自动拉起受管 mihomo 核心。"
   },
   "notFound": {
     "title": "页面不存在",
-    "description": "这个地址还没有对应的 ClashZ 页面。",
+    "description": "这个地址还没有对应的 clashT 页面。",
     "back": "返回概览"
   },
   "common": {
@@ -93,6 +93,6 @@
     "secret_generation": "无法准备 Controller Secret。",
     "sensitive_file_permissions": "敏感应用文件没有获得仅限当前用户的访问权限。",
     "desktop_integration": "桌面集成功能暂时不可用。",
-    "unknown": "无法连接到桌面后端。请在 ClashZ 桌面应用中重试。"
+    "unknown": "无法连接到桌面后端。请在 clashT 桌面应用中重试。"
   }
 }

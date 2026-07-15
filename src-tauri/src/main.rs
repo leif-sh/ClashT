@@ -1,3 +1,3 @@
 fn main() {
-    clashz_lib::run();
+    clasht_lib::run();
 }
