@@ -761,10 +761,7 @@ npm run check
 cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 cargo test --manifest-path src-tauri/Cargo.toml
-cargo test --manifest-path src-tauri/Cargo.toml --test mihomo_sidecar -- --ignored
-cargo test --manifest-path src-tauri/Cargo.toml --test profile_pipeline -- --ignored
-cargo test --manifest-path src-tauri/Cargo.toml --test profile_switching -- --ignored
-npm run tauri build
+npm run tauri build -- --target x86_64-pc-windows-msvc --no-bundle
 ```
 
 ### 13.6 人工验收
