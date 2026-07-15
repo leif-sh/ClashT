@@ -31,6 +31,8 @@
     "updated": "最近成功更新",
     "usage": "已用 / 总量",
     "expires": "到期时间",
+    "nextUpdate": "下次自动更新",
+    "updatePaused": "自动更新已暂停；编辑订阅或手动更新后将重新启用。",
     "edit": "编辑",
     "refresh": "更新并校验",
     "switch": "切换到此 Profile",

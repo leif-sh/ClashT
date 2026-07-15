@@ -113,12 +113,22 @@ fn classify_status(response: Response) -> Result<Response, AppError> {
             Err(AppError::SubscriptionAuthentication)
         }
         StatusCode::NOT_FOUND | StatusCode::GONE => Err(AppError::SubscriptionUnavailable),
-        StatusCode::REQUEST_TIMEOUT | StatusCode::TOO_MANY_REQUESTS => {
-            Err(AppError::SubscriptionTemporary)
-        }
+        StatusCode::REQUEST_TIMEOUT => Err(AppError::SubscriptionTemporary),
+        StatusCode::TOO_MANY_REQUESTS => match parse_retry_after(response.headers()) {
+            Some(seconds) => Err(AppError::SubscriptionTemporaryRetry(seconds)),
+            None => Err(AppError::SubscriptionTemporary),
+        },
         status if status.is_server_error() => Err(AppError::SubscriptionTemporary),
         _ => Err(AppError::SubscriptionUnavailable),
     }
+}
+
+fn parse_retry_after(headers: &HeaderMap) -> Option<u64> {
+    headers
+        .get(reqwest::header::RETRY_AFTER)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .filter(|seconds| *seconds <= 6 * 60 * 60)
 }
 
 fn read_limited(mut response: Response) -> Result<Vec<u8>, AppError> {
@@ -169,13 +179,26 @@ fn parse_update_interval(headers: &HeaderMap) -> Option<u32> {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_subscription_userinfo, SubscriptionClient, MAX_SUBSCRIPTION_BYTES};
+    use super::{
+        parse_retry_after, parse_subscription_userinfo, SubscriptionClient, MAX_SUBSCRIPTION_BYTES,
+    };
     use crate::error::AppError;
     use std::{
         io::{Read, Write},
         net::TcpListener,
         thread,
     };
+
+    #[test]
+    fn parses_bounded_retry_after_seconds() {
+        let mut headers = reqwest::header::HeaderMap::new();
+        headers.insert(reqwest::header::RETRY_AFTER, "300".parse().unwrap());
+        assert_eq!(parse_retry_after(&headers), Some(300));
+        headers.insert(reqwest::header::RETRY_AFTER, "invalid".parse().unwrap());
+        assert_eq!(parse_retry_after(&headers), None);
+        headers.insert(reqwest::header::RETRY_AFTER, "999999".parse().unwrap());
+        assert_eq!(parse_retry_after(&headers), None);
+    }
 
     #[test]
     fn parses_subscription_usage_in_any_order() {

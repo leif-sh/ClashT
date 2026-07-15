@@ -21,6 +21,7 @@ const profile: Profile = {
   next_update_at: null,
   consecutive_failures: 0,
   last_error: null,
+  update_paused_reason: null,
   subscription_usage: {
     upload: 0,
     download: 1024,

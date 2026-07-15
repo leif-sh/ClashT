@@ -10,6 +10,7 @@ use crate::{
         importer::LocalImporter,
         model::{ProfileId, ProfileRecord},
         repository::ProfileRepository,
+        scheduler::{is_permanent, public_error_code, retry_after_seconds, retry_at},
         subscription::SubscriptionClient,
         switcher::{rollback_runtime, ActiveConfigTransaction, RuntimeConfigController},
         validator::ConfigValidator,
@@ -47,6 +48,14 @@ impl ProfileService {
 
     pub(crate) fn active_profile_id(&self) -> Option<ProfileId> {
         self.repository.active_profile_id()
+    }
+
+    pub(crate) fn due_subscription_ids(&self, now: DateTime<Utc>) -> Vec<ProfileId> {
+        self.repository.due_subscription_ids(now)
+    }
+
+    pub(crate) fn is_due(&self, id: ProfileId, now: DateTime<Utc>) -> bool {
+        self.repository.due_subscription_ids(now).contains(&id)
     }
 
     #[allow(dead_code)]
@@ -130,6 +139,42 @@ impl ProfileService {
             download.suggested_update_minutes,
             now,
         )
+    }
+
+    pub(crate) fn refresh_and_prepare(
+        &mut self,
+        app: &AppHandle,
+        id: ProfileId,
+        runtime_dir: &Path,
+        controller_secret: &str,
+        now: DateTime<Utc>,
+        jitter_sample: u32,
+    ) -> Result<ProfileRecord, AppError> {
+        let result = self
+            .refresh_source(id, now)
+            .and_then(|_| self.prepare_candidate(app, id, runtime_dir, controller_secret, now));
+        match result {
+            Ok(profile) => Ok(profile),
+            Err(error) => {
+                self.record_update_error(id, &error, now, jitter_sample)?;
+                Err(error)
+            }
+        }
+    }
+
+    pub(crate) fn record_update_error(
+        &mut self,
+        id: ProfileId,
+        error: &AppError,
+        now: DateTime<Utc>,
+        jitter_sample: u32,
+    ) -> Result<ProfileRecord, AppError> {
+        let current = self.repository.get(id)?;
+        let failures = current.consecutive_failures.saturating_add(1);
+        let next = (!is_permanent(error))
+            .then(|| retry_at(now, failures, jitter_sample, retry_after_seconds(error)));
+        self.repository
+            .record_update_failure(id, now, public_error_code(error), next)
     }
 
     #[allow(dead_code)]

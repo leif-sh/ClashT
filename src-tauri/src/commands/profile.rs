@@ -9,7 +9,7 @@ use crate::{
     error::{AppError, CommandError},
     paths::AppPaths,
     profile::{
-        ProfileId, ProfileRecord, ProfileService, ProfileSourceKind, ProfileStatus,
+        random_sample, ProfileId, ProfileRecord, ProfileService, ProfileSourceKind, ProfileStatus,
         SubscriptionUsage,
     },
     security::ControllerSecret,
@@ -37,6 +37,7 @@ pub struct ProfileDto {
     next_update_at: Option<String>,
     consecutive_failures: u32,
     last_error: Option<String>,
+    update_paused_reason: Option<String>,
     subscription_usage: SubscriptionUsage,
     config_version: u64,
     config_hash: Option<String>,
@@ -59,6 +60,7 @@ impl ProfileDto {
             next_update_at: record.next_update_at.map(|value| value.to_rfc3339()),
             consecutive_failures: record.consecutive_failures,
             last_error: record.last_error,
+            update_paused_reason: record.update_paused_reason,
             subscription_usage: record.subscription_usage,
             config_version: record.config_version,
             config_hash: record.config_hash,
@@ -233,9 +235,17 @@ pub async fn refresh_profile(app: AppHandle, id: String) -> Result<ProfileDto, C
     let id = parse_id(&id)?;
     run_blocking(app, Some(id), move |app, service| {
         emit_progress(app, Some(id), "downloading", 15)?;
-        service.refresh_source(id, Utc::now())?;
         emit_progress(app, Some(id), "validating", 60)?;
-        prepare(app, service, id)?;
+        let paths = app.state::<AppPaths>();
+        let secret = app.state::<ControllerSecret>();
+        service.refresh_and_prepare(
+            app,
+            id,
+            &paths.runtime,
+            secret.value(),
+            Utc::now(),
+            random_sample(),
+        )?;
         emit_progress(app, Some(id), "saved", 100)?;
         Ok(id)
     })

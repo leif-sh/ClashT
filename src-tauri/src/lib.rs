@@ -14,7 +14,7 @@ use commands::core::{run_from_app, CoreOperation};
 use core::CoreManager;
 use desktop::{handle_close_request, setup_tray, show_main_window};
 use paths::AppPaths;
-use profile::ProfileService;
+use profile::{ProfileScheduler, ProfileService};
 use security::ControllerSecret;
 use settings::SettingsRepository;
 
@@ -52,6 +52,7 @@ pub fn run() {
             app.manage(Mutex::new(settings));
             app.manage(Mutex::new(profiles));
             app.manage(Mutex::new(core));
+            app.manage(ProfileScheduler::start(app.handle().clone()));
             setup_tray(app)?;
             if start_core_on_launch {
                 let handle = app.handle().clone();

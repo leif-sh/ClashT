@@ -31,6 +31,8 @@
     "updated": "Last successful update",
     "usage": "Used / Total",
     "expires": "Expires",
+    "nextUpdate": "Next automatic update",
+    "updatePaused": "Automatic updates are paused. Edit or manually refresh the subscription to resume.",
     "edit": "Edit",
     "refresh": "Update and validate",
     "switch": "Switch to this profile",

@@ -1,0 +1,276 @@
+use std::{
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc, Mutex,
+    },
+    time::Duration,
+};
+
+use chrono::{DateTime, Utc};
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager};
+
+use crate::{
+    core::CoreManager,
+    error::{AppError, CommandError},
+    paths::AppPaths,
+    profile::{ProfileId, ProfileService},
+    security::ControllerSecret,
+};
+
+const POLL_INTERVAL: Duration = Duration::from_secs(30);
+const BASE_DELAY_SECONDS: u64 = 60;
+const MAX_DELAY_SECONDS: u64 = 6 * 60 * 60;
+const JITTER_PERCENT: u64 = 20;
+
+pub(crate) struct ProfileScheduler {
+    cancelled: Arc<AtomicBool>,
+    cancel_notify: Arc<tokio::sync::Notify>,
+}
+
+impl ProfileScheduler {
+    pub(crate) fn start(app: AppHandle) -> Self {
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let task_cancelled = cancelled.clone();
+        let cancel_notify = Arc::new(tokio::sync::Notify::new());
+        let task_notify = cancel_notify.clone();
+        tauri::async_runtime::spawn(async move {
+            while !task_cancelled.load(Ordering::Acquire) {
+                run_due_batch(app.clone()).await;
+                if tokio::time::timeout(POLL_INTERVAL, task_notify.notified())
+                    .await
+                    .is_ok()
+                {
+                    break;
+                }
+            }
+        });
+        Self {
+            cancelled,
+            cancel_notify,
+        }
+    }
+}
+
+impl Drop for ProfileScheduler {
+    fn drop(&mut self) {
+        self.cancelled.store(true, Ordering::Release);
+        self.cancel_notify.notify_waiters();
+    }
+}
+
+async fn run_due_batch(app: AppHandle) {
+    let ids = {
+        let service = app.state::<Mutex<ProfileService>>();
+        let result = match service.lock() {
+            Ok(service) => service.due_subscription_ids(Utc::now()),
+            Err(_) => return,
+        };
+        result
+    };
+
+    // 每轮串行处理有限批次，避免应用启动时同时下载所有过期订阅。
+    for id in due_batch(ids) {
+        let worker_app = app.clone();
+        let _ = tauri::async_runtime::spawn_blocking(move || run_scheduled_update(&worker_app, id))
+            .await;
+    }
+}
+
+fn due_batch(ids: Vec<ProfileId>) -> Vec<ProfileId> {
+    ids.into_iter().take(2).collect()
+}
+
+fn run_scheduled_update(app: &AppHandle, id: ProfileId) {
+    let _ = app.emit(
+        "profile://update-progress",
+        ScheduledProgressEvent {
+            profile_id: id.to_string(),
+            stage: "downloading",
+            percent: 15,
+        },
+    );
+    let now = Utc::now();
+    let result = (|| -> Result<(), AppError> {
+        let paths = app.state::<AppPaths>();
+        let secret = app.state::<ControllerSecret>();
+        let profiles = app.state::<Mutex<ProfileService>>();
+        let mut profiles = profiles.lock().map_err(|_| AppError::StateUnavailable)?;
+        if !profiles.is_due(id, now) {
+            return Ok(());
+        }
+        profiles.refresh_and_prepare(
+            app,
+            id,
+            &paths.runtime,
+            secret.value(),
+            now,
+            random_sample(),
+        )?;
+
+        if profiles.active_profile_id() == Some(id) {
+            let core = app.state::<Mutex<CoreManager>>();
+            let mut core = core.lock().map_err(|_| AppError::StateUnavailable)?;
+            if let Err(error) = profiles.switch_profile(
+                id,
+                &paths.active_config_file(),
+                &paths.previous_active_config_file(),
+                &mut *core,
+            ) {
+                profiles.record_update_error(id, &error, now, random_sample())?;
+                return Err(error);
+            }
+        }
+        Ok(())
+    })();
+
+    let _ = app.emit("profile://list-changed", ());
+    if result.is_ok() {
+        let _ = app.emit(
+            "profile://update-progress",
+            ScheduledProgressEvent {
+                profile_id: id.to_string(),
+                stage: "saved",
+                percent: 100,
+            },
+        );
+    } else if let Err(error) = result {
+        let error = CommandError::from(error);
+        let _ = app.emit(
+            "profile://operation-failed",
+            ScheduledFailureEvent {
+                profile_id: id.to_string(),
+                code: error.code,
+                message: error.message,
+            },
+        );
+    }
+}
+
+#[derive(Clone, Serialize)]
+struct ScheduledProgressEvent {
+    profile_id: String,
+    stage: &'static str,
+    percent: u8,
+}
+
+#[derive(Clone, Serialize)]
+struct ScheduledFailureEvent {
+    profile_id: String,
+    code: &'static str,
+    message: String,
+}
+
+pub(crate) fn retry_at(
+    now: DateTime<Utc>,
+    failures: u32,
+    sample: u32,
+    retry_after_seconds: Option<u64>,
+) -> DateTime<Utc> {
+    let exponent = failures.saturating_sub(1).min(31);
+    let exponential = BASE_DELAY_SECONDS
+        .saturating_mul(1_u64 << exponent)
+        .min(MAX_DELAY_SECONDS);
+    let minimum = retry_after_seconds
+        .unwrap_or(0)
+        .min(MAX_DELAY_SECONDS)
+        .max(exponential);
+    let jitter_cap = minimum.saturating_mul(JITTER_PERCENT) / 100;
+    let jitter = if jitter_cap == 0 {
+        0
+    } else {
+        u64::from(sample) % (jitter_cap + 1)
+    };
+    now + chrono::Duration::seconds((minimum + jitter) as i64)
+}
+
+pub(crate) fn is_permanent(error: &AppError) -> bool {
+    matches!(
+        error,
+        AppError::SubscriptionAuthentication
+            | AppError::SubscriptionUnavailable
+            | AppError::SubscriptionTooLarge
+            | AppError::SubscriptionEmpty
+            | AppError::InvalidProfileYaml
+            | AppError::CoreConfigTestFailed
+    )
+}
+
+pub(crate) fn public_error_code(error: &AppError) -> &'static str {
+    match error {
+        AppError::SubscriptionAuthentication => "subscription_authentication",
+        AppError::SubscriptionUnavailable => "subscription_unavailable",
+        AppError::SubscriptionTooLarge => "subscription_too_large",
+        AppError::SubscriptionEmpty => "subscription_empty",
+        AppError::InvalidProfileYaml => "invalid_profile_yaml",
+        AppError::CoreConfigTestFailed => "core_config_test_failed",
+        _ => "subscription_temporary",
+    }
+}
+
+pub(crate) fn retry_after_seconds(error: &AppError) -> Option<u64> {
+    match error {
+        AppError::SubscriptionTemporaryRetry(seconds) => Some(*seconds),
+        _ => None,
+    }
+}
+
+pub(crate) fn random_sample() -> u32 {
+    let mut bytes = [0_u8; 4];
+    let _ = getrandom::fill(&mut bytes);
+    u32::from_le_bytes(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{due_batch, is_permanent, retry_at, ProfileScheduler, MAX_DELAY_SECONDS};
+    use crate::error::AppError;
+    use crate::profile::ProfileId;
+    use chrono::{TimeZone, Utc};
+    use std::sync::{atomic::Ordering, Arc};
+
+    #[test]
+    fn backoff_is_deterministic_grows_and_caps() {
+        let now = Utc.with_ymd_and_hms(2026, 7, 15, 0, 0, 0).unwrap();
+        assert_eq!((retry_at(now, 1, 0, None) - now).num_seconds(), 60);
+        assert_eq!((retry_at(now, 2, 0, None) - now).num_seconds(), 120);
+        assert_eq!(
+            (retry_at(now, u32::MAX, 0, None) - now).num_seconds(),
+            MAX_DELAY_SECONDS as i64
+        );
+    }
+
+    #[test]
+    fn jitter_and_retry_after_stay_bounded() {
+        let now = Utc.with_ymd_and_hms(2026, 7, 15, 0, 0, 0).unwrap();
+        let delay = (retry_at(now, 1, u32::MAX, Some(300)) - now).num_seconds();
+        assert!((300..=360).contains(&delay));
+        let capped = (retry_at(now, 1, 0, Some(u64::MAX)) - now).num_seconds();
+        assert_eq!(capped, MAX_DELAY_SECONDS as i64);
+    }
+
+    #[test]
+    fn permanent_failures_are_paused() {
+        assert!(is_permanent(&AppError::SubscriptionAuthentication));
+        assert!(is_permanent(&AppError::InvalidProfileYaml));
+        assert!(!is_permanent(&AppError::SubscriptionTemporary));
+    }
+
+    #[test]
+    fn overdue_profiles_are_limited_to_a_small_batch() {
+        let ids = vec![ProfileId::new(), ProfileId::new(), ProfileId::new()];
+        let selected = due_batch(ids.clone());
+        assert_eq!(selected, ids[..2]);
+    }
+
+    #[test]
+    fn dropping_the_scheduler_cancels_its_lifecycle() {
+        let cancelled = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let scheduler = ProfileScheduler {
+            cancelled: cancelled.clone(),
+            cancel_notify: Arc::new(tokio::sync::Notify::new()),
+        };
+        drop(scheduler);
+        assert!(cancelled.load(Ordering::Acquire));
+    }
+}

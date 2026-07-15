@@ -92,12 +92,25 @@ export function ProfileList({
                   )}
                 </dd>
               </div>
+              <div>
+                <dt>{t("profiles.nextUpdate")}</dt>
+                <dd>{formatDate(profile.next_update_at, i18n.language)}</dd>
+              </div>
             </dl>
 
             {operation && (
               <p className="callout" role="status">
                 {t(`profiles.progress.${operation.stage}`)} ({operation.percent}
                 %)
+              </p>
+            )}
+            {profile.last_error && (
+              <p className="callout error" role="alert">
+                {t(`errors.${profile.last_error}`, {
+                  defaultValue: t("errors.unknown"),
+                })}
+                {profile.update_paused_reason &&
+                  ` ${t("profiles.updatePaused")}`}
               </p>
             )}
 

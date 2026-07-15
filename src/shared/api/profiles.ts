@@ -32,6 +32,7 @@ export interface Profile {
   next_update_at: string | null;
   consecutive_failures: number;
   last_error: string | null;
+  update_paused_reason: string | null;
   subscription_usage: SubscriptionUsage;
   config_version: number;
   config_hash: string | null;

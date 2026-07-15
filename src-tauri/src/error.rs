@@ -63,6 +63,8 @@ pub enum AppError {
     SubscriptionUnavailable,
     #[error("subscription update failed temporarily")]
     SubscriptionTemporary,
+    #[error("subscription update was rate limited temporarily")]
+    SubscriptionTemporaryRetry(u64),
     #[error("subscription response is too large")]
     SubscriptionTooLarge,
     #[error("subscription response is empty")]
@@ -111,6 +113,7 @@ impl From<AppError> for CommandError {
             AppError::SubscriptionAuthentication => "subscription_authentication",
             AppError::SubscriptionUnavailable => "subscription_unavailable",
             AppError::SubscriptionTemporary => "subscription_temporary",
+            AppError::SubscriptionTemporaryRetry(_) => "subscription_temporary",
             AppError::SubscriptionTooLarge => "subscription_too_large",
             AppError::SubscriptionEmpty => "subscription_empty",
             AppError::LocalProfileInvalid => "local_profile_invalid",
@@ -163,6 +166,9 @@ impl From<AppError> for CommandError {
                 "the subscription source is unavailable".to_string()
             }
             AppError::SubscriptionTemporary => {
+                "the subscription update failed temporarily".to_string()
+            }
+            AppError::SubscriptionTemporaryRetry(_) => {
                 "the subscription update failed temporarily".to_string()
             }
             AppError::SubscriptionTooLarge => {

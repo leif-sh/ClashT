@@ -218,6 +218,10 @@ impl ProfileRepository {
             .ok_or(AppError::ProfileNotFound)?;
         profile.masked_source_url = Some(masked);
         profile.update_interval_minutes = Some(update_interval_minutes);
+        profile.next_update_at = Some(now);
+        profile.consecutive_failures = 0;
+        profile.last_error = None;
+        profile.update_paused_reason = None;
         profile.updated_at = now;
         let updated = profile.clone();
         if let Err(error) = self.save_index(&next) {
@@ -367,6 +371,10 @@ impl ProfileRepository {
             profile.last_success_at = Some(now);
             profile.consecutive_failures = 0;
             profile.last_error = None;
+            profile.update_paused_reason = None;
+            profile.next_update_at = profile
+                .update_interval_minutes
+                .map(|minutes| now + chrono::Duration::minutes(i64::from(minutes)));
             profile.config_version = target_version;
             profile.config_hash = Some(hash);
             let updated = profile.clone();
@@ -386,6 +394,50 @@ impl ProfileRepository {
             .find(|profile| profile.id == id)
             .cloned()
             .ok_or(AppError::ProfileNotFound)
+    }
+
+    pub(crate) fn due_subscription_ids(&self, now: DateTime<Utc>) -> Vec<ProfileId> {
+        let mut due: Vec<_> = self
+            .index
+            .profiles
+            .iter()
+            .filter(|profile| {
+                profile.source_kind == ProfileSourceKind::Subscription
+                    && profile.update_paused_reason.is_none()
+                    && profile.next_update_at.is_some_and(|due_at| due_at <= now)
+            })
+            .collect();
+        due.sort_by_key(|profile| (profile.next_update_at, profile.created_at));
+        due.into_iter().map(|profile| profile.id).collect()
+    }
+
+    pub(crate) fn record_update_failure(
+        &mut self,
+        id: ProfileId,
+        now: DateTime<Utc>,
+        code: &str,
+        retry_at: Option<DateTime<Utc>>,
+    ) -> Result<ProfileRecord, AppError> {
+        let mut next = self.index.clone();
+        let profile = next
+            .profiles
+            .iter_mut()
+            .find(|profile| profile.id == id)
+            .ok_or(AppError::ProfileNotFound)?;
+        profile.consecutive_failures = profile.consecutive_failures.saturating_add(1);
+        profile.updated_at = now;
+        profile.last_error = Some(code.to_string());
+        profile.next_update_at = retry_at;
+        profile.update_paused_reason = retry_at.is_none().then(|| code.to_string());
+        profile.status = if retry_at.is_some() {
+            crate::profile::model::ProfileStatus::Failed
+        } else {
+            crate::profile::model::ProfileStatus::Disabled
+        };
+        let updated = profile.clone();
+        self.save_index(&next)?;
+        self.index = next;
+        Ok(updated)
     }
 
     // 目录先改名为同根临时目录，索引提交失败时可以无损恢复，且 UUID 路径不会越出仓储根目录。
@@ -736,6 +788,41 @@ mod tests {
             repository.subscription_url(profile.id).unwrap(),
             "https://new.example.com/sub?token=new-private-token"
         );
+    }
+
+    #[test]
+    fn persists_due_retry_and_paused_update_state() {
+        let root = tempdir().unwrap();
+        let mut repository = ProfileRepository::load(root.path().to_path_buf()).unwrap();
+        let now = Utc.with_ymd_and_hms(2026, 7, 15, 1, 0, 0).unwrap();
+        let profile = repository
+            .create_subscription("Scheduled", "https://example.com/sub", 60, now)
+            .unwrap();
+        assert_eq!(repository.due_subscription_ids(now), vec![profile.id]);
+
+        let retry_at = now + chrono::Duration::minutes(5);
+        repository
+            .record_update_failure(profile.id, now, "subscription_temporary", Some(retry_at))
+            .unwrap();
+        let reloaded = ProfileRepository::load(root.path().to_path_buf()).unwrap();
+        assert!(reloaded.due_subscription_ids(now).is_empty());
+        assert_eq!(reloaded.due_subscription_ids(retry_at), vec![profile.id]);
+
+        repository
+            .record_update_failure(profile.id, now, "subscription_authentication", None)
+            .unwrap();
+        assert!(repository.due_subscription_ids(retry_at).is_empty());
+        let paused = repository.get(profile.id).unwrap();
+        assert_eq!(
+            paused.update_paused_reason.as_deref(),
+            Some("subscription_authentication")
+        );
+
+        let resumed = repository
+            .update_subscription(profile.id, "https://example.com/new", 120, now)
+            .unwrap();
+        assert!(resumed.update_paused_reason.is_none());
+        assert_eq!(repository.due_subscription_ids(now), vec![profile.id]);
     }
 
     #[test]
