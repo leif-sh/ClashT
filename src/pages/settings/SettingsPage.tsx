@@ -3,6 +3,7 @@ import type { ThemeMode } from "../../shared/api/settings";
 import { useAppSettings } from "../../shared/settings/AppSettingsProvider";
 import { useTheme } from "../../shared/theme/ThemeProvider";
 import { NetworkSettingsPanel } from "../../features/network/NetworkSettingsPanel";
+import { DiagnosticExportPanel } from "../../features/diagnostics/DiagnosticExportPanel";
 
 const themeModes: ThemeMode[] = ["system", "light", "dark"];
 
@@ -99,6 +100,7 @@ export function SettingsPage() {
         </div>
       </section>
       <NetworkSettingsPanel />
+      <DiagnosticExportPanel />
     </div>
   );
 }

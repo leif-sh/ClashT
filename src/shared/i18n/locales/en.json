@@ -1,13 +1,15 @@
 {
   "app": {
-    "stage": "Stage 3",
-    "foundationNote": "Nodes and system proxy"
+    "stage": "Stage 4",
+    "foundationNote": "Monitoring and diagnostics"
   },
   "navigation": {
     "label": "Primary navigation",
     "dashboard": "Overview",
     "profiles": "Profiles",
     "proxies": "Proxies",
+    "connections": "Connections",
+    "logs": "Logs",
     "settings": "Settings"
   },
   "profiles": {
@@ -189,6 +191,99 @@
     "startCoreOnLaunch": "Start core on launch",
     "startCoreOnLaunchDescription": "Automatically start the managed mihomo core when clashT opens."
   },
+  "monitoring": {
+    "summary": "Live monitoring summary",
+    "download": "Download",
+    "upload": "Upload",
+    "activeConnections": "Active connections",
+    "currentSnapshot": "Current bounded snapshot",
+    "trend": "Recent traffic trend",
+    "total": "Session total: {{value}}",
+    "waiting": "Waiting for real traffic samples. No synthetic data is shown.",
+    "chartLabel": "Traffic trend. Download {{download}}, upload {{upload}}.",
+    "phase": {
+      "idle": "Idle",
+      "connecting": "Connecting",
+      "live": "Live",
+      "reconnecting": "Reconnecting",
+      "unavailable": "Core unavailable",
+      "failed": "Stream failed"
+    }
+  },
+  "connections": {
+    "title": "Active connections",
+    "description": "Inspect the current bounded mihomo connection snapshot and close specific connections safely.",
+    "search": "Search",
+    "searchPlaceholder": "Target, process, rule, or chain",
+    "network": "Network",
+    "inbound": "Inbound",
+    "rule": "Rule",
+    "sort": "Sort",
+    "sortTraffic": "Traffic",
+    "sortStarted": "Start time",
+    "sortDestination": "Destination",
+    "closeAll": "Close all",
+    "confirmCloseAll": "Close all {{count}} active connections? This affects the complete current snapshot, not only filtered rows.",
+    "count": "{{count}} active connections",
+    "truncated": "Showing {{visible}} of {{total}} connections",
+    "empty": "No active connections",
+    "emptyDescription": "Start the core and generate traffic to see real connections.",
+    "noResults": "No connections match the current filters.",
+    "destination": "Destination",
+    "process": "Process",
+    "ruleChain": "Rule / chain",
+    "duration": "Duration",
+    "actions": "Actions",
+    "close": "Close",
+    "closeOne": "Close connection to {{target}}",
+    "page": "Page {{current}} of {{total}}"
+  },
+  "logs": {
+    "title": "Core logs",
+    "description": "View bounded, redacted mihomo logs without exposing the Controller secret.",
+    "level": "Minimum log level",
+    "levels": {
+      "debug": "Debug",
+      "info": "Info",
+      "warning": "Warning",
+      "error": "Error"
+    },
+    "filter": "Filter",
+    "filterPlaceholder": "Find plain text",
+    "pause": "Pause scroll",
+    "resume": "Resume",
+    "clear": "Clear view",
+    "clearHelp": "Clearing affects only this view; it does not delete logs on disk or stop receiving.",
+    "newEntries": "{{count}} new entries while paused",
+    "receiving": "Receiving bounded batches",
+    "viewer": "mihomo live log viewer",
+    "empty": "No log entries received yet.",
+    "noResults": "No log entries match the filter.",
+    "jumpLatest": "Jump to latest"
+  },
+  "diagnostics": {
+    "title": "Diagnostics and recovery",
+    "description": "Preview and export a redacted allowlist-only ZIP for troubleshooting.",
+    "export": "Export diagnostic ZIP",
+    "included": "Included",
+    "excluded": "Always excluded",
+    "maximumSize": "Maximum uncompressed size: {{size}}",
+    "recoveryHistory": "Recent core recovery",
+    "noRecovery": "No unexpected core exits have been recorded.",
+    "attempts": "{{count}} recovery attempts",
+    "outcome": {
+      "pending": "Recovering",
+      "recovered": "Recovered",
+      "stopped": "Stopped",
+      "exhausted": "Exhausted",
+      "blocked": "Blocked"
+    },
+    "phase": {
+      "collecting": "Collecting and scanning",
+      "completed": "Export complete",
+      "failed": "Export failed"
+    }
+  },
   "notFound": {
     "title": "Page not found",
     "description": "There is no clashT page at this address yet.",
@@ -200,7 +295,12 @@
     "refresh": "Refresh status",
     "enabled": "Enabled",
     "disabled": "Disabled",
-    "save": "Save"
+    "save": "Save",
+    "all": "All",
+    "unknown": "Unknown",
+    "previous": "Previous",
+    "next": "Next",
+    "cancel": "Cancel"
   },
   "errors": {
     "core_already_stopped": "The core is already stopped.",
@@ -255,6 +355,23 @@
     "secret_generation": "The Controller Secret could not be prepared.",
     "sensitive_file_permissions": "Sensitive application files could not be restricted to the current user.",
     "desktop_integration": "Desktop integration is temporarily unavailable.",
+    "monitoring_protocol_invalid": "Mihomo returned an invalid monitoring payload.",
+    "monitoring_core_unavailable": "Start the mihomo core to use live monitoring.",
+    "monitoring_stream_failed": "The live monitoring stream stopped unexpectedly.",
+    "monitoring_message_too_large": "Mihomo returned a monitoring message above the safety limit.",
+    "monitoring_consumer_not_found": "This monitoring view has already stopped.",
+    "monitoring_session_stale": "The core session changed. Refresh and try again.",
+    "connection_not_found": "The connection no longer exists.",
+    "connection_close_unconfirmed": "Mihomo did not confirm that the connection closed.",
+    "connection_confirmation_invalid": "The close-all confirmation expired. Confirm again.",
+    "recovery_history_corrupt": "Recovery history is damaged and cannot be displayed safely.",
+    "diagnostic_destination_invalid": "Choose a new writable .zip destination.",
+    "diagnostic_sensitive_content": "Export was refused because sensitive content was detected.",
+    "diagnostic_cancelled": "Diagnostic export was cancelled.",
+    "diagnostic_task_not_found": "The diagnostic export has already finished.",
+    "diagnostic_export_in_progress": "Another diagnostic export is already running.",
+    "diagnostic_size_limit": "The diagnostic bundle exceeds the safe size limit.",
+    "log_storage_unavailable": "Structured client logs are unavailable.",
     "unknown": "The desktop backend is unavailable. Retry inside the clashT desktop app."
   }
 }

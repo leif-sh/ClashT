@@ -118,6 +118,44 @@ pub enum AppError {
     SystemProxyOwnershipLost,
     #[error("the system proxy requires a healthy mihomo core")]
     SystemProxyCoreUnavailable,
+    #[error("monitoring payload is invalid")]
+    MonitoringProtocolInvalid,
+    #[error("monitoring core is unavailable")]
+    #[allow(dead_code)]
+    MonitoringCoreUnavailable,
+    #[error("monitoring stream failed")]
+    #[allow(dead_code)]
+    MonitoringStreamFailed,
+    #[error("monitoring message is too large")]
+    #[allow(dead_code)]
+    MonitoringMessageTooLarge,
+    #[error("monitoring consumer was not found")]
+    MonitoringConsumerNotFound,
+    #[error("the monitoring session is stale")]
+    MonitoringSessionStale,
+    #[error("the connection was not found")]
+    ConnectionNotFound,
+    #[error("mihomo did not confirm closing the connection")]
+    ConnectionCloseUnconfirmed,
+    #[error("connection close confirmation is invalid")]
+    ConnectionConfirmationInvalid,
+    #[error("recovery history is corrupt")]
+    RecoveryHistoryCorrupt,
+    #[error("diagnostic destination is invalid")]
+    DiagnosticDestinationInvalid,
+    #[error("diagnostic bundle contains sensitive content")]
+    DiagnosticSensitiveContent,
+    #[error("diagnostic export was cancelled")]
+    DiagnosticCancelled,
+    #[error("diagnostic export task was not found")]
+    DiagnosticTaskNotFound,
+    #[error("diagnostic export is already in progress")]
+    DiagnosticExportInProgress,
+    #[error("diagnostic bundle exceeds its size limit")]
+    DiagnosticSizeLimit,
+    #[error("structured log storage is unavailable")]
+    #[allow(dead_code)]
+    LogStorageUnavailable,
 }
 
 #[derive(Debug, Serialize)]
@@ -182,6 +220,23 @@ impl From<AppError> for CommandError {
             AppError::SystemProxyRestoreFailed => "system_proxy_restore_failed",
             AppError::SystemProxyOwnershipLost => "system_proxy_ownership_lost",
             AppError::SystemProxyCoreUnavailable => "system_proxy_core_unavailable",
+            AppError::MonitoringProtocolInvalid => "monitoring_protocol_invalid",
+            AppError::MonitoringCoreUnavailable => "monitoring_core_unavailable",
+            AppError::MonitoringStreamFailed => "monitoring_stream_failed",
+            AppError::MonitoringMessageTooLarge => "monitoring_message_too_large",
+            AppError::MonitoringConsumerNotFound => "monitoring_consumer_not_found",
+            AppError::MonitoringSessionStale => "monitoring_session_stale",
+            AppError::ConnectionNotFound => "connection_not_found",
+            AppError::ConnectionCloseUnconfirmed => "connection_close_unconfirmed",
+            AppError::ConnectionConfirmationInvalid => "connection_confirmation_invalid",
+            AppError::RecoveryHistoryCorrupt => "recovery_history_corrupt",
+            AppError::DiagnosticDestinationInvalid => "diagnostic_destination_invalid",
+            AppError::DiagnosticSensitiveContent => "diagnostic_sensitive_content",
+            AppError::DiagnosticCancelled => "diagnostic_cancelled",
+            AppError::DiagnosticTaskNotFound => "diagnostic_task_not_found",
+            AppError::DiagnosticExportInProgress => "diagnostic_export_in_progress",
+            AppError::DiagnosticSizeLimit => "diagnostic_size_limit",
+            AppError::LogStorageUnavailable => "log_storage_unavailable",
         };
 
         let message = match &error {

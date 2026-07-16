@@ -1,9 +1,17 @@
 import { CoreStatusCard } from "../../features/core-status/CoreStatusCard";
 import { RuntimeSummary } from "../../features/dashboard/RuntimeSummary";
+import { TrafficSummary } from "../../features/monitoring/TrafficSummary";
+import { useMonitoring } from "../../features/monitoring/useMonitoring";
 
 export function DashboardPage() {
+  const monitoring = useMonitoring(["traffic", "connections"]);
   return (
     <div className="page dashboard-page">
+      <TrafficSummary
+        samples={monitoring.traffic}
+        connectionCount={monitoring.connections?.total_count ?? 0}
+        phase={monitoring.status.traffic}
+      />
       <RuntimeSummary />
       <CoreStatusCard />
     </div>

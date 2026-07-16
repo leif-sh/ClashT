@@ -7,6 +7,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use crate::{
     core::CoreManager,
     error::{AppError, CommandError},
+    monitoring::MonitoringSupervisor,
     paths::AppPaths,
     profile::{
         ProfileId, ProfileRecord, ProfileService, ProfileSourceKind, ProfileStatus,
@@ -413,6 +414,13 @@ pub async fn switch_profile(app: AppHandle, id: String) -> Result<ProfileDto, Co
             },
         )
         .map_err(|_| AppError::StateUnavailable)?;
+        if let Ok(core) = app.state::<Mutex<CoreManager>>().lock() {
+            if let Ok(adapter) = core.monitoring_adapter() {
+                let monitoring = app.state::<MonitoringSupervisor>();
+                monitoring.mark_unavailable(&app);
+                monitoring.resume(app.clone(), adapter)?;
+            }
+        }
         Ok::<_, AppError>(result)
     })
     .await

@@ -67,6 +67,14 @@ impl AppPaths {
         self.runtime_control_dir().join("proxy-guard.json")
     }
 
+    pub fn recovery_history_file(&self) -> PathBuf {
+        self.logs.join("recovery-history.json")
+    }
+
+    pub fn client_log_file(&self) -> PathBuf {
+        self.logs.join("client.log")
+    }
+
     #[allow(dead_code)]
     pub fn profile_index_file(&self) -> PathBuf {
         self.profiles_dir().join("index.json")

@@ -91,6 +91,67 @@ pub(crate) struct MihomoAdapter {
 }
 
 impl MihomoAdapter {
+    pub(crate) fn websocket_request(&self, endpoint: &str) -> Result<String, AppError> {
+        if !matches!(endpoint, "traffic" | "connections") && !endpoint.starts_with("logs?level=") {
+            return Err(AppError::MonitoringProtocolInvalid);
+        }
+        Ok(format!(
+            "{}/{}",
+            self.controller_url.replacen("http://", "ws://", 1),
+            endpoint
+        ))
+    }
+
+    pub(crate) fn secret(&self) -> &str {
+        &self.secret
+    }
+
+    pub(crate) fn close_connection(&self, id: Option<&str>) -> Result<(), AppError> {
+        let url = match id {
+            Some(id) => self.endpoint(&["connections", id])?,
+            None => self.endpoint(&["connections"])?,
+        };
+        let response = self
+            .client()
+            .map_err(|_| AppError::ControllerUnavailable)?
+            .delete(url)
+            .bearer_auth(&self.secret)
+            .send()
+            .map_err(|_| AppError::ControllerUnavailable)?;
+        response
+            .status()
+            .is_success()
+            .then_some(())
+            .ok_or(AppError::ConnectionCloseUnconfirmed)
+    }
+
+    pub(crate) fn connection_ids(&self) -> Result<Vec<String>, AppError> {
+        let response = self
+            .client()
+            .map_err(|_| AppError::ControllerUnavailable)?
+            .get(self.endpoint(&["connections"])?)
+            .bearer_auth(&self.secret)
+            .send()
+            .map_err(|_| AppError::ControllerUnavailable)?;
+        if !response.status().is_success() {
+            return Err(AppError::ControllerUnavailable);
+        }
+        let value: serde_json::Value = response
+            .json()
+            .map_err(|_| AppError::MonitoringProtocolInvalid)?;
+        let empty = Vec::new();
+        let connections = match value.get("connections") {
+            Some(serde_json::Value::Array(connections)) => connections,
+            Some(serde_json::Value::Null) => &empty,
+            _ => return Err(AppError::MonitoringProtocolInvalid),
+        };
+        Ok(connections
+            .iter()
+            .filter_map(|item| item.get("id").and_then(serde_json::Value::as_str))
+            .map(str::to_owned)
+            .collect())
+    }
+
     pub(crate) fn from_config(path: &Path, expected_secret: &str) -> Result<Self, AppError> {
         if !path.is_file() {
             return Err(AppError::ProfileRequired);
@@ -678,6 +739,24 @@ mod tests {
             thread::sleep(Duration::from_millis(50));
         }
 
+        use tungstenite::client::IntoClientRequest as _;
+        let mut request = adapter
+            .websocket_request("connections")
+            .unwrap()
+            .into_client_request()
+            .unwrap();
+        request.headers_mut().insert(
+            "Authorization",
+            tungstenite::http::HeaderValue::from_str(&format!("Bearer {secret}")).unwrap(),
+        );
+        let (mut socket, _) = tungstenite::connect(request).unwrap();
+        let message = socket.read().unwrap().into_text().unwrap();
+        let snapshot: serde_json::Value = serde_json::from_str(&message).unwrap();
+        assert!(snapshot["connections"].is_array() || snapshot["connections"].is_null());
+        socket.close(None).unwrap();
+        assert!(adapter.connection_ids().unwrap().is_empty());
+        adapter.close_connection(None).unwrap();
+
         let groups = adapter.proxy_groups().unwrap();
         for (name, kind) in [
             ("Select Group", ProxyGroupKind::Select),
@@ -761,4 +840,20 @@ mod tests {
             .unwrap()
             .port()
     }
+}
+#[test]
+fn monitoring_websocket_paths_are_fixed() {
+    let adapter = MihomoAdapter {
+        controller_url: "http://127.0.0.1:9090".to_string(),
+        secret: "private".to_string(),
+    };
+    assert_eq!(
+        adapter.websocket_request("traffic").unwrap(),
+        "ws://127.0.0.1:9090/traffic"
+    );
+    assert!(adapter.websocket_request("arbitrary").is_err());
+    assert!(!adapter
+        .websocket_request("traffic")
+        .unwrap()
+        .contains("private"));
 }

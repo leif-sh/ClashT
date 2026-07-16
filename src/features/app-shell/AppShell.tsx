@@ -2,8 +2,16 @@ import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useNetworkStatus } from "../network/useNetworkStatus";
 
-type NavigationIcon = "dashboard" | "profiles" | "proxies" | "settings";
-type PageKey = "dashboard" | "profiles" | "proxies" | "settings" | "notFound";
+type NavigationIcon =
+  "dashboard" | "profiles" | "proxies" | "connections" | "logs" | "settings";
+type PageKey =
+  | "dashboard"
+  | "profiles"
+  | "proxies"
+  | "connections"
+  | "logs"
+  | "settings"
+  | "notFound";
 
 function NavIcon({ name }: { name: NavigationIcon }) {
   return (
@@ -37,6 +45,20 @@ function NavIcon({ name }: { name: NavigationIcon }) {
           <path d="M4 12h16M12 4c2.4 2.2 3.6 4.9 3.6 8S14.4 17.8 12 20c-2.4-2.2-3.6-4.9-3.6-8S9.6 6.2 12 4Z" />
         </>
       )}
+      {name === "connections" && (
+        <>
+          <path d="M5 7h14M5 12h14M5 17h14" />
+          <circle cx="8" cy="7" r="2" />
+          <circle cx="16" cy="12" r="2" />
+          <circle cx="10" cy="17" r="2" />
+        </>
+      )}
+      {name === "logs" && (
+        <>
+          <path d="M5 3h11l3 3v15H5V3Z" />
+          <path d="M9 9h6M9 13h6M9 17h4" />
+        </>
+      )}
     </svg>
   );
 }
@@ -49,11 +71,15 @@ export function AppShell() {
     ? "profiles"
     : pathname.startsWith("/proxies")
       ? "proxies"
-      : pathname.startsWith("/settings")
-        ? "settings"
-        : pathname.startsWith("/dashboard")
-          ? "dashboard"
-          : "notFound";
+      : pathname.startsWith("/connections")
+        ? "connections"
+        : pathname.startsWith("/logs")
+          ? "logs"
+          : pathname.startsWith("/settings")
+            ? "settings"
+            : pathname.startsWith("/dashboard")
+              ? "dashboard"
+              : "notFound";
 
   return (
     <div className="app-shell">
@@ -80,6 +106,14 @@ export function AppShell() {
           <NavLink to="/proxies">
             <NavIcon name="proxies" />
             {t("navigation.proxies")}
+          </NavLink>
+          <NavLink to="/connections">
+            <NavIcon name="connections" />
+            {t("navigation.connections")}
+          </NavLink>
+          <NavLink to="/logs">
+            <NavIcon name="logs" />
+            {t("navigation.logs")}
           </NavLink>
           <NavLink to="/settings">
             <NavIcon name="settings" />

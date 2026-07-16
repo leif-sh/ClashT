@@ -13,8 +13,11 @@ use tauri_plugin_shell::process::CommandEvent;
 use crate::{
     core::{adapter::RuntimeCoreAdapter, process::CoreProcess, MihomoAdapter},
     error::AppError,
+    logging::StructuredLogService,
+    monitoring::MonitoringSupervisor,
     profile::ProfileService,
     proxy::{replay_selections, DelayJobRegistry, ProxyGroup, SelectionRepository},
+    recovery::{RecoveryHistoryRepository, RecoveryOutcome},
     runtime::{NetworkSettingsRepository, RuntimeCoordinator},
     system_proxy::{emit_status, SystemProxyService},
 };
@@ -108,6 +111,10 @@ impl CoreManager {
             return Err(AppError::CoreNotRunning);
         }
         MihomoAdapter::from_config(&self.active_config_path, &self.secret)
+    }
+
+    pub(crate) fn monitoring_adapter(&self) -> Result<MihomoAdapter, AppError> {
+        self.delay_adapter()
     }
 
     pub fn start(&mut self, app: &AppHandle, reset_attempts: bool) -> Result<CoreStatus, AppError> {
@@ -302,6 +309,19 @@ fn monitor_process(
                     })()
                     .unwrap_or((None, None));
                     if let Some((status, retry)) = outcome {
+                        app.state::<MonitoringSupervisor>().mark_unavailable(&app);
+                        let recovery_id = app
+                            .state::<Mutex<RecoveryHistoryRepository>>()
+                            .lock()
+                            .ok()
+                            .and_then(|mut history| history.record_crash(payload.code).ok());
+                        app.state::<StructuredLogService>().write(
+                            "error",
+                            "core_exit",
+                            "unexpected",
+                            retry,
+                            payload.code,
+                        );
                         if let Ok(mut jobs) = app.state::<Mutex<DelayJobRegistry>>().lock() {
                             jobs.cancel_all();
                         }
@@ -310,7 +330,11 @@ fn monitor_process(
                             let _ = emit_status(&app, &proxy_status);
                         }
                         if let Some(attempt) = retry {
-                            schedule_recovery(app.clone(), attempt);
+                            schedule_recovery(app.clone(), attempt, recovery_id);
+                        } else if let Some(id) = recovery_id {
+                            let _ = app.state::<Mutex<RecoveryHistoryRepository>>().lock().map(
+                                |mut history| history.update(id, 0, RecoveryOutcome::Exhausted),
+                            );
                         }
                     }
                     break;
@@ -321,7 +345,7 @@ fn monitor_process(
     });
 }
 
-fn schedule_recovery(app: AppHandle, mut attempt: u8) {
+fn schedule_recovery(app: AppHandle, mut attempt: u8, recovery_id: Option<uuid::Uuid>) {
     tauri::async_runtime::spawn_blocking(move || loop {
         std::thread::sleep(Duration::from_secs(u64::from(attempt)));
         let result = (|| {
@@ -360,10 +384,47 @@ fn schedule_recovery(app: AppHandle, mut attempt: u8) {
         }
         if let Ok((_, proxy_status)) = &result {
             let _ = emit_status(&app, proxy_status);
+            if let Ok(manager) = app.state::<Mutex<CoreManager>>().lock() {
+                if let Ok(adapter) = manager.monitoring_adapter() {
+                    let monitoring = app.state::<MonitoringSupervisor>();
+                    monitoring.mark_unavailable(&app);
+                    let _ = monitoring.resume(app.clone(), adapter);
+                }
+            }
         }
         match result {
-            Ok(_) => break,
-            Err(error) if !should_retry_recovery(&error) => break,
+            Ok(_) => {
+                if let Some(id) = recovery_id {
+                    let _ = app
+                        .state::<Mutex<RecoveryHistoryRepository>>()
+                        .lock()
+                        .map(|mut history| history.update(id, attempt, RecoveryOutcome::Recovered));
+                }
+                app.state::<StructuredLogService>().write(
+                    "info",
+                    "core_recovery",
+                    "succeeded",
+                    Some(attempt),
+                    None,
+                );
+                break;
+            }
+            Err(error) if !should_retry_recovery(&error) => {
+                if let Some(id) = recovery_id {
+                    let _ = app
+                        .state::<Mutex<RecoveryHistoryRepository>>()
+                        .lock()
+                        .map(|mut history| history.update(id, attempt, RecoveryOutcome::Blocked));
+                }
+                app.state::<StructuredLogService>().write(
+                    "error",
+                    "core_recovery",
+                    "failed",
+                    Some(attempt),
+                    None,
+                );
+                break;
+            }
             Err(_) => {}
         }
 
@@ -374,7 +435,22 @@ fn schedule_recovery(app: AppHandle, mut attempt: u8) {
             .and_then(|mut manager| manager.next_recovery_attempt());
         match next {
             Some(next_attempt) => attempt = next_attempt,
-            None => break,
+            None => {
+                if let Some(id) = recovery_id {
+                    let _ = app
+                        .state::<Mutex<RecoveryHistoryRepository>>()
+                        .lock()
+                        .map(|mut history| history.update(id, attempt, RecoveryOutcome::Exhausted));
+                }
+                app.state::<StructuredLogService>().write(
+                    "error",
+                    "core_recovery",
+                    "exhausted",
+                    Some(attempt),
+                    None,
+                );
+                break;
+            }
         }
     });
 }

@@ -5,6 +5,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use crate::{
     core::{CoreManager, CoreStatus},
     error::{AppError, CommandError},
+    monitoring::MonitoringSupervisor,
     profile::ProfileService,
     proxy::{replay_selections, DelayJobRegistry, SelectionRepository},
     runtime::{NetworkSettingsRepository, RuntimeCoordinator},
@@ -59,7 +60,7 @@ pub(crate) fn run_from_app(
     let profiles = app.state::<Mutex<ProfileService>>();
     let manager = app.state::<Mutex<CoreManager>>();
     let system_proxy = app.state::<Mutex<SystemProxyService>>();
-    let (status, proxy_status) = {
+    let (status, proxy_status, monitoring_adapter) = {
         let _coordinator = coordinator.lock().map_err(|_| AppError::StateUnavailable)?;
         let mut delay_jobs = delay_jobs.lock().map_err(|_| AppError::StateUnavailable)?;
         if matches!(operation, CoreOperation::Stop | CoreOperation::Restart) {
@@ -96,8 +97,15 @@ pub(crate) fn run_from_app(
         } else {
             system_proxy.status()?
         };
-        (status, proxy_status)
+        let monitoring_adapter = manager.monitoring_adapter().ok();
+        (status, proxy_status, monitoring_adapter)
     };
+
+    let monitoring = app.state::<MonitoringSupervisor>();
+    match monitoring_adapter {
+        Some(adapter) => monitoring.resume(app.clone(), adapter)?,
+        None => monitoring.mark_unavailable(app),
+    }
 
     app.emit(CORE_STATUS_CHANGED, &status)
         .and_then(|_| app.emit("proxy://catalog-changed", ()))

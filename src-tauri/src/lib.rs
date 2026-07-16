@@ -1,10 +1,14 @@
 mod commands;
 mod core;
 mod desktop;
+mod diagnostics;
 mod error;
+mod logging;
+mod monitoring;
 mod paths;
 mod profile;
 mod proxy;
+mod recovery;
 mod runtime;
 mod security;
 mod settings;
@@ -16,9 +20,13 @@ use tauri::Manager;
 use commands::core::{run_from_app, CoreOperation};
 use core::CoreManager;
 use desktop::{handle_close_request, setup_tray, show_main_window};
+use diagnostics::DiagnosticExportRegistry;
+use logging::StructuredLogService;
+use monitoring::MonitoringSupervisor;
 use paths::AppPaths;
 use profile::{ProfileScheduler, ProfileService};
 use proxy::{DelayJobRegistry, SelectionRepository};
+use recovery::RecoveryHistoryRepository;
 use runtime::{NetworkSettingsRepository, RuntimeCoordinator};
 use security::ControllerSecret;
 use settings::SettingsRepository;
@@ -65,6 +73,7 @@ pub fn run() {
                 paths.logs.join("mihomo.log"),
                 secret.value().to_owned(),
             );
+            let recovery_history = RecoveryHistoryRepository::load(paths.recovery_history_file())?;
 
             app.manage(paths);
             app.manage(secret);
@@ -76,6 +85,19 @@ pub fn run() {
             app.manage(Mutex::new(system_proxy));
             app.manage(Mutex::new(DelayJobRegistry::default()));
             app.manage(Mutex::new(core));
+            app.manage(MonitoringSupervisor::default());
+            app.manage(DiagnosticExportRegistry::default());
+            app.manage(Mutex::new(recovery_history));
+            app.manage(StructuredLogService::new(
+                app.state::<AppPaths>().client_log_file(),
+            ));
+            app.state::<StructuredLogService>().write(
+                "info",
+                "application_start",
+                "ready",
+                None,
+                None,
+            );
             app.manage(SystemProxyReconciler::start(
                 app.handle().clone(),
                 &startup_proxy_status,
@@ -132,6 +154,20 @@ pub fn run() {
             commands::window::show_main,
             commands::window::hide_main,
             commands::window::quit_app,
+            commands::monitoring::get_monitoring_status,
+            commands::monitoring::start_monitoring,
+            commands::monitoring::stop_monitoring,
+            commands::monitoring::get_traffic_snapshot,
+            commands::monitoring::get_connection_snapshot,
+            commands::monitoring::get_core_log_snapshot,
+            commands::monitoring::set_core_log_level,
+            commands::monitoring::close_connection,
+            commands::monitoring::prepare_close_all_connections,
+            commands::monitoring::close_all_connections,
+            commands::recovery::list_recovery_history,
+            commands::diagnostics::preview_diagnostic_bundle,
+            commands::diagnostics::export_diagnostic_bundle,
+            commands::diagnostics::cancel_diagnostic_export,
         ])
         .build(tauri::generate_context!())
         .expect("failed to build clashT");

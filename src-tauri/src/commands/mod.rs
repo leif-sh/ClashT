@@ -1,7 +1,10 @@
 pub mod app;
 pub mod core;
+pub mod diagnostics;
+pub mod monitoring;
 pub mod network;
 pub mod profile;
 pub mod proxy;
+pub mod recovery;
 pub mod settings;
 pub mod window;

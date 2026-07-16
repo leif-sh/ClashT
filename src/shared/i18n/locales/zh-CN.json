@@ -1,13 +1,15 @@
 {
   "app": {
-    "stage": "阶段 3",
-    "foundationNote": "节点与系统代理"
+    "stage": "阶段 4",
+    "foundationNote": "监控与诊断"
   },
   "navigation": {
     "label": "主导航",
     "dashboard": "概览",
     "profiles": "Profile",
     "proxies": "代理节点",
+    "connections": "活动连接",
+    "logs": "核心日志",
     "settings": "设置"
   },
   "profiles": {
@@ -189,6 +191,99 @@
     "startCoreOnLaunch": "启动时运行核心",
     "startCoreOnLaunchDescription": "clashT 启动后自动拉起受管 mihomo 核心。"
   },
+  "monitoring": {
+    "summary": "实时监控摘要",
+    "download": "下载",
+    "upload": "上传",
+    "activeConnections": "活动连接",
+    "currentSnapshot": "当前有界快照",
+    "trend": "最近流量趋势",
+    "total": "会话累计：{{value}}",
+    "waiting": "正在等待真实流量采样，不显示虚构数据。",
+    "chartLabel": "流量趋势。下载 {{download}}，上传 {{upload}}。",
+    "phase": {
+      "idle": "空闲",
+      "connecting": "连接中",
+      "live": "实时",
+      "reconnecting": "重新连接",
+      "unavailable": "核心不可用",
+      "failed": "数据流失败"
+    }
+  },
+  "connections": {
+    "title": "活动连接",
+    "description": "检查 mihomo 当前有界连接快照，并安全关闭指定连接。",
+    "search": "搜索",
+    "searchPlaceholder": "目标、进程、规则或链路",
+    "network": "网络",
+    "inbound": "入站",
+    "rule": "规则",
+    "sort": "排序",
+    "sortTraffic": "流量",
+    "sortStarted": "开始时间",
+    "sortDestination": "目标",
+    "closeAll": "关闭全部",
+    "confirmCloseAll": "确定关闭全部 {{count}} 个活动连接？此操作影响当前完整快照，不仅是筛选结果。",
+    "count": "{{count}} 个活动连接",
+    "truncated": "显示 {{visible}} / 共 {{total}} 个连接",
+    "empty": "没有活动连接",
+    "emptyDescription": "启动核心并产生网络流量后，这里会显示真实连接。",
+    "noResults": "没有符合当前筛选条件的连接。",
+    "destination": "目标",
+    "process": "进程",
+    "ruleChain": "规则 / 链路",
+    "duration": "持续时间",
+    "actions": "操作",
+    "close": "关闭",
+    "closeOne": "关闭到 {{target}} 的连接",
+    "page": "第 {{current}} / {{total}} 页"
+  },
+  "logs": {
+    "title": "核心日志",
+    "description": "查看有界且经过脱敏的 mihomo 实时日志，不暴露 Controller Secret。",
+    "level": "最低日志等级",
+    "levels": {
+      "debug": "调试",
+      "info": "信息",
+      "warning": "警告",
+      "error": "错误"
+    },
+    "filter": "筛选",
+    "filterPlaceholder": "查找普通文本",
+    "pause": "暂停滚动",
+    "resume": "继续滚动",
+    "clear": "清空视图",
+    "clearHelp": "清屏只影响当前视图，不会删除磁盘日志或停止接收。",
+    "newEntries": "暂停期间新增 {{count}} 条",
+    "receiving": "正在接收有界批次",
+    "viewer": "mihomo 实时日志查看器",
+    "empty": "尚未收到日志。",
+    "noResults": "没有符合筛选条件的日志。",
+    "jumpLatest": "跳到最新"
+  },
+  "diagnostics": {
+    "title": "诊断与恢复",
+    "description": "预览并导出仅含允许清单内容的脱敏排障 ZIP。",
+    "export": "导出诊断 ZIP",
+    "included": "包含",
+    "excluded": "始终排除",
+    "maximumSize": "最大解压大小：{{size}}",
+    "recoveryHistory": "最近核心恢复",
+    "noRecovery": "尚未记录核心异常退出。",
+    "attempts": "恢复尝试 {{count}} 次",
+    "outcome": {
+      "pending": "恢复中",
+      "recovered": "已恢复",
+      "stopped": "已停止",
+      "exhausted": "已耗尽",
+      "blocked": "已阻断"
+    },
+    "phase": {
+      "collecting": "正在收集并扫描",
+      "completed": "导出完成",
+      "failed": "导出失败"
+    }
+  },
   "notFound": {
     "title": "页面不存在",
     "description": "这个地址还没有对应的 clashT 页面。",
@@ -200,7 +295,12 @@
     "refresh": "刷新状态",
     "enabled": "已启用",
     "disabled": "已关闭",
-    "save": "保存"
+    "save": "保存",
+    "all": "全部",
+    "unknown": "未知",
+    "previous": "上一页",
+    "next": "下一页",
+    "cancel": "取消"
   },
   "errors": {
     "core_already_stopped": "核心已经停止。",
@@ -255,6 +355,23 @@
     "secret_generation": "无法准备 Controller Secret。",
     "sensitive_file_permissions": "敏感应用文件没有获得仅限当前用户的访问权限。",
     "desktop_integration": "桌面集成功能暂时不可用。",
+    "monitoring_protocol_invalid": "mihomo 返回了无效的监控数据。",
+    "monitoring_core_unavailable": "请启动 mihomo 核心以使用实时监控。",
+    "monitoring_stream_failed": "实时监控数据流意外停止。",
+    "monitoring_message_too_large": "mihomo 返回的监控消息超过安全上限。",
+    "monitoring_consumer_not_found": "当前监控视图已经停止。",
+    "monitoring_session_stale": "核心会话已变化，请刷新后重试。",
+    "connection_not_found": "该连接已不存在。",
+    "connection_close_unconfirmed": "mihomo 未确认连接已经关闭。",
+    "connection_confirmation_invalid": "关闭全部的确认已过期，请重新确认。",
+    "recovery_history_corrupt": "恢复历史已损坏，无法安全显示。",
+    "diagnostic_destination_invalid": "请选择新的、可写入的 .zip 保存位置。",
+    "diagnostic_sensitive_content": "检测到敏感内容，已拒绝导出。",
+    "diagnostic_cancelled": "诊断包导出已取消。",
+    "diagnostic_task_not_found": "诊断导出任务已经结束。",
+    "diagnostic_export_in_progress": "已有一个诊断导出正在运行。",
+    "diagnostic_size_limit": "诊断包超过安全大小上限。",
+    "log_storage_unavailable": "结构化客户端日志暂不可用。",
     "unknown": "无法连接到桌面后端。请在 clashT 桌面应用中重试。"
   }
 }
