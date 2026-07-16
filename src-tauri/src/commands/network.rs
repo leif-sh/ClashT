@@ -8,7 +8,7 @@ use crate::{
     error::{AppError, CommandError},
     paths::AppPaths,
     profile::ProfileService,
-    proxy::RuntimeMode,
+    proxy::{replay_selections, RuntimeMode, SelectionRepository},
     runtime::{NetworkSettings, NetworkSettingsRepository, RuntimeMaterializer},
     security::ControllerSecret,
 };
@@ -87,9 +87,13 @@ where
         let paths = app.state::<AppPaths>();
         let secret = app.state::<ControllerSecret>();
         let settings_state = app.state::<Mutex<NetworkSettingsRepository>>();
+        let selections_state = app.state::<Mutex<SelectionRepository>>();
         let profiles_state = app.state::<Mutex<ProfileService>>();
         let core_state = app.state::<Mutex<CoreManager>>();
         let mut settings_repository = settings_state
+            .lock()
+            .map_err(|_| AppError::StateUnavailable)?;
+        let mut selections = selections_state
             .lock()
             .map_err(|_| AppError::StateUnavailable)?;
         let mut profiles = profiles_state
@@ -117,6 +121,9 @@ where
             &mut *core,
             || settings_repository.update(next.clone()).map(|_| ()),
         )?;
+        if core.is_running() {
+            replay_selections(&core, &mut selections, id);
+        }
         Ok::<_, AppError>(dto(&next))
     })
     .await

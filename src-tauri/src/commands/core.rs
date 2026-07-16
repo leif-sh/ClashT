@@ -5,6 +5,8 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use crate::{
     core::{CoreManager, CoreStatus},
     error::{AppError, CommandError},
+    profile::ProfileService,
+    proxy::{replay_selections, SelectionRepository},
 };
 
 const CORE_STATUS_CHANGED: &str = "core://status-changed";
@@ -47,25 +49,28 @@ pub(crate) fn run_from_app(
     app: &AppHandle,
     operation: CoreOperation,
 ) -> Result<CoreStatus, AppError> {
+    let selections = app.state::<Mutex<SelectionRepository>>();
+    let profiles = app.state::<Mutex<ProfileService>>();
     let manager = app.state::<Mutex<CoreManager>>();
-    run_operation(app, &manager, operation)
-}
-
-fn run_operation(
-    app: &AppHandle,
-    manager: &Mutex<CoreManager>,
-    operation: CoreOperation,
-) -> Result<CoreStatus, AppError> {
     let status = {
+        let mut selections = selections.lock().map_err(|_| AppError::StateUnavailable)?;
+        let profiles = profiles.lock().map_err(|_| AppError::StateUnavailable)?;
         let mut manager = manager.lock().map_err(|_| AppError::StateUnavailable)?;
-        match operation {
+        let status = match operation {
             CoreOperation::Start => manager.start(app, true)?,
             CoreOperation::Stop => manager.stop()?,
             CoreOperation::Restart => manager.restart(app, true)?,
+        };
+        if manager.is_running() {
+            if let Some(profile_id) = profiles.active_profile_id() {
+                replay_selections(&manager, &mut selections, profile_id);
+            }
         }
+        status
     };
 
     app.emit(CORE_STATUS_CHANGED, &status)
+        .and_then(|_| app.emit("proxy://catalog-changed", ()))
         .map_err(|_| AppError::StateUnavailable)?;
 
     Ok(status)

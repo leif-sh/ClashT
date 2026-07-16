@@ -11,8 +11,10 @@ use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_shell::process::CommandEvent;
 
 use crate::{
-    core::{process::CoreProcess, MihomoAdapter},
+    core::{adapter::RuntimeCoreAdapter, process::CoreProcess, MihomoAdapter},
     error::AppError,
+    profile::ProfileService,
+    proxy::{replay_selections, ProxyGroup, SelectionRepository},
 };
 
 const CORE_STATUS_CHANGED: &str = "core://status-changed";
@@ -82,6 +84,21 @@ impl CoreManager {
 
     pub(crate) fn is_running(&self) -> bool {
         self.status.phase == CorePhase::Running && self.process.is_some()
+    }
+
+    pub(crate) fn proxy_groups(&self) -> Result<Vec<ProxyGroup>, AppError> {
+        if !self.is_running() {
+            return Err(AppError::CoreNotRunning);
+        }
+        MihomoAdapter::from_config(&self.active_config_path, &self.secret)?.proxy_groups()
+    }
+
+    pub(crate) fn select_proxy(&self, group: &str, node: &str) -> Result<(), AppError> {
+        if !self.is_running() {
+            return Err(AppError::CoreNotRunning);
+        }
+        MihomoAdapter::from_config(&self.active_config_path, &self.secret)?
+            .select_proxy(group, node)
     }
 
     pub fn start(&mut self, app: &AppHandle, reset_attempts: bool) -> Result<CoreStatus, AppError> {
@@ -273,16 +290,23 @@ fn monitor_process(
 fn schedule_recovery(app: AppHandle, mut attempt: u8) {
     tauri::async_runtime::spawn_blocking(move || loop {
         std::thread::sleep(Duration::from_secs(u64::from(attempt)));
-        let result = {
+        let result = (|| -> Result<CoreStatus, AppError> {
+            let selections = app.state::<Mutex<SelectionRepository>>();
+            let profiles = app.state::<Mutex<ProfileService>>();
             let manager = app.state::<Mutex<CoreManager>>();
-            manager
-                .lock()
-                .map_err(|_| AppError::StateUnavailable)
-                .and_then(|mut manager| manager.start(&app, false))
-        };
+            let mut selections = selections.lock().map_err(|_| AppError::StateUnavailable)?;
+            let profiles = profiles.lock().map_err(|_| AppError::StateUnavailable)?;
+            let mut manager = manager.lock().map_err(|_| AppError::StateUnavailable)?;
+            let status = manager.start(&app, false)?;
+            if let Some(profile_id) = profiles.active_profile_id() {
+                replay_selections(&manager, &mut selections, profile_id);
+            }
+            Ok(status)
+        })();
 
         if let Ok(manager) = app.state::<Mutex<CoreManager>>().lock() {
             let _ = app.emit(CORE_STATUS_CHANGED, manager.status());
+            let _ = app.emit("proxy://catalog-changed", ());
         }
         match result {
             Ok(_) => break,

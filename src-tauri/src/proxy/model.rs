@@ -1,5 +1,12 @@
 use serde::{Deserialize, Serialize};
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum CatalogSource {
+    Controller,
+    ValidatedConfig,
+}
+
 #[allow(dead_code)]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -39,6 +46,15 @@ pub(crate) struct ProxyGroup {
     pub(crate) current: Option<String>,
     pub(crate) selectable: bool,
     pub(crate) nodes: Vec<ProxyNode>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub(crate) struct ProxyCatalog {
+    pub(crate) profile_id: String,
+    pub(crate) source: CatalogSource,
+    pub(crate) core_running: bool,
+    pub(crate) groups: Vec<ProxyGroup>,
+    pub(crate) fetched_at: String,
 }
 
 #[allow(dead_code)]

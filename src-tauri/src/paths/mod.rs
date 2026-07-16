@@ -59,6 +59,10 @@ impl AppPaths {
         self.runtime_control_dir().join("network-settings.json")
     }
 
+    pub fn proxy_selections_file(&self) -> PathBuf {
+        self.runtime_control_dir().join("selections.json")
+    }
+
     #[allow(dead_code)]
     pub fn profile_index_file(&self) -> PathBuf {
         self.profiles_dir().join("index.json")
@@ -132,6 +136,10 @@ mod tests {
                 .data
                 .join("runtime-control")
                 .join("network-settings.json")
+        );
+        assert_eq!(
+            paths.proxy_selections_file(),
+            paths.data.join("runtime-control").join("selections.json")
         );
         assert_eq!(
             paths.profile_index_file(),

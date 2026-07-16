@@ -15,6 +15,7 @@ use crate::{
     error::{AppError, CommandError},
     paths::AppPaths,
     profile::{ProfileId, ProfileService},
+    proxy::{replay_selections, SelectionRepository},
     runtime::{NetworkSettingsRepository, RuntimeMaterializer},
     security::ControllerSecret,
 };
@@ -101,6 +102,8 @@ fn run_scheduled_update(app: &AppHandle, id: ProfileId) {
             .map_err(|_| AppError::StateUnavailable)?
             .get();
         let profiles = app.state::<Mutex<ProfileService>>();
+        let selections = app.state::<Mutex<SelectionRepository>>();
+        let mut selections = selections.lock().map_err(|_| AppError::StateUnavailable)?;
         let mut profiles = profiles.lock().map_err(|_| AppError::StateUnavailable)?;
         if !profiles.is_due(id, now) {
             return Ok(());
@@ -137,6 +140,9 @@ fn run_scheduled_update(app: &AppHandle, id: ProfileId) {
             ) {
                 profiles.record_update_error(id, &error, now, random_sample())?;
                 return Err(error);
+            }
+            if core.is_running() {
+                replay_selections(&core, &mut selections, id);
             }
         }
         Ok(())

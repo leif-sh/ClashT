@@ -12,6 +12,7 @@ use crate::{
         ProfileId, ProfileRecord, ProfileService, ProfileSourceKind, ProfileStatus,
         SubscriptionUsage,
     },
+    proxy::{replay_selections, SelectionRepository},
     runtime::{NetworkSettingsRepository, RuntimeMaterializer},
     security::ControllerSecret,
 };
@@ -221,12 +222,15 @@ pub fn delete_profile(
     app: AppHandle,
     id: String,
     service: State<'_, Mutex<ProfileService>>,
+    selections: State<'_, Mutex<SelectionRepository>>,
 ) -> Result<(), CommandError> {
     let id = parse_id(&id)?;
+    let mut selections = selections.lock().map_err(|_| AppError::StateUnavailable)?;
     service
         .lock()
         .map_err(|_| AppError::StateUnavailable)?
         .delete(id)?;
+    selections.remove_profile(id)?;
     emit_list_changed(&app)?;
     Ok(())
 }
@@ -255,11 +259,13 @@ pub async fn switch_profile(app: AppHandle, id: String) -> Result<ProfileDto, Co
         let paths = app.state::<AppPaths>();
         let profiles = app.state::<Mutex<ProfileService>>();
         let network_settings = app.state::<Mutex<NetworkSettingsRepository>>();
+        let selections = app.state::<Mutex<SelectionRepository>>();
         let core = app.state::<Mutex<CoreManager>>();
         let result = {
             let network_settings = network_settings
                 .lock()
                 .map_err(|_| AppError::StateUnavailable)?;
+            let mut selections = selections.lock().map_err(|_| AppError::StateUnavailable)?;
             let mut profiles = profiles.lock().map_err(|_| AppError::StateUnavailable)?;
             let mut core = core.lock().map_err(|_| AppError::StateUnavailable)?;
             let generated = profiles.generated_config_path(id)?;
@@ -279,6 +285,9 @@ pub async fn switch_profile(app: AppHandle, id: String) -> Result<ProfileDto, Co
                 &paths.previous_active_config_file(),
                 &mut *core,
             );
+            if result.is_ok() && core.is_running() {
+                replay_selections(&core, &mut selections, id);
+            }
             if matches!(result, Err(AppError::ProfileRollbackFailed)) {
                 let _ = app.emit("core://status-changed", core.status());
             }
