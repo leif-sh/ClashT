@@ -1,32 +1,106 @@
-import { NavLink, Outlet } from "react-router-dom";
+import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+
+type NavigationIcon = "dashboard" | "profiles" | "settings";
+type PageKey = "dashboard" | "profiles" | "settings" | "notFound";
+
+function NavIcon({ name }: { name: NavigationIcon }) {
+  return (
+    <svg
+      aria-hidden="true"
+      className="nav-icon"
+      fill="none"
+      viewBox="0 0 24 24"
+    >
+      {name === "dashboard" && (
+        <>
+          <path d="M4 13h6V4H4v9Z" />
+          <path d="M14 20h6V11h-6v9ZM4 20h6v-3H4v3ZM14 7h6V4h-6v3Z" />
+        </>
+      )}
+      {name === "profiles" && (
+        <>
+          <path d="M5 4h11a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z" />
+          <path d="M7 8h7M7 12h7M7 16h4M18 8h3v10a2 2 0 0 1-2 2h-3" />
+        </>
+      )}
+      {name === "settings" && (
+        <>
+          <circle cx="12" cy="12" r="3" />
+          <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.6v-.2h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1Z" />
+        </>
+      )}
+    </svg>
+  );
+}
 
 export function AppShell() {
   const { t } = useTranslation();
+  const { pathname } = useLocation();
+  const page: PageKey = pathname.startsWith("/profiles")
+    ? "profiles"
+    : pathname.startsWith("/settings")
+      ? "settings"
+      : pathname.startsWith("/dashboard")
+        ? "dashboard"
+        : "notFound";
 
   return (
     <div className="app-shell">
       <aside className="sidebar">
         <div className="brand">
-          <span className="brand-mark">CZ</span>
+          <span className="brand-mark" aria-hidden="true">
+            <span>CT</span>
+          </span>
           <div>
             <strong>clashT</strong>
-            <small>{t("app.stage")}</small>
+            <small>NETWORK DESKTOP</small>
           </div>
         </div>
 
         <nav aria-label={t("navigation.label")}>
-          <NavLink to="/dashboard">{t("navigation.dashboard")}</NavLink>
-          <NavLink to="/profiles">{t("navigation.profiles")}</NavLink>
-          <NavLink to="/settings">{t("navigation.settings")}</NavLink>
+          <NavLink to="/dashboard">
+            <NavIcon name="dashboard" />
+            {t("navigation.dashboard")}
+          </NavLink>
+          <NavLink to="/profiles">
+            <NavIcon name="profiles" />
+            {t("navigation.profiles")}
+          </NavLink>
+          <NavLink to="/settings">
+            <NavIcon name="settings" />
+            {t("navigation.settings")}
+          </NavLink>
         </nav>
 
-        <p className="sidebar-note">{t("app.foundationNote")}</p>
+        <div className="sidebar-status">
+          <span className="sidebar-status-icon" aria-hidden="true" />
+          <div>
+            <small>{t("app.stage")}</small>
+            <strong>{t("app.foundationNote")}</strong>
+          </div>
+        </div>
       </aside>
 
-      <main className="workspace">
-        <Outlet />
-      </main>
+      <div className="app-main">
+        <header className="topbar">
+          <div>
+            <p className="topbar-path">
+              CLASHT / {page === "notFound" ? "404" : page.toUpperCase()}
+            </p>
+            <h1>{t(`${page}.title`)}</h1>
+          </div>
+          <p>{t(`${page}.description`)}</p>
+          <span className="topbar-stage">
+            <span aria-hidden="true" />
+            {t("app.stage")}
+          </span>
+        </header>
+
+        <main className="workspace">
+          <Outlet />
+        </main>
+      </div>
     </div>
   );
 }

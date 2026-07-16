@@ -11,12 +11,6 @@ export function ProfilesPage() {
 
   return (
     <section className="page profiles-page">
-      <header className="page-header">
-        <p className="eyebrow">{t("profiles.eyebrow")}</p>
-        <h1>{t("profiles.title")}</h1>
-        <p>{t("profiles.description")}</p>
-      </header>
-
       {profiles.errorCode && (
         <p className="callout error" role="alert">
           {t(`errors.${profiles.errorCode}`, {

@@ -18,15 +18,24 @@ export function CoreStatusCard() {
 
   return (
     <section className="panel core-panel" aria-labelledby="core-status-title">
-      <div className="panel-heading">
-        <div>
-          <p className="eyebrow">{t("core.eyebrow")}</p>
-          <h2 id="core-status-title">{t("core.title")}</h2>
+      <div className="core-hero">
+        <div className="core-summary">
+          <div className="panel-heading">
+            <div>
+              <p className="eyebrow">{t("core.eyebrow")}</p>
+              <h2 id="core-status-title">{t("core.title")}</h2>
+            </div>
+            <span className={`status-pill status-${status.phase}`}>
+              <span aria-hidden="true" />
+              {t(phaseTranslationKeys[status.phase])}
+            </span>
+          </div>
+          <p className="core-description">{t("core.foundationWarning")}</p>
         </div>
-        <span className={`status-pill status-${status.phase}`}>
-          <span aria-hidden="true" />
-          {t(phaseTranslationKeys[status.phase])}
-        </span>
+
+        <div className={`core-orb core-orb-${status.phase}`} aria-hidden="true">
+          <span />
+        </div>
       </div>
 
       <div className="metrics">
@@ -44,9 +53,7 @@ export function CoreStatusCard() {
         <p className="callout error" role="alert">
           {t(`errors.${error.code}`, { defaultValue: error.message })}
         </p>
-      ) : (
-        <p className="callout">{t("core.foundationWarning")}</p>
-      )}
+      ) : null}
 
       <div className="actions">
         <button

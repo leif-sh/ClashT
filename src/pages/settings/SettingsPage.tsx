@@ -12,12 +12,6 @@ export function SettingsPage() {
 
   return (
     <div className="page">
-      <header className="page-header">
-        <p className="eyebrow">{t("settings.eyebrow")}</p>
-        <h1>{t("settings.title")}</h1>
-        <p>{t("settings.description")}</p>
-      </header>
-
       <section className="panel settings-panel">
         {error ? (
           <p className="callout error" role="alert">
