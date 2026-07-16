@@ -1,12 +1,13 @@
 {
   "app": {
-    "stage": "Stage 2",
-    "foundationNote": "Subscriptions and profiles"
+    "stage": "Stage 3",
+    "foundationNote": "Nodes and system proxy"
   },
   "navigation": {
     "label": "Primary navigation",
     "dashboard": "Overview",
     "profiles": "Profiles",
+    "proxies": "Proxies",
     "settings": "Settings"
   },
   "profiles": {
@@ -63,9 +64,95 @@
     }
   },
   "dashboard": {
-    "eyebrow": "CLASHT / PROFILES",
+    "eyebrow": "CLASHT / NETWORK",
     "title": "Runtime overview",
-    "description": "Stage 2 runs mihomo from validated profiles. The core remains stopped until a profile is available."
+    "description": "See the real core, active profile, runtime mode, and Windows system proxy state.",
+    "runtimeSummary": "Runtime status summary",
+    "systemProxy": "System proxy",
+    "systemProxyManaged": "Windows traffic is routed through clashT.",
+    "systemProxyIdle": "clashT does not own the Windows system proxy.",
+    "openProxies": "Open proxy controls",
+    "currentMode": "Current mode",
+    "activeProfile": "Active profile",
+    "profileCount": "{{count}} profiles",
+    "manageProfiles": "Manage profiles"
+  },
+  "proxies": {
+    "title": "Proxies",
+    "description": "Browse groups and nodes from the active profile, select nodes, and run bounded delay tests.",
+    "catalogTitle": "Node catalog",
+    "search": "Search nodes",
+    "searchPlaceholder": "Name or protocol type",
+    "filter": "Availability",
+    "sort": "Sort",
+    "filters": {
+      "all": "All",
+      "available": "Available",
+      "unknown": "Untested",
+      "timeout": "Timeout",
+      "failed": "Failed"
+    },
+    "sorts": {
+      "name": "Name",
+      "delay": "Delay"
+    },
+    "groups": "Proxy groups",
+    "groupKind": {
+      "select": "Manual selection",
+      "url_test": "Automatic test",
+      "fallback": "Fallback",
+      "load_balance": "Load balance",
+      "global": "Global",
+      "other": "Managed policy"
+    },
+    "online": "Controller online",
+    "offline": "Offline catalog",
+    "current": "Current",
+    "noSelection": "No selection",
+    "test": "Test",
+    "testGroup": "Test this group",
+    "cancelTest": "Cancel test {{completed}} / {{total}}",
+    "availability": {
+      "unknown": "Untested",
+      "available": "Available",
+      "timeout": "Timeout",
+      "failed": "Failed"
+    },
+    "noProfile": "No active profile",
+    "noProfileDescription": "Add and activate a valid profile first. The catalog does not display invented data.",
+    "empty": "This profile has no proxy nodes",
+    "emptyDescription": "A DIRECT-only profile can run normally, but has no selectable proxy nodes.",
+    "noResults": "No nodes match the current search and filters."
+  },
+  "network": {
+    "quickTitle": "Runtime policy",
+    "settingsTitle": "Network and system proxy",
+    "mode": "Runtime mode",
+    "modes": {
+      "rule": "Rule",
+      "global": "Global",
+      "direct": "Direct"
+    },
+    "modeDescriptions": {
+      "rule": "Route connections using the active profile rules.",
+      "global": "Route every connection through the global policy group.",
+      "direct": "Connect directly without proxy rules."
+    },
+    "enableSystemProxy": "Enable system proxy",
+    "disableSystemProxy": "Restore system proxy",
+    "systemProxyState": {
+      "disabled": "Not enabled by clashT",
+      "unmanaged": "External proxy enabled",
+      "managed": "Managed by clashT",
+      "ownership_lost": "Ownership lost",
+      "recovery_required": "Recovery required",
+      "guard_corrupt": "Guard corrupt"
+    },
+    "lan": "Allow LAN connections",
+    "lanDescription": "Expose mihomo inbound ports to other devices. Windows Firewall may still block access.",
+    "lanConfirmation": "Proxy ports will become visible to the local network. Continue?",
+    "bypass": "System proxy bypass list",
+    "bypassDescription": "Enter one host or pattern per line. localhost, 127.*, and <local> are supported; semicolons and control characters are not."
   },
   "core": {
     "eyebrow": "CORE LIFECYCLE",
@@ -112,7 +199,8 @@
     "working": "Working…",
     "refresh": "Refresh status",
     "enabled": "Enabled",
-    "disabled": "Disabled"
+    "disabled": "Disabled",
+    "save": "Save"
   },
   "errors": {
     "core_already_stopped": "The core is already stopped.",
@@ -121,6 +209,25 @@
     "core_launch_failed": "The mihomo core could not be launched.",
     "core_health_failed": "The mihomo Controller did not become healthy in time.",
     "core_stop_failed": "The mihomo core could not be stopped.",
+    "core_not_running": "Start the mihomo core first.",
+    "controller_unavailable": "The mihomo Controller is temporarily unavailable.",
+    "proxy_group_not_found": "The requested proxy group no longer exists.",
+    "proxy_node_not_found": "The requested proxy node no longer exists.",
+    "proxy_group_not_selectable": "This group is managed automatically by mihomo.",
+    "proxy_selection_unconfirmed": "Mihomo did not confirm the node selection.",
+    "delay_test_timeout": "The node delay test timed out.",
+    "delay_job_not_found": "The delay test job has ended or no longer exists.",
+    "invalid_runtime_mode": "The runtime mode is invalid.",
+    "invalid_network_settings": "Network settings are invalid or unsupported.",
+    "invalid_proxy_bypass": "The bypass list contains invalid entries or exceeds its limits.",
+    "lan_confirmation_required": "Confirm the LAN exposure warning before enabling access.",
+    "system_proxy_read_failed": "The current-user Windows system proxy could not be read.",
+    "system_proxy_write_failed": "The current-user Windows system proxy could not be written.",
+    "system_proxy_refresh_failed": "Windows did not refresh the system proxy settings.",
+    "system_proxy_guard_corrupt": "The system proxy guard is corrupt. Writes are locked to protect existing settings.",
+    "system_proxy_restore_failed": "The system proxy from before clashT could not be restored. Check Windows proxy settings.",
+    "system_proxy_ownership_lost": "Another application changed the system proxy. clashT left it untouched.",
+    "system_proxy_core_unavailable": "The mihomo core must be healthy before enabling the system proxy.",
     "profile_required": "Add a subscription or import a valid local profile first.",
     "invalid_runtime_config": "The active profile is not safe to run.",
     "core_config_test_failed": "Mihomo rejected the candidate profile.",

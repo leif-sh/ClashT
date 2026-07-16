@@ -30,7 +30,7 @@ pub struct NetworkSettingsDto {
 
 #[derive(Debug, Deserialize)]
 pub struct SetRuntimeModeInput {
-    mode: String,
+    pub(crate) mode: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -70,7 +70,7 @@ pub async fn enable_system_proxy(app: AppHandle) -> Result<SystemProxyStatus, Co
         .map_err(Into::into)
 }
 
-fn enable_system_proxy_from_app(app: &AppHandle) -> Result<SystemProxyStatus, AppError> {
+pub(crate) fn enable_system_proxy_from_app(app: &AppHandle) -> Result<SystemProxyStatus, AppError> {
     let core = app.state::<Mutex<CoreManager>>();
     let settings = app.state::<Mutex<NetworkSettingsRepository>>();
     let service = app.state::<Mutex<SystemProxyService>>();
@@ -110,11 +110,18 @@ fn enable_system_proxy_from_app(app: &AppHandle) -> Result<SystemProxyStatus, Ap
 }
 
 #[tauri::command]
-pub fn disable_system_proxy(
-    app: AppHandle,
-    service: State<'_, Mutex<SystemProxyService>>,
-    coordinator: State<'_, Mutex<RuntimeCoordinator>>,
-) -> Result<SystemProxyStatus, CommandError> {
+pub async fn disable_system_proxy(app: AppHandle) -> Result<SystemProxyStatus, CommandError> {
+    tauri::async_runtime::spawn_blocking(move || disable_system_proxy_from_app(&app))
+        .await
+        .map_err(|_| CommandError::from(AppError::StateUnavailable))?
+        .map_err(Into::into)
+}
+
+pub(crate) fn disable_system_proxy_from_app(
+    app: &AppHandle,
+) -> Result<SystemProxyStatus, AppError> {
+    let service = app.state::<Mutex<SystemProxyService>>();
+    let coordinator = app.state::<Mutex<RuntimeCoordinator>>();
     let status = {
         let _coordinator = coordinator.lock().map_err(|_| AppError::StateUnavailable)?;
         service
@@ -122,7 +129,7 @@ pub fn disable_system_proxy(
             .map_err(|_| AppError::StateUnavailable)?
             .disable()?
     };
-    emit_status(&app, &status)?;
+    emit_status(app, &status)?;
     Ok(status)
 }
 

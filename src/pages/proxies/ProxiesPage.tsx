@@ -1,0 +1,257 @@
+import { useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { NetworkQuickControls } from "../../features/network/NetworkQuickControls";
+import { useProxyCatalog } from "../../features/proxies/useProxyCatalog";
+import type { ProxyAvailability } from "../../shared/api/proxy";
+
+type SortMode = "name" | "delay";
+
+export function ProxiesPage() {
+  const { t } = useTranslation();
+  const proxies = useProxyCatalog();
+  const [preferredGroup, setPreferredGroup] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [availability, setAvailability] = useState<"all" | ProxyAvailability>(
+    "all",
+  );
+  const [sort, setSort] = useState<SortMode>("name");
+
+  const group =
+    proxies.catalog?.groups.find((item) => item.name === preferredGroup) ??
+    proxies.catalog?.groups[0] ??
+    null;
+  const selectedGroup = group?.name ?? null;
+  const nodes = useMemo(() => {
+    if (!group) return [];
+    const needle = query.trim().toLocaleLowerCase();
+    return group.nodes
+      .filter((node) => {
+        const result = proxies.delayResults[node.name];
+        const currentAvailability = result?.status ?? node.availability;
+        return (
+          (!needle ||
+            node.name.toLocaleLowerCase().includes(needle) ||
+            node.proxy_type.toLocaleLowerCase().includes(needle)) &&
+          (availability === "all" || currentAvailability === availability)
+        );
+      })
+      .sort((left, right) => {
+        if (sort === "name") return left.name.localeCompare(right.name);
+        const leftDelay =
+          proxies.delayResults[left.name]?.delay_ms ??
+          left.delay_ms ??
+          Number.MAX_SAFE_INTEGER;
+        const rightDelay =
+          proxies.delayResults[right.name]?.delay_ms ??
+          right.delay_ms ??
+          Number.MAX_SAFE_INTEGER;
+        return leftDelay - rightDelay || left.name.localeCompare(right.name);
+      });
+  }, [availability, group, proxies.delayResults, query, sort]);
+
+  return (
+    <div className="page proxies-page">
+      <NetworkQuickControls />
+
+      {proxies.errorCode ? (
+        <p className="callout error" role="alert">
+          {t(`errors.${proxies.errorCode}`, {
+            defaultValue: t("errors.unknown"),
+          })}
+        </p>
+      ) : null}
+
+      <section
+        className="panel proxy-workspace"
+        aria-labelledby="proxy-catalog-title"
+      >
+        <div className="proxy-toolbar">
+          <div>
+            <p className="eyebrow">PROXY CATALOG</p>
+            <h2 id="proxy-catalog-title">{t("proxies.catalogTitle")}</h2>
+          </div>
+          <label className="proxy-search">
+            <span>{t("proxies.search")}</span>
+            <input
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder={t("proxies.searchPlaceholder")}
+              type="search"
+              value={query}
+            />
+          </label>
+          <label>
+            <span>{t("proxies.filter")}</span>
+            <select
+              value={availability}
+              onChange={(event) =>
+                setAvailability(event.target.value as typeof availability)
+              }
+            >
+              <option value="all">{t("proxies.filters.all")}</option>
+              <option value="available">
+                {t("proxies.filters.available")}
+              </option>
+              <option value="unknown">{t("proxies.filters.unknown")}</option>
+              <option value="timeout">{t("proxies.filters.timeout")}</option>
+              <option value="failed">{t("proxies.filters.failed")}</option>
+            </select>
+          </label>
+          <label>
+            <span>{t("proxies.sort")}</span>
+            <select
+              value={sort}
+              onChange={(event) => setSort(event.target.value as SortMode)}
+            >
+              <option value="name">{t("proxies.sorts.name")}</option>
+              <option value="delay">{t("proxies.sorts.delay")}</option>
+            </select>
+          </label>
+          <div className="actions proxy-toolbar-actions">
+            {proxies.activeJob ? (
+              <button onClick={() => void proxies.cancelBatch()}>
+                {t("proxies.cancelTest", {
+                  completed: proxies.activeJob.completed,
+                  total: proxies.activeJob.total,
+                })}
+              </button>
+            ) : (
+              <button
+                disabled={
+                  !proxies.catalog?.core_running || !group?.nodes.length
+                }
+                onClick={() => void proxies.startBatch(group?.name ?? null)}
+              >
+                {t("proxies.testGroup")}
+              </button>
+            )}
+            <button
+              disabled={proxies.loading}
+              onClick={() => void proxies.refresh()}
+            >
+              {t("common.refresh")}
+            </button>
+          </div>
+        </div>
+
+        {proxies.loading ? (
+          <div className="proxy-empty" role="status">
+            {t("common.working")}
+          </div>
+        ) : !proxies.catalog ? (
+          <div className="proxy-empty">
+            <strong>{t("proxies.noProfile")}</strong>
+            <p>{t("proxies.noProfileDescription")}</p>
+          </div>
+        ) : proxies.catalog.groups.length === 0 ? (
+          <div className="proxy-empty">
+            <strong>{t("proxies.empty")}</strong>
+            <p>{t("proxies.emptyDescription")}</p>
+          </div>
+        ) : (
+          <div className="proxy-browser">
+            <aside className="proxy-groups" aria-label={t("proxies.groups")}>
+              {proxies.catalog.groups.map((item) => (
+                <button
+                  aria-pressed={item.name === selectedGroup}
+                  className={item.name === selectedGroup ? "active" : ""}
+                  key={item.name}
+                  onClick={() => setPreferredGroup(item.name)}
+                >
+                  <span>
+                    <strong>{item.name}</strong>
+                    <small>{t(`proxies.groupKind.${item.kind}`)}</small>
+                  </span>
+                  <span className="group-count">{item.nodes.length}</span>
+                </button>
+              ))}
+            </aside>
+
+            <div className="proxy-nodes">
+              <div className="proxy-context">
+                <div>
+                  <strong>{group?.name}</strong>
+                  <span>{group?.current ?? t("proxies.noSelection")}</span>
+                </div>
+                <span
+                  className={`status-pill ${proxies.catalog.core_running ? "status-running" : "status-pending"}`}
+                >
+                  <span aria-hidden="true" />
+                  {proxies.catalog.core_running
+                    ? t("proxies.online")
+                    : t("proxies.offline")}
+                </span>
+              </div>
+
+              {nodes.length === 0 ? (
+                <div className="proxy-empty compact">
+                  {t("proxies.noResults")}
+                </div>
+              ) : (
+                <div className="node-list">
+                  {nodes.map((node) => {
+                    const result = proxies.delayResults[node.name];
+                    const nodeAvailability =
+                      result?.status ?? node.availability;
+                    const delay = result?.delay_ms ?? node.delay_ms;
+                    const selected = group?.current === node.name;
+                    return (
+                      <article
+                        className={selected ? "node-row selected" : "node-row"}
+                        key={node.name}
+                      >
+                        <button
+                          aria-pressed={selected}
+                          className="node-select"
+                          disabled={
+                            !group?.selectable || proxies.operation !== null
+                          }
+                          onClick={() =>
+                            group && void proxies.select(group.name, node.name)
+                          }
+                        >
+                          <span
+                            className={`node-indicator availability-${nodeAvailability}`}
+                            aria-hidden="true"
+                          />
+                          <span className="node-identity">
+                            <strong>{node.name}</strong>
+                            <small>{node.proxy_type}</small>
+                          </span>
+                          {selected ? (
+                            <span className="current-mark">
+                              {t("proxies.current")}
+                            </span>
+                          ) : null}
+                        </button>
+                        <span
+                          className={`node-delay availability-${nodeAvailability}`}
+                        >
+                          {delay === null
+                            ? t(`proxies.availability.${nodeAvailability}`)
+                            : `${delay} ms`}
+                        </span>
+                        <button
+                          className="delay-button"
+                          disabled={
+                            !proxies.catalog?.core_running ||
+                            proxies.operation !== null ||
+                            proxies.activeJob !== null
+                          }
+                          onClick={() => void proxies.testOne(node.name)}
+                        >
+                          {proxies.operation === `delay:${node.name}`
+                            ? t("common.working")
+                            : t("proxies.test")}
+                        </button>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

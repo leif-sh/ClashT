@@ -1,8 +1,9 @@
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { useNetworkStatus } from "../network/useNetworkStatus";
 
-type NavigationIcon = "dashboard" | "profiles" | "settings";
-type PageKey = "dashboard" | "profiles" | "settings" | "notFound";
+type NavigationIcon = "dashboard" | "profiles" | "proxies" | "settings";
+type PageKey = "dashboard" | "profiles" | "proxies" | "settings" | "notFound";
 
 function NavIcon({ name }: { name: NavigationIcon }) {
   return (
@@ -30,20 +31,29 @@ function NavIcon({ name }: { name: NavigationIcon }) {
           <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.8 2.8-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6v.2h-4V21a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L4.2 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 3 14H2.8v-4H3a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L4.2 7 7 4.2l.1.1A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.6v-.2h4V3a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19.8 7l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.2v4H21a1.7 1.7 0 0 0-1.6 1Z" />
         </>
       )}
+      {name === "proxies" && (
+        <>
+          <circle cx="12" cy="12" r="8" />
+          <path d="M4 12h16M12 4c2.4 2.2 3.6 4.9 3.6 8S14.4 17.8 12 20c-2.4-2.2-3.6-4.9-3.6-8S9.6 6.2 12 4Z" />
+        </>
+      )}
     </svg>
   );
 }
 
 export function AppShell() {
   const { t } = useTranslation();
+  const network = useNetworkStatus();
   const { pathname } = useLocation();
   const page: PageKey = pathname.startsWith("/profiles")
     ? "profiles"
-    : pathname.startsWith("/settings")
-      ? "settings"
-      : pathname.startsWith("/dashboard")
-        ? "dashboard"
-        : "notFound";
+    : pathname.startsWith("/proxies")
+      ? "proxies"
+      : pathname.startsWith("/settings")
+        ? "settings"
+        : pathname.startsWith("/dashboard")
+          ? "dashboard"
+          : "notFound";
 
   return (
     <div className="app-shell">
@@ -67,17 +77,27 @@ export function AppShell() {
             <NavIcon name="profiles" />
             {t("navigation.profiles")}
           </NavLink>
+          <NavLink to="/proxies">
+            <NavIcon name="proxies" />
+            {t("navigation.proxies")}
+          </NavLink>
           <NavLink to="/settings">
             <NavIcon name="settings" />
             {t("navigation.settings")}
           </NavLink>
         </nav>
 
-        <div className="sidebar-status">
+        <div
+          className={`sidebar-status status-surface-${network.status.system_proxy.state}`}
+        >
           <span className="sidebar-status-icon" aria-hidden="true" />
           <div>
-            <small>{t("app.stage")}</small>
-            <strong>{t("app.foundationNote")}</strong>
+            <small>{t("dashboard.systemProxy")}</small>
+            <strong>
+              {t(
+                `network.systemProxyState.${network.status.system_proxy.state}`,
+              )}
+            </strong>
           </div>
         </div>
       </aside>

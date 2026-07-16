@@ -1,69 +1,439 @@
+use std::sync::Mutex;
+
 use tauri::{
-    menu::{Menu, MenuItem, PredefinedMenuItem},
+    menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu},
     tray::TrayIconBuilder,
-    App,
+    App, AppHandle, Listener, Manager,
 };
 
 use crate::{
-    commands::core::{run_from_app, CoreOperation},
+    commands::{
+        core::{run_from_app, CoreOperation},
+        network::{
+            disable_system_proxy, enable_system_proxy, set_runtime_mode, SetRuntimeModeInput,
+        },
+        proxy::{select_proxy, SelectProxyInput},
+    },
+    core::CoreManager,
     desktop::{hide_main_window, show_main_window},
     error::AppError,
+    profile::ProfileService,
+    proxy::{RuntimeMode, SelectionRepository},
+    runtime::{NetworkSettingsRepository, RuntimeCoordinator},
+    settings::{Language, SettingsRepository},
+    system_proxy::{SystemProxyService, SystemProxyState},
 };
 
 const SHOW: &str = "show";
 const HIDE: &str = "hide";
 const START_CORE: &str = "start_core";
 const STOP_CORE: &str = "stop_core";
+const TOGGLE_SYSTEM_PROXY: &str = "toggle_system_proxy";
+const MODE_RULE: &str = "mode_rule";
+const MODE_GLOBAL: &str = "mode_global";
+const MODE_DIRECT: &str = "mode_direct";
+const RECENT_PREFIX: &str = "recent_";
 const QUIT: &str = "quit";
 
-pub fn setup_tray(app: &App) -> Result<(), AppError> {
-    let show = MenuItem::with_id(app, SHOW, "显示 clashT", true, None::<&str>)
-        .map_err(|_| AppError::DesktopIntegration)?;
-    let hide = MenuItem::with_id(app, HIDE, "隐藏窗口", true, None::<&str>)
-        .map_err(|_| AppError::DesktopIntegration)?;
-    let start = MenuItem::with_id(app, START_CORE, "启动核心", true, None::<&str>)
-        .map_err(|_| AppError::DesktopIntegration)?;
-    let stop = MenuItem::with_id(app, STOP_CORE, "停止核心", true, None::<&str>)
-        .map_err(|_| AppError::DesktopIntegration)?;
-    let separator = PredefinedMenuItem::separator(app).map_err(|_| AppError::DesktopIntegration)?;
-    let quit = MenuItem::with_id(app, QUIT, "退出 clashT", true, None::<&str>)
-        .map_err(|_| AppError::DesktopIntegration)?;
-    let menu = Menu::with_items(app, &[&show, &hide, &start, &stop, &separator, &quit])
-        .map_err(|_| AppError::DesktopIntegration)?;
+#[derive(Clone, Debug)]
+struct RecentAction {
+    profile_id: String,
+    group: String,
+    node: String,
+}
 
+#[derive(Debug, Default)]
+struct TrayActionRegistry {
+    recent: Vec<RecentAction>,
+}
+
+struct TraySnapshot {
+    language: Language,
+    core_running: bool,
+    mode: RuntimeMode,
+    proxy_state: SystemProxyState,
+    recent: Vec<RecentAction>,
+}
+
+pub fn setup_tray(app: &App) -> Result<(), AppError> {
+    app.manage(Mutex::new(TrayActionRegistry::default()));
+    let menu = build_menu(app.handle())?;
     let mut builder = TrayIconBuilder::with_id("main")
         .menu(&menu)
         .tooltip("clashT")
         .show_menu_on_left_click(true)
-        .on_menu_event(|app, event| match event.id().as_ref() {
-            SHOW => {
-                let _ = show_main_window(app);
-            }
-            HIDE => {
-                let _ = hide_main_window(app);
-            }
-            START_CORE => {
-                let app = app.clone();
-                tauri::async_runtime::spawn_blocking(move || {
-                    let _ = run_from_app(&app, CoreOperation::Start);
-                });
-            }
-            STOP_CORE => {
-                let app = app.clone();
-                tauri::async_runtime::spawn_blocking(move || {
-                    let _ = run_from_app(&app, CoreOperation::Stop);
-                });
-            }
-            QUIT => app.exit(0),
-            _ => {}
-        });
+        .on_menu_event(handle_menu_event);
 
     if let Some(icon) = app.default_window_icon() {
         builder = builder.icon(icon.clone());
     }
-
     builder
         .build(app)
         .map_err(|_| AppError::DesktopIntegration)?;
+
+    for event in [
+        "app://settings-changed",
+        "core://status-changed",
+        "network://mode-changed",
+        "network://settings-changed",
+        "proxy://catalog-changed",
+        "proxy://selection-changed",
+        "system-proxy://status-changed",
+    ] {
+        let handle = app.handle().clone();
+        app.listen(event, move |_| {
+            let handle = handle.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                let _ = refresh_tray_menu(&handle);
+            });
+        });
+    }
     Ok(())
+}
+
+fn handle_menu_event(app: &AppHandle, event: tauri::menu::MenuEvent) {
+    match event.id().as_ref() {
+        SHOW => {
+            let _ = show_main_window(app);
+        }
+        HIDE => {
+            let _ = hide_main_window(app);
+        }
+        START_CORE => run_core(app.clone(), CoreOperation::Start),
+        STOP_CORE => run_core(app.clone(), CoreOperation::Stop),
+        TOGGLE_SYSTEM_PROXY => {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                let managed = app
+                    .state::<Mutex<SystemProxyService>>()
+                    .lock()
+                    .ok()
+                    .and_then(|service| service.status().ok())
+                    .is_some_and(|status| status.state == SystemProxyState::Managed);
+                if managed {
+                    let _ = disable_system_proxy(app).await;
+                } else {
+                    let _ = enable_system_proxy(app).await;
+                }
+            });
+        }
+        MODE_RULE => run_mode(app.clone(), "rule"),
+        MODE_GLOBAL => run_mode(app.clone(), "global"),
+        MODE_DIRECT => run_mode(app.clone(), "direct"),
+        QUIT => app.exit(0),
+        id if id.starts_with(RECENT_PREFIX) => {
+            let Some(index) = id
+                .strip_prefix(RECENT_PREFIX)
+                .and_then(|value| value.parse::<usize>().ok())
+            else {
+                return;
+            };
+            let action: Option<RecentAction> = app
+                .state::<Mutex<TrayActionRegistry>>()
+                .lock()
+                .ok()
+                .and_then(|registry| registry.recent.get(index).cloned());
+            if let Some(action) = action {
+                let app = app.clone();
+                tauri::async_runtime::spawn(async move {
+                    let _ = select_proxy(
+                        app,
+                        SelectProxyInput {
+                            profile_id: action.profile_id,
+                            group: action.group,
+                            node: action.node,
+                        },
+                    )
+                    .await;
+                });
+            }
+        }
+        _ => {}
+    }
+}
+
+fn run_core(app: AppHandle, operation: CoreOperation) {
+    tauri::async_runtime::spawn_blocking(move || {
+        let _ = run_from_app(&app, operation);
+    });
+}
+
+fn run_mode(app: AppHandle, mode: &'static str) {
+    tauri::async_runtime::spawn(async move {
+        let _ = set_runtime_mode(
+            app,
+            SetRuntimeModeInput {
+                mode: mode.to_owned(),
+            },
+        )
+        .await;
+    });
+}
+
+fn refresh_tray_menu(app: &AppHandle) -> Result<(), AppError> {
+    let menu = build_menu(app)?;
+    app.tray_by_id("main")
+        .ok_or(AppError::DesktopIntegration)?
+        .set_menu(Some(menu))
+        .map_err(|_| AppError::DesktopIntegration)
+}
+
+fn build_menu(app: &AppHandle) -> Result<Menu<tauri::Wry>, AppError> {
+    let snapshot = tray_snapshot(app)?;
+    app.state::<Mutex<TrayActionRegistry>>()
+        .lock()
+        .map_err(|_| AppError::StateUnavailable)?
+        .recent = snapshot.recent.clone();
+    let en = snapshot.language == Language::En;
+    let show = item(
+        app,
+        SHOW,
+        if en { "Show clashT" } else { "显示 clashT" },
+        true,
+    )?;
+    let hide = item(app, HIDE, if en { "Hide window" } else { "隐藏窗口" }, true)?;
+    let core_status = item(
+        app,
+        "core_status",
+        if snapshot.core_running {
+            if en {
+                "Core: Running"
+            } else {
+                "核心：运行中"
+            }
+        } else if en {
+            "Core: Stopped"
+        } else {
+            "核心：已停止"
+        },
+        false,
+    )?;
+    let start = item(
+        app,
+        START_CORE,
+        if en { "Start core" } else { "启动核心" },
+        !snapshot.core_running,
+    )?;
+    let stop = item(
+        app,
+        STOP_CORE,
+        if en { "Stop core" } else { "停止核心" },
+        snapshot.core_running,
+    )?;
+    let proxy = item(
+        app,
+        TOGGLE_SYSTEM_PROXY,
+        proxy_label(snapshot.proxy_state.clone(), en),
+        !matches!(
+            snapshot.proxy_state,
+            SystemProxyState::GuardCorrupt | SystemProxyState::RecoveryRequired
+        ),
+    )?;
+    let rule = checked_item(
+        app,
+        MODE_RULE,
+        if en { "Rule" } else { "规则" },
+        snapshot.mode == RuntimeMode::Rule,
+    )?;
+    let global = checked_item(
+        app,
+        MODE_GLOBAL,
+        if en { "Global" } else { "全局" },
+        snapshot.mode == RuntimeMode::Global,
+    )?;
+    let direct = checked_item(
+        app,
+        MODE_DIRECT,
+        if en { "Direct" } else { "直连" },
+        snapshot.mode == RuntimeMode::Direct,
+    )?;
+    let mode_menu = Submenu::with_items(
+        app,
+        if en { "Mode" } else { "运行模式" },
+        true,
+        &[&rule, &global, &direct],
+    )
+    .map_err(|_| AppError::DesktopIntegration)?;
+
+    let recent_items = snapshot
+        .recent
+        .iter()
+        .enumerate()
+        .map(|(index, recent)| {
+            item(
+                app,
+                format!("{RECENT_PREFIX}{index}"),
+                format!("{} · {}", recent.group, recent.node),
+                snapshot.core_running,
+            )
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let empty_recent = item(
+        app,
+        "recent_empty",
+        if en {
+            "No recent nodes"
+        } else {
+            "暂无最近节点"
+        },
+        false,
+    )?;
+    let recent_refs = if recent_items.is_empty() {
+        vec![&empty_recent as &dyn IsMenuItem<tauri::Wry>]
+    } else {
+        recent_items
+            .iter()
+            .map(|item| item as &dyn IsMenuItem<tauri::Wry>)
+            .collect()
+    };
+    let recent_menu = Submenu::with_items(
+        app,
+        if en { "Recent nodes" } else { "最近节点" },
+        true,
+        &recent_refs,
+    )
+    .map_err(|_| AppError::DesktopIntegration)?;
+    let separator = PredefinedMenuItem::separator(app).map_err(|_| AppError::DesktopIntegration)?;
+    let separator2 =
+        PredefinedMenuItem::separator(app).map_err(|_| AppError::DesktopIntegration)?;
+    let quit = item(
+        app,
+        QUIT,
+        if en { "Quit clashT" } else { "退出 clashT" },
+        true,
+    )?;
+    Menu::with_items(
+        app,
+        &[
+            &show,
+            &hide,
+            &separator,
+            &core_status,
+            &start,
+            &stop,
+            &proxy,
+            &mode_menu,
+            &recent_menu,
+            &separator2,
+            &quit,
+        ],
+    )
+    .map_err(|_| AppError::DesktopIntegration)
+}
+
+fn tray_snapshot(app: &AppHandle) -> Result<TraySnapshot, AppError> {
+    let language = app
+        .state::<Mutex<SettingsRepository>>()
+        .lock()
+        .map_err(|_| AppError::StateUnavailable)?
+        .get()
+        .language;
+    let coordinator = app.state::<Mutex<RuntimeCoordinator>>();
+    let _coordinator = coordinator.lock().map_err(|_| AppError::StateUnavailable)?;
+    let mode = app
+        .state::<Mutex<NetworkSettingsRepository>>()
+        .lock()
+        .map_err(|_| AppError::StateUnavailable)?
+        .get()
+        .mode;
+    let selections = app.state::<Mutex<SelectionRepository>>();
+    let profiles = app.state::<Mutex<ProfileService>>();
+    let selections = selections.lock().map_err(|_| AppError::StateUnavailable)?;
+    let profiles = profiles.lock().map_err(|_| AppError::StateUnavailable)?;
+    let recent = if let Some(profile_id) = profiles.active_profile_id() {
+        selections
+            .get(profile_id)
+            .recent
+            .into_iter()
+            .take(5)
+            .map(|recent| RecentAction {
+                profile_id: profile_id.to_string(),
+                group: recent.group,
+                node: recent.node,
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let core_running = app
+        .state::<Mutex<CoreManager>>()
+        .lock()
+        .map_err(|_| AppError::StateUnavailable)?
+        .is_running();
+    let proxy_state = app
+        .state::<Mutex<SystemProxyService>>()
+        .lock()
+        .map_err(|_| AppError::StateUnavailable)?
+        .status()?
+        .state;
+    Ok(TraySnapshot {
+        language,
+        core_running,
+        mode,
+        proxy_state,
+        recent,
+    })
+}
+
+fn item(
+    app: &AppHandle,
+    id: impl Into<tauri::menu::MenuId>,
+    text: impl AsRef<str>,
+    enabled: bool,
+) -> Result<MenuItem<tauri::Wry>, AppError> {
+    MenuItem::with_id(app, id, text, enabled, None::<&str>)
+        .map_err(|_| AppError::DesktopIntegration)
+}
+
+fn checked_item(
+    app: &AppHandle,
+    id: impl Into<tauri::menu::MenuId>,
+    text: impl AsRef<str>,
+    checked: bool,
+) -> Result<CheckMenuItem<tauri::Wry>, AppError> {
+    CheckMenuItem::with_id(app, id, text, true, checked, None::<&str>)
+        .map_err(|_| AppError::DesktopIntegration)
+}
+
+fn proxy_label(state: SystemProxyState, en: bool) -> &'static str {
+    match (state, en) {
+        (SystemProxyState::Managed, true) => "Restore system proxy",
+        (SystemProxyState::Managed, false) => "恢复系统代理",
+        (SystemProxyState::OwnershipLost, true) => "System proxy: Ownership lost",
+        (SystemProxyState::OwnershipLost, false) => "系统代理：所有权已丢失",
+        (SystemProxyState::RecoveryRequired | SystemProxyState::GuardCorrupt, true) => {
+            "System proxy: Recovery required"
+        }
+        (SystemProxyState::RecoveryRequired | SystemProxyState::GuardCorrupt, false) => {
+            "系统代理：需要恢复"
+        }
+        (_, true) => "Enable system proxy",
+        (_, false) => "启用系统代理",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::proxy_label;
+    use crate::system_proxy::SystemProxyState;
+
+    #[test]
+    fn proxy_action_describes_the_safe_next_step_in_both_languages() {
+        assert_eq!(
+            proxy_label(SystemProxyState::Managed, false),
+            "恢复系统代理"
+        );
+        assert_eq!(
+            proxy_label(SystemProxyState::Managed, true),
+            "Restore system proxy"
+        );
+        assert_eq!(
+            proxy_label(SystemProxyState::RecoveryRequired, false),
+            "系统代理：需要恢复"
+        );
+        assert_eq!(
+            proxy_label(SystemProxyState::OwnershipLost, true),
+            "System proxy: Ownership lost"
+        );
+    }
 }

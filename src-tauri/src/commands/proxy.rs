@@ -30,9 +30,9 @@ const MAX_IDENTIFIER_CHARS: usize = 255;
 
 #[derive(Debug, Deserialize)]
 pub struct SelectProxyInput {
-    profile_id: String,
-    group: String,
-    node: String,
+    pub(crate) profile_id: String,
+    pub(crate) group: String,
+    pub(crate) node: String,
 }
 
 #[derive(Debug, Serialize)]

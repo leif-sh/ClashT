@@ -1,5 +1,5 @@
 mod model;
 mod repository;
 
-pub use model::AppSettings;
+pub use model::{AppSettings, Language};
 pub use repository::SettingsRepository;

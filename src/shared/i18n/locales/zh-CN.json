@@ -1,12 +1,13 @@
 {
   "app": {
-    "stage": "阶段 2",
-    "foundationNote": "订阅与 Profile"
+    "stage": "阶段 3",
+    "foundationNote": "节点与系统代理"
   },
   "navigation": {
     "label": "主导航",
     "dashboard": "概览",
     "profiles": "Profile",
+    "proxies": "代理节点",
     "settings": "设置"
   },
   "profiles": {
@@ -63,9 +64,95 @@
     }
   },
   "dashboard": {
-    "eyebrow": "CLASHT / PROFILES",
+    "eyebrow": "CLASHT / NETWORK",
     "title": "运行概览",
-    "description": "阶段 2 将由已校验的 Profile 驱动 mihomo；添加 Profile 前核心保持停止。"
+    "description": "查看核心、活动 Profile、运行模式与 Windows 系统代理的真实状态。",
+    "runtimeSummary": "运行状态摘要",
+    "systemProxy": "系统代理",
+    "systemProxyManaged": "Windows 流量正交由 clashT 处理。",
+    "systemProxyIdle": "未由 clashT 接管 Windows 系统代理。",
+    "openProxies": "打开代理控制",
+    "currentMode": "当前模式",
+    "activeProfile": "活动 Profile",
+    "profileCount": "共 {{count}} 个 Profile",
+    "manageProfiles": "管理 Profile"
+  },
+  "proxies": {
+    "title": "代理节点",
+    "description": "浏览当前 Profile 的策略组与节点，选择节点并执行有界延迟测试。",
+    "catalogTitle": "节点目录",
+    "search": "搜索节点",
+    "searchPlaceholder": "名称或协议类型",
+    "filter": "可用状态",
+    "sort": "排序",
+    "filters": {
+      "all": "全部",
+      "available": "可用",
+      "unknown": "未测试",
+      "timeout": "超时",
+      "failed": "失败"
+    },
+    "sorts": {
+      "name": "名称",
+      "delay": "延迟"
+    },
+    "groups": "策略组",
+    "groupKind": {
+      "select": "手动选择",
+      "url_test": "自动测速",
+      "fallback": "故障转移",
+      "load_balance": "负载均衡",
+      "global": "全局",
+      "other": "受管策略"
+    },
+    "online": "Controller 在线",
+    "offline": "离线目录",
+    "current": "当前",
+    "noSelection": "尚未选择",
+    "test": "测速",
+    "testGroup": "测速当前组",
+    "cancelTest": "取消测速 {{completed}} / {{total}}",
+    "availability": {
+      "unknown": "未测试",
+      "available": "可用",
+      "timeout": "超时",
+      "failed": "失败"
+    },
+    "noProfile": "没有活动 Profile",
+    "noProfileDescription": "请先添加并激活有效 Profile，节点目录不会使用虚构数据。",
+    "empty": "当前 Profile 没有代理节点",
+    "emptyDescription": "DIRECT-only 配置可以正常运行，但没有可选择的代理节点。",
+    "noResults": "没有符合搜索和筛选条件的节点。"
+  },
+  "network": {
+    "quickTitle": "运行策略",
+    "settingsTitle": "网络与系统代理",
+    "mode": "运行模式",
+    "modes": {
+      "rule": "规则",
+      "global": "全局",
+      "direct": "直连"
+    },
+    "modeDescriptions": {
+      "rule": "按活动 Profile 规则处理连接。",
+      "global": "所有连接使用全局策略组。",
+      "direct": "所有连接直接访问网络。"
+    },
+    "enableSystemProxy": "启用系统代理",
+    "disableSystemProxy": "恢复系统代理",
+    "systemProxyState": {
+      "disabled": "clashT 未启用",
+      "unmanaged": "外部代理已启用",
+      "managed": "由 clashT 管理",
+      "ownership_lost": "所有权已丢失",
+      "recovery_required": "需要恢复",
+      "guard_corrupt": "Guard 已损坏"
+    },
+    "lan": "允许局域网连接",
+    "lanDescription": "让其他设备访问 mihomo 入站端口；Windows 防火墙仍可能阻止连接。",
+    "lanConfirmation": "启用后代理端口将对局域网可见。确定继续吗？",
+    "bypass": "系统代理绕过列表",
+    "bypassDescription": "每行一个主机或模式。支持 localhost、127.* 与 <local>，不支持分号或控制字符。"
   },
   "core": {
     "eyebrow": "CORE LIFECYCLE",
@@ -112,7 +199,8 @@
     "working": "处理中…",
     "refresh": "刷新状态",
     "enabled": "已启用",
-    "disabled": "已关闭"
+    "disabled": "已关闭",
+    "save": "保存"
   },
   "errors": {
     "core_already_stopped": "核心已经停止。",
@@ -121,6 +209,25 @@
     "core_launch_failed": "mihomo 核心启动失败。",
     "core_health_failed": "mihomo Controller 未能在限定时间内就绪。",
     "core_stop_failed": "mihomo 核心停止失败。",
+    "core_not_running": "请先启动 mihomo 核心。",
+    "controller_unavailable": "mihomo Controller 暂时不可用。",
+    "proxy_group_not_found": "请求的策略组已不存在。",
+    "proxy_node_not_found": "请求的节点已不存在。",
+    "proxy_group_not_selectable": "这个策略组由 mihomo 自动管理。",
+    "proxy_selection_unconfirmed": "mihomo 未确认节点选择。",
+    "delay_test_timeout": "节点延迟测试超时。",
+    "delay_job_not_found": "测速任务已结束或不存在。",
+    "invalid_runtime_mode": "运行模式无效。",
+    "invalid_network_settings": "网络设置无效或不受支持。",
+    "invalid_proxy_bypass": "绕过列表包含无效项或超过大小限制。",
+    "lan_confirmation_required": "启用局域网访问前必须确认风险。",
+    "system_proxy_read_failed": "无法读取 Windows 当前用户系统代理。",
+    "system_proxy_write_failed": "无法写入 Windows 当前用户系统代理。",
+    "system_proxy_refresh_failed": "Windows 未能刷新系统代理设置。",
+    "system_proxy_guard_corrupt": "系统代理 Guard 已损坏；为避免覆盖现有设置，写操作已锁止。",
+    "system_proxy_restore_failed": "无法恢复启用 clashT 前的系统代理。请检查 Windows 代理设置。",
+    "system_proxy_ownership_lost": "其他程序修改了系统代理，clashT 没有覆盖它。",
+    "system_proxy_core_unavailable": "mihomo 核心健康后才能启用系统代理。",
     "profile_required": "请先添加订阅或导入有效的本地 Profile。",
     "invalid_runtime_config": "当前活动 Profile 不符合安全运行要求。",
     "core_config_test_failed": "mihomo 未通过候选 Profile 的配置检查。",

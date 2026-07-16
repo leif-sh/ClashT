@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import type { ThemeMode } from "../../shared/api/settings";
 import { useAppSettings } from "../../shared/settings/AppSettingsProvider";
 import { useTheme } from "../../shared/theme/ThemeProvider";
+import { NetworkSettingsPanel } from "../../features/network/NetworkSettingsPanel";
 
 const themeModes: ThemeMode[] = ["system", "light", "dark"];
 
@@ -11,7 +12,7 @@ export function SettingsPage() {
   const { settings, loading, error, update } = useAppSettings();
 
   return (
-    <div className="page">
+    <div className="page settings-page">
       <section className="panel settings-panel">
         {error ? (
           <p className="callout error" role="alert">
@@ -97,6 +98,7 @@ export function SettingsPage() {
           </button>
         </div>
       </section>
+      <NetworkSettingsPanel />
     </div>
   );
 }
