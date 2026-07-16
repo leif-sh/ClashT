@@ -15,6 +15,7 @@ use crate::{
     error::{AppError, CommandError},
     paths::AppPaths,
     profile::{ProfileId, ProfileService},
+    runtime::{NetworkSettingsRepository, RuntimeMaterializer},
     security::ControllerSecret,
 };
 
@@ -94,6 +95,11 @@ fn run_scheduled_update(app: &AppHandle, id: ProfileId) {
     let result = (|| -> Result<(), AppError> {
         let paths = app.state::<AppPaths>();
         let secret = app.state::<ControllerSecret>();
+        let network_settings = app
+            .state::<Mutex<NetworkSettingsRepository>>()
+            .lock()
+            .map_err(|_| AppError::StateUnavailable)?
+            .get();
         let profiles = app.state::<Mutex<ProfileService>>();
         let mut profiles = profiles.lock().map_err(|_| AppError::StateUnavailable)?;
         if !profiles.is_due(id, now) {
@@ -113,8 +119,18 @@ fn run_scheduled_update(app: &AppHandle, id: ProfileId) {
         if profiles.active_profile_id() == Some(id) {
             let core = app.state::<Mutex<CoreManager>>();
             let mut core = core.lock().map_err(|_| AppError::StateUnavailable)?;
-            if let Err(error) = profiles.switch_profile(
+            let generated = profiles.generated_config_path(id)?;
+            let candidate = paths.runtime.join("candidate-active.yaml");
+            RuntimeMaterializer::materialize(
+                &generated,
+                &candidate,
+                &network_settings,
+                secret.value(),
+            )?;
+            core.test_config(app, &candidate)?;
+            if let Err(error) = profiles.switch_profile_candidate(
                 id,
+                &candidate,
                 &paths.active_config_file(),
                 &paths.previous_active_config_file(),
                 &mut *core,

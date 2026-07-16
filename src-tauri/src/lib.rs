@@ -5,6 +5,7 @@ mod error;
 mod paths;
 mod profile;
 mod proxy;
+mod runtime;
 mod security;
 mod settings;
 
@@ -16,6 +17,7 @@ use core::CoreManager;
 use desktop::{handle_close_request, setup_tray, show_main_window};
 use paths::AppPaths;
 use profile::{ProfileScheduler, ProfileService};
+use runtime::NetworkSettingsRepository;
 use security::ControllerSecret;
 use settings::SettingsRepository;
 
@@ -41,6 +43,7 @@ pub fn run() {
             let start_core_on_launch = settings.get().start_core_on_launch;
             let secret = ControllerSecret::load_or_create(paths.controller_secret_file())?;
             let profiles = ProfileService::load(paths.profiles_dir())?;
+            let network_settings = NetworkSettingsRepository::load(paths.network_settings_file())?;
             let core = CoreManager::new(
                 paths.runtime.clone(),
                 paths.active_config_file(),
@@ -52,6 +55,7 @@ pub fn run() {
             app.manage(secret);
             app.manage(Mutex::new(settings));
             app.manage(Mutex::new(profiles));
+            app.manage(Mutex::new(network_settings));
             app.manage(Mutex::new(core));
             app.manage(ProfileScheduler::start(app.handle().clone()));
             setup_tray(app)?;
@@ -76,6 +80,9 @@ pub fn run() {
             commands::core::start_core,
             commands::core::stop_core,
             commands::core::restart_core,
+            commands::network::get_network_status,
+            commands::network::set_runtime_mode,
+            commands::network::set_allow_lan,
             commands::profile::list_profiles,
             commands::profile::get_profile_detail,
             commands::profile::create_subscription,

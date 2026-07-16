@@ -51,6 +51,14 @@ impl AppPaths {
         self.data.join("profiles")
     }
 
+    pub fn runtime_control_dir(&self) -> PathBuf {
+        self.data.join("runtime-control")
+    }
+
+    pub fn network_settings_file(&self) -> PathBuf {
+        self.runtime_control_dir().join("network-settings.json")
+    }
+
     #[allow(dead_code)]
     pub fn profile_index_file(&self) -> PathBuf {
         self.profiles_dir().join("index.json")
@@ -74,6 +82,7 @@ impl AppPaths {
             &self.cache,
             &self.runtime,
             &self.profiles_dir(),
+            &self.runtime_control_dir(),
         ] {
             create_directory(path)?;
         }
@@ -116,6 +125,14 @@ mod tests {
         assert!(paths.cache.is_dir());
         assert!(paths.runtime.is_dir());
         assert!(paths.profiles_dir().is_dir());
+        assert!(paths.runtime_control_dir().is_dir());
+        assert_eq!(
+            paths.network_settings_file(),
+            paths
+                .data
+                .join("runtime-control")
+                .join("network-settings.json")
+        );
         assert_eq!(
             paths.profile_index_file(),
             paths.data.join("profiles").join("index.json")

@@ -1,0 +1,158 @@
+use std::sync::Mutex;
+
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter, Manager, State};
+
+use crate::{
+    core::CoreManager,
+    error::{AppError, CommandError},
+    paths::AppPaths,
+    profile::ProfileService,
+    proxy::RuntimeMode,
+    runtime::{NetworkSettings, NetworkSettingsRepository, RuntimeMaterializer},
+    security::ControllerSecret,
+};
+
+const SETTINGS_CHANGED: &str = "network://settings-changed";
+const MODE_CHANGED: &str = "network://mode-changed";
+
+#[derive(Clone, Debug, Serialize)]
+pub struct NetworkSettingsDto {
+    mode: &'static str,
+    allow_lan: bool,
+    bypass: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SetRuntimeModeInput {
+    mode: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SetAllowLanInput {
+    allow_lan: bool,
+    confirmed: bool,
+}
+
+#[tauri::command]
+pub fn get_network_status(
+    repository: State<'_, Mutex<NetworkSettingsRepository>>,
+) -> Result<NetworkSettingsDto, CommandError> {
+    Ok(dto(&repository
+        .lock()
+        .map_err(|_| AppError::StateUnavailable)?
+        .get()))
+}
+
+#[tauri::command]
+pub async fn set_runtime_mode(
+    app: AppHandle,
+    input: SetRuntimeModeInput,
+) -> Result<NetworkSettingsDto, CommandError> {
+    let mode = match input.mode.as_str() {
+        "rule" => RuntimeMode::Rule,
+        "global" => RuntimeMode::Global,
+        "direct" => RuntimeMode::Direct,
+        _ => return Err(AppError::InvalidRuntimeMode.into()),
+    };
+    apply(app, move |settings| settings.mode = mode, MODE_CHANGED).await
+}
+
+#[tauri::command]
+pub async fn set_allow_lan(
+    app: AppHandle,
+    input: SetAllowLanInput,
+) -> Result<NetworkSettingsDto, CommandError> {
+    if input.allow_lan && !input.confirmed {
+        return Err(AppError::LanConfirmationRequired.into());
+    }
+    apply(
+        app,
+        move |settings| settings.allow_lan = input.allow_lan,
+        SETTINGS_CHANGED,
+    )
+    .await
+}
+
+async fn apply<F>(
+    app: AppHandle,
+    change: F,
+    event: &'static str,
+) -> Result<NetworkSettingsDto, CommandError>
+where
+    F: FnOnce(&mut NetworkSettings) + Send + 'static,
+{
+    let event_app = app.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let paths = app.state::<AppPaths>();
+        let secret = app.state::<ControllerSecret>();
+        let settings_state = app.state::<Mutex<NetworkSettingsRepository>>();
+        let profiles_state = app.state::<Mutex<ProfileService>>();
+        let core_state = app.state::<Mutex<CoreManager>>();
+        let mut settings_repository = settings_state
+            .lock()
+            .map_err(|_| AppError::StateUnavailable)?;
+        let mut profiles = profiles_state
+            .lock()
+            .map_err(|_| AppError::StateUnavailable)?;
+        let mut core = core_state.lock().map_err(|_| AppError::StateUnavailable)?;
+
+        let id = profiles
+            .active_profile_id()
+            .ok_or(AppError::ProfileRequired)?;
+        let generated = profiles.generated_config_path(id)?;
+        let mut next = settings_repository.get();
+        change(&mut next);
+        if !next.validate() {
+            return Err(AppError::InvalidNetworkSettings);
+        }
+        let candidate = paths.runtime.join("candidate-active.yaml");
+        RuntimeMaterializer::materialize(&generated, &candidate, &next, secret.value())?;
+        core.test_config(&app, &candidate)?;
+        profiles.apply_active_runtime_candidate(
+            id,
+            &candidate,
+            &paths.active_config_file(),
+            &paths.previous_active_config_file(),
+            &mut *core,
+            || settings_repository.update(next.clone()).map(|_| ()),
+        )?;
+        Ok::<_, AppError>(dto(&next))
+    })
+    .await
+    .map_err(|_| CommandError::from(AppError::StateUnavailable))??;
+
+    event_app
+        .emit(event, &result)
+        .map_err(|_| AppError::StateUnavailable)?;
+    Ok(result)
+}
+
+fn dto(settings: &NetworkSettings) -> NetworkSettingsDto {
+    NetworkSettingsDto {
+        mode: match settings.mode {
+            RuntimeMode::Rule => "rule",
+            RuntimeMode::Global => "global",
+            RuntimeMode::Direct => "direct",
+        },
+        allow_lan: settings.allow_lan,
+        bypass: settings.bypass.clone(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::dto;
+    use crate::{proxy::RuntimeMode, runtime::NetworkSettings};
+
+    #[test]
+    fn network_dto_uses_stable_mode_values() {
+        let settings = NetworkSettings {
+            mode: RuntimeMode::Direct,
+            ..NetworkSettings::default()
+        };
+        let value = serde_json::to_value(dto(&settings)).unwrap();
+        assert_eq!(value["mode"], "direct");
+        assert_eq!(value["allow_lan"], false);
+    }
+}

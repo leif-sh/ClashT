@@ -5,7 +5,7 @@ mod redaction;
 mod repository;
 mod scheduler;
 mod service;
-mod storage;
+pub(crate) mod storage;
 mod subscription;
 mod switcher;
 mod validator;

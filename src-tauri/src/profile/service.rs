@@ -52,6 +52,10 @@ impl ProfileService {
         self.repository.active_profile_id()
     }
 
+    pub(crate) fn generated_config_path(&self, id: ProfileId) -> Result<PathBuf, AppError> {
+        self.repository.generated_config_path(id)
+    }
+
     pub(crate) fn due_subscription_ids(&self, now: DateTime<Utc>) -> Vec<ProfileId> {
         self.repository.due_subscription_ids(now)
     }
@@ -98,6 +102,7 @@ impl ProfileService {
         self.repository.delete(id)
     }
 
+    #[allow(dead_code)]
     pub(crate) fn switch_profile<C: RuntimeConfigController>(
         &mut self,
         id: ProfileId,
@@ -106,8 +111,26 @@ impl ProfileService {
         controller: &mut C,
     ) -> Result<ProfileRecord, AppError> {
         let candidate_path = self.repository.generated_config_path(id)?;
+        self.switch_profile_candidate(
+            id,
+            &candidate_path,
+            active_path,
+            previous_active_path,
+            controller,
+        )
+    }
+
+    pub(crate) fn switch_profile_candidate<C: RuntimeConfigController>(
+        &mut self,
+        id: ProfileId,
+        candidate_path: &Path,
+        active_path: &Path,
+        previous_active_path: &Path,
+        controller: &mut C,
+    ) -> Result<ProfileRecord, AppError> {
+        self.repository.generated_config_path(id)?;
         let transaction =
-            ActiveConfigTransaction::begin(active_path, previous_active_path, &candidate_path)?;
+            ActiveConfigTransaction::begin(active_path, previous_active_path, candidate_path)?;
         let was_running = controller.is_running();
 
         if was_running {
@@ -124,6 +147,38 @@ impl ProfileService {
                 Err(error)
             }
         }
+    }
+
+    pub(crate) fn apply_active_runtime_candidate<C, F>(
+        &mut self,
+        id: ProfileId,
+        candidate_path: &Path,
+        active_path: &Path,
+        previous_active_path: &Path,
+        controller: &mut C,
+        commit_settings: F,
+    ) -> Result<ProfileRecord, AppError>
+    where
+        C: RuntimeConfigController,
+        F: FnOnce() -> Result<(), AppError>,
+    {
+        if self.active_profile_id() != Some(id) {
+            return Err(AppError::ProfileRequired);
+        }
+        let profile = self.repository.get(id)?;
+        let transaction =
+            ActiveConfigTransaction::begin(active_path, previous_active_path, candidate_path)?;
+        if controller.is_running() {
+            if let Err(error) = controller.reload_active_config() {
+                rollback_runtime(&transaction, controller)?;
+                return Err(error);
+            }
+        }
+        if let Err(error) = commit_settings() {
+            rollback_runtime(&transaction, controller)?;
+            return Err(error);
+        }
+        Ok(profile)
     }
 
     #[allow(dead_code)]
@@ -379,5 +434,67 @@ mod tests {
         assert!(matches!(error, AppError::ProfileRollbackFailed));
         assert_eq!(service.active_profile_id(), Some(old.id));
         assert!(controller.marked_error);
+    }
+
+    #[test]
+    fn runtime_policy_commit_failure_restores_active_config_and_running_core() {
+        let storage = tempdir().unwrap();
+        let runtime = tempdir().unwrap();
+        let mut repository = ProfileRepository::load(storage.path().to_path_buf()).unwrap();
+        let active_profile = ready_profile(&mut repository, "Active", b"profile: generated");
+        repository.set_active_profile(active_profile.id).unwrap();
+        let mut service = ProfileService::new(repository).unwrap();
+        let active = runtime.path().join("active.yaml");
+        let previous = runtime.path().join("previous-active.yaml");
+        let candidate = runtime.path().join("candidate-active.yaml");
+        fs::write(&active, "profile: old-runtime").unwrap();
+        fs::write(&candidate, "profile: new-runtime").unwrap();
+        let mut controller = FakeController::running(vec![Ok(()), Ok(())]);
+
+        let error = service
+            .apply_active_runtime_candidate(
+                active_profile.id,
+                &candidate,
+                &active,
+                &previous,
+                &mut controller,
+                || Err(AppError::InvalidNetworkSettings),
+            )
+            .unwrap_err();
+
+        assert!(matches!(error, AppError::InvalidNetworkSettings));
+        assert_eq!(fs::read_to_string(active).unwrap(), "profile: old-runtime");
+        assert!(controller.reloads.is_empty());
+        assert!(!controller.marked_error);
+    }
+
+    #[test]
+    fn stopped_runtime_policy_commit_does_not_start_or_reload_core() {
+        let storage = tempdir().unwrap();
+        let runtime = tempdir().unwrap();
+        let mut repository = ProfileRepository::load(storage.path().to_path_buf()).unwrap();
+        let active_profile = ready_profile(&mut repository, "Active", b"profile: generated");
+        repository.set_active_profile(active_profile.id).unwrap();
+        let mut service = ProfileService::new(repository).unwrap();
+        let active = runtime.path().join("active.yaml");
+        let previous = runtime.path().join("previous-active.yaml");
+        let candidate = runtime.path().join("candidate-active.yaml");
+        fs::write(&active, "profile: old-runtime").unwrap();
+        fs::write(&candidate, "profile: new-runtime").unwrap();
+        let mut controller = FakeController::stopped();
+
+        service
+            .apply_active_runtime_candidate(
+                active_profile.id,
+                &candidate,
+                &active,
+                &previous,
+                &mut controller,
+                || Ok(()),
+            )
+            .unwrap();
+
+        assert_eq!(fs::read_to_string(active).unwrap(), "profile: new-runtime");
+        assert!(controller.reloads.is_empty());
     }
 }

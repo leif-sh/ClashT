@@ -12,6 +12,7 @@ use crate::{
         ProfileId, ProfileRecord, ProfileService, ProfileSourceKind, ProfileStatus,
         SubscriptionUsage,
     },
+    runtime::{NetworkSettingsRepository, RuntimeMaterializer},
     security::ControllerSecret,
 };
 
@@ -253,12 +254,27 @@ pub async fn switch_profile(app: AppHandle, id: String) -> Result<ProfileDto, Co
     let result = tauri::async_runtime::spawn_blocking(move || {
         let paths = app.state::<AppPaths>();
         let profiles = app.state::<Mutex<ProfileService>>();
+        let network_settings = app.state::<Mutex<NetworkSettingsRepository>>();
         let core = app.state::<Mutex<CoreManager>>();
         let result = {
+            let network_settings = network_settings
+                .lock()
+                .map_err(|_| AppError::StateUnavailable)?;
             let mut profiles = profiles.lock().map_err(|_| AppError::StateUnavailable)?;
             let mut core = core.lock().map_err(|_| AppError::StateUnavailable)?;
-            let result = profiles.switch_profile(
+            let generated = profiles.generated_config_path(id)?;
+            let candidate = paths.runtime.join("candidate-active.yaml");
+            let secret = app.state::<ControllerSecret>();
+            RuntimeMaterializer::materialize(
+                &generated,
+                &candidate,
+                &network_settings.get(),
+                secret.value(),
+            )?;
+            core.test_config(&app, &candidate)?;
+            let result = profiles.switch_profile_candidate(
                 id,
+                &candidate,
                 &paths.active_config_file(),
                 &paths.previous_active_config_file(),
                 &mut *core,
