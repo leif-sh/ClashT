@@ -1,4 +1,4 @@
-mod adapter;
+pub(crate) mod adapter;
 mod process;
 mod state;
 #[cfg(target_os = "windows")]

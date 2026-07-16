@@ -1,0 +1,39 @@
+mixed-port: __MIXED_PORT__
+external-controller: 127.0.0.1:__CONTROLLER_PORT__
+secret: __SECRET__
+mode: rule
+log-level: warning
+ipv6: false
+proxy-groups:
+  - name: Select Group
+    type: select
+    proxies:
+      - DIRECT
+      - REJECT
+  - name: Automatic
+    type: url-test
+    proxies:
+      - DIRECT
+      - REJECT
+    url: https://www.gstatic.com/generate_204
+    interval: 300
+    lazy: true
+  - name: Failover
+    type: fallback
+    proxies:
+      - DIRECT
+      - REJECT
+    url: https://www.gstatic.com/generate_204
+    interval: 300
+    lazy: true
+  - name: Balanced
+    type: load-balance
+    strategy: round-robin
+    proxies:
+      - DIRECT
+      - REJECT
+    url: https://www.gstatic.com/generate_204
+    interval: 300
+    lazy: true
+rules:
+  - MATCH,Select Group

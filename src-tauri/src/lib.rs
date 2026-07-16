@@ -4,6 +4,7 @@ mod desktop;
 mod error;
 mod paths;
 mod profile;
+mod proxy;
 mod security;
 mod settings;
 

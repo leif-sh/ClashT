@@ -73,6 +73,27 @@ pub enum AppError {
     LocalProfileInvalid,
     #[error("profile YAML is invalid")]
     InvalidProfileYaml,
+    #[error("mihomo controller is unavailable")]
+    #[allow(dead_code)]
+    ControllerUnavailable,
+    #[error("the proxy group was not found")]
+    #[allow(dead_code)]
+    ProxyGroupNotFound,
+    #[error("the proxy node was not found")]
+    #[allow(dead_code)]
+    ProxyNodeNotFound,
+    #[error("the proxy group cannot be selected manually")]
+    #[allow(dead_code)]
+    ProxyGroupNotSelectable,
+    #[error("mihomo did not confirm the proxy selection")]
+    #[allow(dead_code)]
+    ProxySelectionUnconfirmed,
+    #[error("the proxy delay test timed out")]
+    #[allow(dead_code)]
+    DelayTestTimeout,
+    #[error("mihomo returned an unsupported runtime mode")]
+    #[allow(dead_code)]
+    InvalidRuntimeMode,
 }
 
 #[derive(Debug, Serialize)]
@@ -118,6 +139,13 @@ impl From<AppError> for CommandError {
             AppError::SubscriptionEmpty => "subscription_empty",
             AppError::LocalProfileInvalid => "local_profile_invalid",
             AppError::InvalidProfileYaml => "invalid_profile_yaml",
+            AppError::ControllerUnavailable => "controller_unavailable",
+            AppError::ProxyGroupNotFound => "proxy_group_not_found",
+            AppError::ProxyNodeNotFound => "proxy_node_not_found",
+            AppError::ProxyGroupNotSelectable => "proxy_group_not_selectable",
+            AppError::ProxySelectionUnconfirmed => "proxy_selection_unconfirmed",
+            AppError::DelayTestTimeout => "delay_test_timeout",
+            AppError::InvalidRuntimeMode => "invalid_runtime_mode",
         };
 
         let message = match &error {
@@ -178,6 +206,25 @@ impl From<AppError> for CommandError {
             AppError::LocalProfileInvalid => "select a readable YAML profile file".to_string(),
             AppError::InvalidProfileYaml => {
                 "the profile YAML structure is invalid or unsupported".to_string()
+            }
+            AppError::ControllerUnavailable => {
+                "mihomo controller is unavailable; start or restart the core".to_string()
+            }
+            AppError::ProxyGroupNotFound => {
+                "the requested proxy group is no longer available".to_string()
+            }
+            AppError::ProxyNodeNotFound => {
+                "the requested proxy node is no longer available".to_string()
+            }
+            AppError::ProxyGroupNotSelectable => {
+                "this proxy group is managed automatically".to_string()
+            }
+            AppError::ProxySelectionUnconfirmed => {
+                "mihomo did not confirm the requested proxy selection".to_string()
+            }
+            AppError::DelayTestTimeout => "the proxy delay test timed out".to_string(),
+            AppError::InvalidRuntimeMode => {
+                "mihomo returned an unsupported runtime mode".to_string()
             }
             _ => error.to_string(),
         };
