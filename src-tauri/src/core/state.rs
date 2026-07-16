@@ -14,7 +14,7 @@ use crate::{
     core::{adapter::RuntimeCoreAdapter, process::CoreProcess, MihomoAdapter},
     error::AppError,
     profile::ProfileService,
-    proxy::{replay_selections, ProxyGroup, SelectionRepository},
+    proxy::{replay_selections, DelayJobRegistry, ProxyGroup, SelectionRepository},
 };
 
 const CORE_STATUS_CHANGED: &str = "core://status-changed";
@@ -99,6 +99,13 @@ impl CoreManager {
         }
         MihomoAdapter::from_config(&self.active_config_path, &self.secret)?
             .select_proxy(group, node)
+    }
+
+    pub(crate) fn delay_adapter(&self) -> Result<MihomoAdapter, AppError> {
+        if !self.is_running() {
+            return Err(AppError::CoreNotRunning);
+        }
+        MihomoAdapter::from_config(&self.active_config_path, &self.secret)
     }
 
     pub fn start(&mut self, app: &AppHandle, reset_attempts: bool) -> Result<CoreStatus, AppError> {
@@ -274,6 +281,9 @@ fn monitor_process(
                         .ok()
                         .and_then(|mut manager| manager.handle_termination(pid, payload.code));
                     if let Some((status, retry)) = outcome {
+                        if let Ok(mut jobs) = app.state::<Mutex<DelayJobRegistry>>().lock() {
+                            jobs.cancel_all();
+                        }
                         let _ = app.emit(CORE_STATUS_CHANGED, status);
                         if let Some(attempt) = retry {
                             schedule_recovery(app.clone(), attempt);

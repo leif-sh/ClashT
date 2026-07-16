@@ -12,7 +12,7 @@ use crate::{
         ProfileId, ProfileRecord, ProfileService, ProfileSourceKind, ProfileStatus,
         SubscriptionUsage,
     },
-    proxy::{replay_selections, SelectionRepository},
+    proxy::{replay_selections, DelayJobRegistry, SelectionRepository},
     runtime::{NetworkSettingsRepository, RuntimeMaterializer},
     security::ControllerSecret,
 };
@@ -225,11 +225,13 @@ pub fn delete_profile(
     selections: State<'_, Mutex<SelectionRepository>>,
 ) -> Result<(), CommandError> {
     let id = parse_id(&id)?;
+    let delay_jobs = app.state::<Mutex<DelayJobRegistry>>();
+    let mut delay_jobs = delay_jobs.lock().map_err(|_| AppError::StateUnavailable)?;
+    delay_jobs.cancel_profile(id);
     let mut selections = selections.lock().map_err(|_| AppError::StateUnavailable)?;
-    service
-        .lock()
-        .map_err(|_| AppError::StateUnavailable)?
-        .delete(id)?;
+    let mut service = service.lock().map_err(|_| AppError::StateUnavailable)?;
+    drop(delay_jobs);
+    service.delete(id)?;
     selections.remove_profile(id)?;
     emit_list_changed(&app)?;
     Ok(())
@@ -257,16 +259,20 @@ pub async fn switch_profile(app: AppHandle, id: String) -> Result<ProfileDto, Co
     let event_app = app.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         let paths = app.state::<AppPaths>();
+        let delay_jobs = app.state::<Mutex<DelayJobRegistry>>();
         let profiles = app.state::<Mutex<ProfileService>>();
         let network_settings = app.state::<Mutex<NetworkSettingsRepository>>();
         let selections = app.state::<Mutex<SelectionRepository>>();
         let core = app.state::<Mutex<CoreManager>>();
         let result = {
+            let mut delay_jobs = delay_jobs.lock().map_err(|_| AppError::StateUnavailable)?;
+            delay_jobs.cancel_all();
             let network_settings = network_settings
                 .lock()
                 .map_err(|_| AppError::StateUnavailable)?;
             let mut selections = selections.lock().map_err(|_| AppError::StateUnavailable)?;
             let mut profiles = profiles.lock().map_err(|_| AppError::StateUnavailable)?;
+            drop(delay_jobs);
             let mut core = core.lock().map_err(|_| AppError::StateUnavailable)?;
             let generated = profiles.generated_config_path(id)?;
             let candidate = paths.runtime.join("candidate-active.yaml");

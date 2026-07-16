@@ -84,7 +84,7 @@ pub(crate) trait RuntimeCoreAdapter {
     fn runtime_mode(&self) -> Result<RuntimeMode, AppError>;
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct MihomoAdapter {
     controller_url: String,
     secret: String,

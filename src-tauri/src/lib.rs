@@ -17,7 +17,7 @@ use core::CoreManager;
 use desktop::{handle_close_request, setup_tray, show_main_window};
 use paths::AppPaths;
 use profile::{ProfileScheduler, ProfileService};
-use proxy::SelectionRepository;
+use proxy::{DelayJobRegistry, SelectionRepository};
 use runtime::NetworkSettingsRepository;
 use security::ControllerSecret;
 use settings::SettingsRepository;
@@ -59,6 +59,7 @@ pub fn run() {
             app.manage(Mutex::new(profiles));
             app.manage(Mutex::new(network_settings));
             app.manage(Mutex::new(selections));
+            app.manage(Mutex::new(DelayJobRegistry::default()));
             app.manage(Mutex::new(core));
             app.manage(ProfileScheduler::start(app.handle().clone()));
             setup_tray(app)?;
@@ -88,6 +89,9 @@ pub fn run() {
             commands::network::set_allow_lan,
             commands::proxy::get_proxy_catalog,
             commands::proxy::select_proxy,
+            commands::proxy::test_proxy_delay,
+            commands::proxy::start_delay_test,
+            commands::proxy::cancel_delay_test,
             commands::profile::list_profiles,
             commands::profile::get_profile_detail,
             commands::profile::create_subscription,

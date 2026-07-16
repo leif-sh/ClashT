@@ -100,6 +100,8 @@ pub enum AppError {
     LanConfirmationRequired,
     #[error("mihomo core is not running")]
     CoreNotRunning,
+    #[error("the delay test job was not found")]
+    DelayJobNotFound,
 }
 
 #[derive(Debug, Serialize)]
@@ -155,6 +157,7 @@ impl From<AppError> for CommandError {
             AppError::InvalidNetworkSettings => "invalid_network_settings",
             AppError::LanConfirmationRequired => "lan_confirmation_required",
             AppError::CoreNotRunning => "core_not_running",
+            AppError::DelayJobNotFound => "delay_job_not_found",
         };
 
         let message = match &error {
@@ -242,6 +245,7 @@ impl From<AppError> for CommandError {
                 "confirm the LAN exposure warning before enabling access".to_string()
             }
             AppError::CoreNotRunning => "start the mihomo core and try again".to_string(),
+            AppError::DelayJobNotFound => "the delay test job is no longer active".to_string(),
             _ => error.to_string(),
         };
 

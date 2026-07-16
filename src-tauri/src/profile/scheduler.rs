@@ -15,7 +15,7 @@ use crate::{
     error::{AppError, CommandError},
     paths::AppPaths,
     profile::{ProfileId, ProfileService},
-    proxy::{replay_selections, SelectionRepository},
+    proxy::{replay_selections, DelayJobRegistry, SelectionRepository},
     runtime::{NetworkSettingsRepository, RuntimeMaterializer},
     security::ControllerSecret,
 };
@@ -94,6 +94,9 @@ fn run_scheduled_update(app: &AppHandle, id: ProfileId) {
     );
     let now = Utc::now();
     let result = (|| -> Result<(), AppError> {
+        let delay_jobs = app.state::<Mutex<DelayJobRegistry>>();
+        let mut delay_jobs = delay_jobs.lock().map_err(|_| AppError::StateUnavailable)?;
+        delay_jobs.cancel_profile(id);
         let paths = app.state::<AppPaths>();
         let secret = app.state::<ControllerSecret>();
         let network_settings = app
@@ -105,6 +108,7 @@ fn run_scheduled_update(app: &AppHandle, id: ProfileId) {
         let selections = app.state::<Mutex<SelectionRepository>>();
         let mut selections = selections.lock().map_err(|_| AppError::StateUnavailable)?;
         let mut profiles = profiles.lock().map_err(|_| AppError::StateUnavailable)?;
+        drop(delay_jobs);
         if !profiles.is_due(id, now) {
             return Ok(());
         }

@@ -8,7 +8,7 @@ use crate::{
     error::{AppError, CommandError},
     paths::AppPaths,
     profile::ProfileService,
-    proxy::{replay_selections, RuntimeMode, SelectionRepository},
+    proxy::{replay_selections, DelayJobRegistry, RuntimeMode, SelectionRepository},
     runtime::{NetworkSettings, NetworkSettingsRepository, RuntimeMaterializer},
     security::ControllerSecret,
 };
@@ -86,10 +86,15 @@ where
     let result = tauri::async_runtime::spawn_blocking(move || {
         let paths = app.state::<AppPaths>();
         let secret = app.state::<ControllerSecret>();
+        let delay_jobs_state = app.state::<Mutex<DelayJobRegistry>>();
         let settings_state = app.state::<Mutex<NetworkSettingsRepository>>();
         let selections_state = app.state::<Mutex<SelectionRepository>>();
         let profiles_state = app.state::<Mutex<ProfileService>>();
         let core_state = app.state::<Mutex<CoreManager>>();
+        let mut delay_jobs = delay_jobs_state
+            .lock()
+            .map_err(|_| AppError::StateUnavailable)?;
+        delay_jobs.cancel_all();
         let mut settings_repository = settings_state
             .lock()
             .map_err(|_| AppError::StateUnavailable)?;
@@ -99,6 +104,7 @@ where
         let mut profiles = profiles_state
             .lock()
             .map_err(|_| AppError::StateUnavailable)?;
+        drop(delay_jobs);
         let mut core = core_state.lock().map_err(|_| AppError::StateUnavailable)?;
 
         let id = profiles

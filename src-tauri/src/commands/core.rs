@@ -6,11 +6,12 @@ use crate::{
     core::{CoreManager, CoreStatus},
     error::{AppError, CommandError},
     profile::ProfileService,
-    proxy::{replay_selections, SelectionRepository},
+    proxy::{replay_selections, DelayJobRegistry, SelectionRepository},
 };
 
 const CORE_STATUS_CHANGED: &str = "core://status-changed";
 
+#[derive(Clone, Copy)]
 pub(crate) enum CoreOperation {
     Start,
     Stop,
@@ -49,12 +50,18 @@ pub(crate) fn run_from_app(
     app: &AppHandle,
     operation: CoreOperation,
 ) -> Result<CoreStatus, AppError> {
+    let delay_jobs = app.state::<Mutex<DelayJobRegistry>>();
     let selections = app.state::<Mutex<SelectionRepository>>();
     let profiles = app.state::<Mutex<ProfileService>>();
     let manager = app.state::<Mutex<CoreManager>>();
     let status = {
+        let mut delay_jobs = delay_jobs.lock().map_err(|_| AppError::StateUnavailable)?;
+        if matches!(operation, CoreOperation::Stop | CoreOperation::Restart) {
+            delay_jobs.cancel_all();
+        }
         let mut selections = selections.lock().map_err(|_| AppError::StateUnavailable)?;
         let profiles = profiles.lock().map_err(|_| AppError::StateUnavailable)?;
+        drop(delay_jobs);
         let mut manager = manager.lock().map_err(|_| AppError::StateUnavailable)?;
         let status = match operation {
             CoreOperation::Start => manager.start(app, true)?,
