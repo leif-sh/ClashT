@@ -376,6 +376,8 @@ trait CoreAdapter {
 
 详细设计：`docs/stage-3-node-mode-system-proxy-plan.md`
 
+状态：**自动化实现与验证完成；人工 Windows 网络矩阵暂缓（2026-07-16）**
+
 目标：达到可日常使用的代理客户端状态。
 
 开发内容：
@@ -394,6 +396,8 @@ trait CoreAdapter {
 - 批量测速不会阻塞 UI 或造成无界并发。
 
 ### 阶段 4：监控与诊断
+
+详细设计：`docs/stage-4-monitoring-diagnostics-plan.md`
 
 目标：提供日常排障和运行观察能力。
 
