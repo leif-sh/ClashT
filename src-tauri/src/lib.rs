@@ -8,6 +8,7 @@ mod proxy;
 mod runtime;
 mod security;
 mod settings;
+mod system_proxy;
 
 use std::sync::Mutex;
 use tauri::Manager;
@@ -21,6 +22,7 @@ use proxy::{DelayJobRegistry, SelectionRepository};
 use runtime::NetworkSettingsRepository;
 use security::ControllerSecret;
 use settings::SettingsRepository;
+use system_proxy::{ProxyGuardRepository, RegistryProxyBackend, SystemProxyService};
 
 pub fn run() {
     let application = tauri::Builder::default()
@@ -46,6 +48,11 @@ pub fn run() {
             let profiles = ProfileService::load(paths.profiles_dir())?;
             let network_settings = NetworkSettingsRepository::load(paths.network_settings_file())?;
             let selections = SelectionRepository::load(paths.proxy_selections_file())?;
+            let proxy_guard = ProxyGuardRepository::load(paths.proxy_guard_file())?;
+            let system_proxy = SystemProxyService::new(
+                proxy_guard,
+                Box::new(RegistryProxyBackend::current_user()),
+            );
             let core = CoreManager::new(
                 paths.runtime.clone(),
                 paths.active_config_file(),
@@ -59,6 +66,7 @@ pub fn run() {
             app.manage(Mutex::new(profiles));
             app.manage(Mutex::new(network_settings));
             app.manage(Mutex::new(selections));
+            app.manage(Mutex::new(system_proxy));
             app.manage(Mutex::new(DelayJobRegistry::default()));
             app.manage(Mutex::new(core));
             app.manage(ProfileScheduler::start(app.handle().clone()));
@@ -87,6 +95,9 @@ pub fn run() {
             commands::network::get_network_status,
             commands::network::set_runtime_mode,
             commands::network::set_allow_lan,
+            commands::network::update_proxy_bypass,
+            commands::network::enable_system_proxy,
+            commands::network::disable_system_proxy,
             commands::proxy::get_proxy_catalog,
             commands::proxy::select_proxy,
             commands::proxy::test_proxy_delay,

@@ -102,6 +102,22 @@ pub enum AppError {
     CoreNotRunning,
     #[error("the delay test job was not found")]
     DelayJobNotFound,
+    #[error("the proxy bypass list is invalid")]
+    InvalidProxyBypass,
+    #[error("failed to read the current-user system proxy")]
+    SystemProxyReadFailed,
+    #[error("failed to write the current-user system proxy")]
+    SystemProxyWriteFailed,
+    #[error("failed to notify Windows about the system proxy change")]
+    SystemProxyRefreshFailed,
+    #[error("the system proxy ownership guard is corrupt")]
+    SystemProxyGuardCorrupt,
+    #[error("failed to restore the previous system proxy")]
+    SystemProxyRestoreFailed,
+    #[error("system proxy ownership was lost to an external change")]
+    SystemProxyOwnershipLost,
+    #[error("the system proxy requires a healthy mihomo core")]
+    SystemProxyCoreUnavailable,
 }
 
 #[derive(Debug, Serialize)]
@@ -158,6 +174,14 @@ impl From<AppError> for CommandError {
             AppError::LanConfirmationRequired => "lan_confirmation_required",
             AppError::CoreNotRunning => "core_not_running",
             AppError::DelayJobNotFound => "delay_job_not_found",
+            AppError::InvalidProxyBypass => "invalid_proxy_bypass",
+            AppError::SystemProxyReadFailed => "system_proxy_read_failed",
+            AppError::SystemProxyWriteFailed => "system_proxy_write_failed",
+            AppError::SystemProxyRefreshFailed => "system_proxy_refresh_failed",
+            AppError::SystemProxyGuardCorrupt => "system_proxy_guard_corrupt",
+            AppError::SystemProxyRestoreFailed => "system_proxy_restore_failed",
+            AppError::SystemProxyOwnershipLost => "system_proxy_ownership_lost",
+            AppError::SystemProxyCoreUnavailable => "system_proxy_core_unavailable",
         };
 
         let message = match &error {
@@ -246,6 +270,18 @@ impl From<AppError> for CommandError {
             }
             AppError::CoreNotRunning => "start the mihomo core and try again".to_string(),
             AppError::DelayJobNotFound => "the delay test job is no longer active".to_string(),
+            AppError::InvalidProxyBypass => {
+                "use at most 128 valid bypass entries without semicolons".to_string()
+            }
+            AppError::SystemProxyGuardCorrupt => {
+                "system proxy ownership cannot be verified; no settings were changed".to_string()
+            }
+            AppError::SystemProxyOwnershipLost => {
+                "another application changed the system proxy; clashT left it untouched".to_string()
+            }
+            AppError::SystemProxyCoreUnavailable => {
+                "start the mihomo core before enabling the system proxy".to_string()
+            }
             _ => error.to_string(),
         };
 

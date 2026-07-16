@@ -11,6 +11,7 @@ use crate::{
     proxy::{replay_selections, DelayJobRegistry, RuntimeMode, SelectionRepository},
     runtime::{NetworkSettings, NetworkSettingsRepository, RuntimeMaterializer},
     security::ControllerSecret,
+    system_proxy::{SystemProxyService, SystemProxyStatus},
 };
 
 const SETTINGS_CHANGED: &str = "network://settings-changed";
@@ -21,6 +22,7 @@ pub struct NetworkSettingsDto {
     mode: &'static str,
     allow_lan: bool,
     bypass: Vec<String>,
+    system_proxy: SystemProxyStatus,
 }
 
 #[derive(Debug, Deserialize)]
@@ -34,14 +36,86 @@ pub struct SetAllowLanInput {
     confirmed: bool,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct UpdateProxyBypassInput {
+    bypass: Vec<String>,
+}
+
 #[tauri::command]
 pub fn get_network_status(
     repository: State<'_, Mutex<NetworkSettingsRepository>>,
+    system_proxy: State<'_, Mutex<SystemProxyService>>,
 ) -> Result<NetworkSettingsDto, CommandError> {
-    Ok(dto(&repository
+    let settings = repository
         .lock()
         .map_err(|_| AppError::StateUnavailable)?
-        .get()))
+        .get();
+    let proxy_status = system_proxy
+        .lock()
+        .map_err(|_| AppError::StateUnavailable)?
+        .status()?;
+    Ok(dto(&settings, proxy_status))
+}
+
+#[tauri::command]
+pub fn enable_system_proxy(
+    core: State<'_, Mutex<CoreManager>>,
+    settings: State<'_, Mutex<NetworkSettingsRepository>>,
+    service: State<'_, Mutex<SystemProxyService>>,
+) -> Result<SystemProxyStatus, CommandError> {
+    if !core
+        .lock()
+        .map_err(|_| AppError::StateUnavailable)?
+        .is_running()
+    {
+        return Err(AppError::SystemProxyCoreUnavailable.into());
+    }
+    let bypass = settings
+        .lock()
+        .map_err(|_| AppError::StateUnavailable)?
+        .get()
+        .bypass;
+    Ok(service
+        .lock()
+        .map_err(|_| AppError::StateUnavailable)?
+        .enable(&bypass)?)
+}
+
+#[tauri::command]
+pub fn disable_system_proxy(
+    service: State<'_, Mutex<SystemProxyService>>,
+) -> Result<SystemProxyStatus, CommandError> {
+    Ok(service
+        .lock()
+        .map_err(|_| AppError::StateUnavailable)?
+        .disable()?)
+}
+
+#[tauri::command]
+pub fn update_proxy_bypass(
+    input: UpdateProxyBypassInput,
+    settings: State<'_, Mutex<NetworkSettingsRepository>>,
+    service: State<'_, Mutex<SystemProxyService>>,
+) -> Result<NetworkSettingsDto, CommandError> {
+    let mut settings = settings.lock().map_err(|_| AppError::StateUnavailable)?;
+    let previous = settings.get();
+    let mut next = previous.clone();
+    next.set_bypass(input.bypass)?;
+    let mut service = service.lock().map_err(|_| AppError::StateUnavailable)?;
+    let status = service.status()?;
+    let managed = status.state == crate::system_proxy::SystemProxyState::Managed;
+    let status = if managed {
+        service.update_bypass(&next.bypass)?
+    } else {
+        status
+    };
+    if let Err(error) = settings.update(next.clone()) {
+        if managed && service.update_bypass(&previous.bypass).is_err() {
+            return Err(AppError::SystemProxyRestoreFailed.into());
+        }
+        return Err(error.into());
+    }
+    Ok(dto(&next, status))
 }
 
 #[tauri::command]
@@ -130,7 +204,12 @@ where
         if core.is_running() {
             replay_selections(&core, &mut selections, id);
         }
-        Ok::<_, AppError>(dto(&next))
+        let proxy_status = app
+            .state::<Mutex<SystemProxyService>>()
+            .lock()
+            .map_err(|_| AppError::StateUnavailable)?
+            .status()?;
+        Ok::<_, AppError>(dto(&next, proxy_status))
     })
     .await
     .map_err(|_| CommandError::from(AppError::StateUnavailable))??;
@@ -141,7 +220,7 @@ where
     Ok(result)
 }
 
-fn dto(settings: &NetworkSettings) -> NetworkSettingsDto {
+fn dto(settings: &NetworkSettings, system_proxy: SystemProxyStatus) -> NetworkSettingsDto {
     NetworkSettingsDto {
         mode: match settings.mode {
             RuntimeMode::Rule => "rule",
@@ -150,13 +229,18 @@ fn dto(settings: &NetworkSettings) -> NetworkSettingsDto {
         },
         allow_lan: settings.allow_lan,
         bypass: settings.bypass.clone(),
+        system_proxy,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::dto;
-    use crate::{proxy::RuntimeMode, runtime::NetworkSettings};
+    use crate::{
+        proxy::RuntimeMode,
+        runtime::NetworkSettings,
+        system_proxy::{SystemProxyState, SystemProxyStatus},
+    };
 
     #[test]
     fn network_dto_uses_stable_mode_values() {
@@ -164,7 +248,14 @@ mod tests {
             mode: RuntimeMode::Direct,
             ..NetworkSettings::default()
         };
-        let value = serde_json::to_value(dto(&settings)).unwrap();
+        let value = serde_json::to_value(dto(
+            &settings,
+            SystemProxyStatus {
+                state: SystemProxyState::Disabled,
+                enabled: false,
+            },
+        ))
+        .unwrap();
         assert_eq!(value["mode"], "direct");
         assert_eq!(value["allow_lan"], false);
     }

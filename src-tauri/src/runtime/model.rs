@@ -36,4 +36,12 @@ impl NetworkSettings {
             })
             && self.bypass.iter().map(String::len).sum::<usize>() <= 4096
     }
+
+    pub(crate) fn set_bypass(
+        &mut self,
+        entries: Vec<String>,
+    ) -> Result<(), crate::error::AppError> {
+        self.bypass = crate::system_proxy::normalize_bypass(entries)?;
+        Ok(())
+    }
 }

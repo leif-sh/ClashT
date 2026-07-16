@@ -63,6 +63,10 @@ impl AppPaths {
         self.runtime_control_dir().join("selections.json")
     }
 
+    pub fn proxy_guard_file(&self) -> PathBuf {
+        self.runtime_control_dir().join("proxy-guard.json")
+    }
+
     #[allow(dead_code)]
     pub fn profile_index_file(&self) -> PathBuf {
         self.profiles_dir().join("index.json")
@@ -140,6 +144,10 @@ mod tests {
         assert_eq!(
             paths.proxy_selections_file(),
             paths.data.join("runtime-control").join("selections.json")
+        );
+        assert_eq!(
+            paths.proxy_guard_file(),
+            paths.data.join("runtime-control").join("proxy-guard.json")
         );
         assert_eq!(
             paths.profile_index_file(),
