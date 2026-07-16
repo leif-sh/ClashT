@@ -19,10 +19,13 @@ use desktop::{handle_close_request, setup_tray, show_main_window};
 use paths::AppPaths;
 use profile::{ProfileScheduler, ProfileService};
 use proxy::{DelayJobRegistry, SelectionRepository};
-use runtime::NetworkSettingsRepository;
+use runtime::{NetworkSettingsRepository, RuntimeCoordinator};
 use security::ControllerSecret;
 use settings::SettingsRepository;
-use system_proxy::{ProxyGuardRepository, RegistryProxyBackend, SystemProxyService};
+use system_proxy::{
+    emit_status, reconcile_from_app, ProxyGuardRepository, RegistryProxyBackend,
+    SystemProxyReconciler, SystemProxyService,
+};
 
 pub fn run() {
     let application = tauri::Builder::default()
@@ -49,10 +52,13 @@ pub fn run() {
             let network_settings = NetworkSettingsRepository::load(paths.network_settings_file())?;
             let selections = SelectionRepository::load(paths.proxy_selections_file())?;
             let proxy_guard = ProxyGuardRepository::load(paths.proxy_guard_file())?;
-            let system_proxy = SystemProxyService::new(
+            let mut system_proxy = SystemProxyService::new(
                 proxy_guard,
                 Box::new(RegistryProxyBackend::current_user()),
             );
+            let startup_proxy_status = system_proxy
+                .recover_startup()
+                .or_else(|_| system_proxy.status())?;
             let core = CoreManager::new(
                 paths.runtime.clone(),
                 paths.active_config_file(),
@@ -66,11 +72,17 @@ pub fn run() {
             app.manage(Mutex::new(profiles));
             app.manage(Mutex::new(network_settings));
             app.manage(Mutex::new(selections));
+            app.manage(Mutex::new(RuntimeCoordinator));
             app.manage(Mutex::new(system_proxy));
             app.manage(Mutex::new(DelayJobRegistry::default()));
             app.manage(Mutex::new(core));
+            app.manage(SystemProxyReconciler::start(
+                app.handle().clone(),
+                &startup_proxy_status,
+            ));
             app.manage(ProfileScheduler::start(app.handle().clone()));
             setup_tray(app)?;
+            emit_status(app.handle(), &startup_proxy_status)?;
             if start_core_on_launch {
                 let handle = app.handle().clone();
                 tauri::async_runtime::spawn_blocking(move || {
@@ -82,6 +94,11 @@ pub fn run() {
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 handle_close_request(window, api);
+            } else if matches!(event, tauri::WindowEvent::Focused(true)) {
+                let app = window.app_handle().clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    let _ = reconcile_from_app(&app);
+                });
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -122,6 +139,11 @@ pub fn run() {
     application.run(|app, event| {
         if let tauri::RunEvent::ExitRequested { .. } = event {
             let _ = run_from_app(app, CoreOperation::Stop);
+        } else if matches!(event, tauri::RunEvent::Resumed) {
+            let app = app.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                let _ = reconcile_from_app(&app);
+            });
         }
     });
 }

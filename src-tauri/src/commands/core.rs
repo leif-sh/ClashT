@@ -7,11 +7,13 @@ use crate::{
     error::{AppError, CommandError},
     profile::ProfileService,
     proxy::{replay_selections, DelayJobRegistry, SelectionRepository},
+    runtime::{NetworkSettingsRepository, RuntimeCoordinator},
+    system_proxy::{emit_status, SystemProxyService},
 };
 
 const CORE_STATUS_CHANGED: &str = "core://status-changed";
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Eq, PartialEq)]
 pub(crate) enum CoreOperation {
     Start,
     Stop,
@@ -51,18 +53,32 @@ pub(crate) fn run_from_app(
     operation: CoreOperation,
 ) -> Result<CoreStatus, AppError> {
     let delay_jobs = app.state::<Mutex<DelayJobRegistry>>();
+    let coordinator = app.state::<Mutex<RuntimeCoordinator>>();
+    let network_settings = app.state::<Mutex<NetworkSettingsRepository>>();
     let selections = app.state::<Mutex<SelectionRepository>>();
     let profiles = app.state::<Mutex<ProfileService>>();
     let manager = app.state::<Mutex<CoreManager>>();
-    let status = {
+    let system_proxy = app.state::<Mutex<SystemProxyService>>();
+    let (status, proxy_status) = {
+        let _coordinator = coordinator.lock().map_err(|_| AppError::StateUnavailable)?;
         let mut delay_jobs = delay_jobs.lock().map_err(|_| AppError::StateUnavailable)?;
         if matches!(operation, CoreOperation::Stop | CoreOperation::Restart) {
             delay_jobs.cancel_all();
         }
+        let network_settings = network_settings
+            .lock()
+            .map_err(|_| AppError::StateUnavailable)?
+            .get();
         let mut selections = selections.lock().map_err(|_| AppError::StateUnavailable)?;
         let profiles = profiles.lock().map_err(|_| AppError::StateUnavailable)?;
         drop(delay_jobs);
         let mut manager = manager.lock().map_err(|_| AppError::StateUnavailable)?;
+        let mut system_proxy = system_proxy
+            .lock()
+            .map_err(|_| AppError::StateUnavailable)?;
+        if matches!(operation, CoreOperation::Stop | CoreOperation::Restart) {
+            system_proxy.restore_for_lifecycle(operation == CoreOperation::Restart)?;
+        }
         let status = match operation {
             CoreOperation::Start => manager.start(app, true)?,
             CoreOperation::Stop => manager.stop()?,
@@ -73,12 +89,20 @@ pub(crate) fn run_from_app(
                 replay_selections(&manager, &mut selections, profile_id);
             }
         }
-        status
+        let proxy_status = if matches!(operation, CoreOperation::Start | CoreOperation::Restart) {
+            system_proxy
+                .reenable_if_intended(&network_settings.bypass)
+                .or_else(|_| system_proxy.status())?
+        } else {
+            system_proxy.status()?
+        };
+        (status, proxy_status)
     };
 
     app.emit(CORE_STATUS_CHANGED, &status)
         .and_then(|_| app.emit("proxy://catalog-changed", ()))
         .map_err(|_| AppError::StateUnavailable)?;
+    emit_status(app, &proxy_status)?;
 
     Ok(status)
 }

@@ -13,7 +13,7 @@ use crate::{
         SubscriptionUsage,
     },
     proxy::{replay_selections, DelayJobRegistry, SelectionRepository},
-    runtime::{NetworkSettingsRepository, RuntimeMaterializer},
+    runtime::{NetworkSettingsRepository, RuntimeCoordinator, RuntimeMaterializer},
     security::ControllerSecret,
 };
 
@@ -258,6 +258,8 @@ pub async fn switch_profile(app: AppHandle, id: String) -> Result<ProfileDto, Co
     let id = parse_id(&id)?;
     let event_app = app.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
+        let coordinator = app.state::<Mutex<RuntimeCoordinator>>();
+        let _coordinator = coordinator.lock().map_err(|_| AppError::StateUnavailable)?;
         let paths = app.state::<AppPaths>();
         let delay_jobs = app.state::<Mutex<DelayJobRegistry>>();
         let profiles = app.state::<Mutex<ProfileService>>();

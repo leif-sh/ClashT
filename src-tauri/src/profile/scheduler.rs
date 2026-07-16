@@ -16,7 +16,7 @@ use crate::{
     paths::AppPaths,
     profile::{ProfileId, ProfileService},
     proxy::{replay_selections, DelayJobRegistry, SelectionRepository},
-    runtime::{NetworkSettingsRepository, RuntimeMaterializer},
+    runtime::{NetworkSettingsRepository, RuntimeCoordinator, RuntimeMaterializer},
     security::ControllerSecret,
 };
 
@@ -94,6 +94,8 @@ fn run_scheduled_update(app: &AppHandle, id: ProfileId) {
     );
     let now = Utc::now();
     let result = (|| -> Result<(), AppError> {
+        let coordinator = app.state::<Mutex<RuntimeCoordinator>>();
+        let _coordinator = coordinator.lock().map_err(|_| AppError::StateUnavailable)?;
         let delay_jobs = app.state::<Mutex<DelayJobRegistry>>();
         let mut delay_jobs = delay_jobs.lock().map_err(|_| AppError::StateUnavailable)?;
         delay_jobs.cancel_profile(id);

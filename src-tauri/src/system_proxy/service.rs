@@ -12,6 +12,7 @@ const LOCAL_PROXY_SERVER: &str = "127.0.0.1:7890";
 pub(crate) struct SystemProxyService {
     repository: ProxyGuardRepository,
     backend: Box<dyn WindowsProxyBackend>,
+    intended_enabled: bool,
 }
 
 #[cfg(test)]
@@ -159,6 +160,69 @@ mod tests {
         assert_eq!(*state.lock().unwrap(), initial());
         assert!(!root.path().join("proxy-guard.json").exists());
     }
+
+    #[test]
+    fn lifecycle_restore_preserves_intent_until_core_is_healthy_again() {
+        let (_root, mut service, state, _fail) = setup(false);
+        service.enable(&["localhost".into()]).unwrap();
+
+        let restored = service.restore_for_lifecycle(true).unwrap();
+        assert_eq!(restored.state, SystemProxyState::Disabled);
+        assert_eq!(*state.lock().unwrap(), initial());
+
+        let reapplied = service.reenable_if_intended(&["localhost".into()]).unwrap();
+        assert_eq!(reapplied.state, SystemProxyState::Managed);
+
+        service.restore_for_lifecycle(false).unwrap();
+        let remains_disabled = service.reenable_if_intended(&["localhost".into()]).unwrap();
+        assert_eq!(remains_disabled.state, SystemProxyState::Disabled);
+    }
+
+    #[test]
+    fn startup_recovers_residual_guard_without_carrying_session_intent() {
+        let (root, mut service, state, fail) = setup(false);
+        service.enable(&["localhost".into()]).unwrap();
+        drop(service);
+        let path = root.path().join("proxy-guard.json");
+        let backend = FakeBackend {
+            state: state.clone(),
+            guard_path: None,
+            checked_prepared: Arc::new(Mutex::new(false)),
+            fail_next_write: fail,
+        };
+        let mut restarted = SystemProxyService::new(
+            ProxyGuardRepository::load(path.clone()).unwrap(),
+            Box::new(backend),
+        );
+
+        let status = restarted.recover_startup().unwrap();
+        assert_eq!(status.state, SystemProxyState::Disabled);
+        assert_eq!(*state.lock().unwrap(), initial());
+        assert!(!path.exists());
+        assert_eq!(
+            restarted
+                .reenable_if_intended(&["localhost".into()])
+                .unwrap()
+                .state,
+            SystemProxyState::Disabled
+        );
+    }
+
+    #[test]
+    fn reconciliation_persists_external_ownership_loss() {
+        let (_root, mut service, state, _fail) = setup(false);
+        service.enable(&["localhost".into()]).unwrap();
+        state.lock().unwrap().proxy_enable = false;
+
+        let status = service.reconcile().unwrap();
+
+        assert_eq!(status.state, SystemProxyState::OwnershipLost);
+        assert_eq!(
+            service.repository.guard().unwrap().phase,
+            ProxyGuardPhase::OwnershipLost
+        );
+        assert!(!service.intended_enabled);
+    }
 }
 
 impl SystemProxyService {
@@ -169,6 +233,7 @@ impl SystemProxyService {
         Self {
             repository,
             backend,
+            intended_enabled: false,
         }
     }
 
@@ -201,12 +266,15 @@ impl SystemProxyService {
             return Err(AppError::SystemProxyGuardCorrupt);
         }
         if self.repository.guard().is_some() {
-            let status = self.status()?;
-            return if status.state == SystemProxyState::Managed {
-                Ok(status)
-            } else {
-                Err(AppError::SystemProxyOwnershipLost)
-            };
+            let status = self.reconcile()?;
+            match status.state {
+                SystemProxyState::Managed => {
+                    self.intended_enabled = true;
+                    return Ok(status);
+                }
+                SystemProxyState::OwnershipLost => self.repository.clear()?,
+                _ => return Err(AppError::SystemProxyRestoreFailed),
+            }
         }
         let original = self.backend.read()?;
         let mut applied = original.clone();
@@ -226,6 +294,7 @@ impl SystemProxyService {
             Ok(current) if current == applied => {
                 guard.set_phase(ProxyGuardPhase::Applied);
                 self.repository.save(guard)?;
+                self.intended_enabled = true;
                 self.status()
             }
             Err(error) => self.rollback_failed_enable(&mut guard, error),
@@ -234,16 +303,60 @@ impl SystemProxyService {
     }
 
     pub(crate) fn disable(&mut self) -> Result<SystemProxyStatus, AppError> {
+        self.intended_enabled = false;
+        self.restore_guard(true)
+    }
+
+    pub(crate) fn restore_for_lifecycle(
+        &mut self,
+        preserve_intent: bool,
+    ) -> Result<SystemProxyStatus, AppError> {
+        if !preserve_intent {
+            self.intended_enabled = false;
+        }
+        self.restore_guard(false)
+    }
+
+    pub(crate) fn recover_startup(&mut self) -> Result<SystemProxyStatus, AppError> {
+        self.intended_enabled = false;
+        self.restore_guard(false)
+    }
+
+    pub(crate) fn reenable_if_intended(
+        &mut self,
+        bypass: &[String],
+    ) -> Result<SystemProxyStatus, AppError> {
+        if self.intended_enabled {
+            self.enable(bypass)
+        } else {
+            self.status()
+        }
+    }
+
+    pub(crate) fn reconcile(&mut self) -> Result<SystemProxyStatus, AppError> {
+        if self.repository.is_corrupt() {
+            return self.status();
+        }
+        let current = self.backend.read()?;
+        if let Some(mut guard) = self.repository.guard().cloned() {
+            if guard.phase == ProxyGuardPhase::Applied && current != guard.applied {
+                guard.set_phase(ProxyGuardPhase::OwnershipLost);
+                self.repository.save(guard)?;
+                self.intended_enabled = false;
+            }
+        }
+        self.status()
+    }
+
+    fn restore_guard(
+        &mut self,
+        ownership_lost_is_error: bool,
+    ) -> Result<SystemProxyStatus, AppError> {
         if self.repository.is_corrupt() {
             return Err(AppError::SystemProxyGuardCorrupt);
         }
         let Some(mut guard) = self.repository.guard().cloned() else {
-            let status = self.status()?;
-            return if status.state == SystemProxyState::Disabled {
-                Ok(status)
-            } else {
-                Err(AppError::SystemProxyOwnershipLost)
-            };
+            return self.status();
         };
         let current = self.backend.read()?;
         if matches!(
@@ -255,12 +368,21 @@ impl SystemProxyService {
             return self.status();
         }
         if guard.phase == ProxyGuardPhase::OwnershipLost {
-            return Err(AppError::SystemProxyOwnershipLost);
+            return if ownership_lost_is_error {
+                Err(AppError::SystemProxyOwnershipLost)
+            } else {
+                self.status()
+            };
         }
         if current != guard.applied {
             guard.set_phase(ProxyGuardPhase::OwnershipLost);
             self.repository.save(guard)?;
-            return Err(AppError::SystemProxyOwnershipLost);
+            self.intended_enabled = false;
+            return if ownership_lost_is_error {
+                Err(AppError::SystemProxyOwnershipLost)
+            } else {
+                self.status()
+            };
         }
         guard.set_phase(ProxyGuardPhase::Restoring);
         self.repository.save(guard.clone())?;

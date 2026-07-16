@@ -24,7 +24,7 @@ pub(crate) enum SystemProxyState {
     GuardCorrupt,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub(crate) struct SystemProxyStatus {
     pub(crate) state: SystemProxyState,
     pub(crate) enabled: bool,

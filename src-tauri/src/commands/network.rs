@@ -4,14 +4,17 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::{
-    core::CoreManager,
+    commands::core::{run_from_app, CoreOperation},
+    core::{CoreManager, CorePhase},
     error::{AppError, CommandError},
     paths::AppPaths,
     profile::ProfileService,
     proxy::{replay_selections, DelayJobRegistry, RuntimeMode, SelectionRepository},
-    runtime::{NetworkSettings, NetworkSettingsRepository, RuntimeMaterializer},
+    runtime::{
+        NetworkSettings, NetworkSettingsRepository, RuntimeCoordinator, RuntimeMaterializer,
+    },
     security::ControllerSecret,
-    system_proxy::{SystemProxyService, SystemProxyStatus},
+    system_proxy::{emit_status, SystemProxyService, SystemProxyStatus},
 };
 
 const SETTINGS_CHANGED: &str = "network://settings-changed";
@@ -45,7 +48,9 @@ pub struct UpdateProxyBypassInput {
 pub fn get_network_status(
     repository: State<'_, Mutex<NetworkSettingsRepository>>,
     system_proxy: State<'_, Mutex<SystemProxyService>>,
+    coordinator: State<'_, Mutex<RuntimeCoordinator>>,
 ) -> Result<NetworkSettingsDto, CommandError> {
+    let _coordinator = coordinator.lock().map_err(|_| AppError::StateUnavailable)?;
     let settings = repository
         .lock()
         .map_err(|_| AppError::StateUnavailable)?
@@ -53,69 +58,109 @@ pub fn get_network_status(
     let proxy_status = system_proxy
         .lock()
         .map_err(|_| AppError::StateUnavailable)?
-        .status()?;
+        .reconcile()?;
     Ok(dto(&settings, proxy_status))
 }
 
 #[tauri::command]
-pub fn enable_system_proxy(
-    core: State<'_, Mutex<CoreManager>>,
-    settings: State<'_, Mutex<NetworkSettingsRepository>>,
-    service: State<'_, Mutex<SystemProxyService>>,
-) -> Result<SystemProxyStatus, CommandError> {
-    if !core
+pub async fn enable_system_proxy(app: AppHandle) -> Result<SystemProxyStatus, CommandError> {
+    tauri::async_runtime::spawn_blocking(move || enable_system_proxy_from_app(&app))
+        .await
+        .map_err(|_| CommandError::from(AppError::StateUnavailable))?
+        .map_err(Into::into)
+}
+
+fn enable_system_proxy_from_app(app: &AppHandle) -> Result<SystemProxyStatus, AppError> {
+    let core = app.state::<Mutex<CoreManager>>();
+    let settings = app.state::<Mutex<NetworkSettingsRepository>>();
+    let service = app.state::<Mutex<SystemProxyService>>();
+    let coordinator = app.state::<Mutex<RuntimeCoordinator>>();
+    let phase = core
         .lock()
         .map_err(|_| AppError::StateUnavailable)?
-        .is_running()
-    {
-        return Err(AppError::SystemProxyCoreUnavailable.into());
+        .status()
+        .phase;
+    if phase == CorePhase::Stopped {
+        run_from_app(app, CoreOperation::Start)?;
+    } else if phase != CorePhase::Running {
+        return Err(AppError::SystemProxyCoreUnavailable);
     }
-    let bypass = settings
-        .lock()
-        .map_err(|_| AppError::StateUnavailable)?
-        .get()
-        .bypass;
-    Ok(service
-        .lock()
-        .map_err(|_| AppError::StateUnavailable)?
-        .enable(&bypass)?)
+    let status = {
+        let _coordinator = coordinator.lock().map_err(|_| AppError::StateUnavailable)?;
+        let bypass = settings
+            .lock()
+            .map_err(|_| AppError::StateUnavailable)?
+            .get()
+            .bypass;
+        let core = core.lock().map_err(|_| AppError::StateUnavailable)?;
+        if !core.is_running() {
+            return Err(AppError::SystemProxyCoreUnavailable);
+        }
+        let status = service
+            .lock()
+            .map_err(|_| AppError::StateUnavailable)?
+            .enable(&bypass)?;
+        if !core.is_running() {
+            return Err(AppError::SystemProxyCoreUnavailable);
+        }
+        status
+    };
+    emit_status(app, &status)?;
+    Ok(status)
 }
 
 #[tauri::command]
 pub fn disable_system_proxy(
+    app: AppHandle,
     service: State<'_, Mutex<SystemProxyService>>,
+    coordinator: State<'_, Mutex<RuntimeCoordinator>>,
 ) -> Result<SystemProxyStatus, CommandError> {
-    Ok(service
-        .lock()
-        .map_err(|_| AppError::StateUnavailable)?
-        .disable()?)
+    let status = {
+        let _coordinator = coordinator.lock().map_err(|_| AppError::StateUnavailable)?;
+        service
+            .lock()
+            .map_err(|_| AppError::StateUnavailable)?
+            .disable()?
+    };
+    emit_status(&app, &status)?;
+    Ok(status)
 }
 
 #[tauri::command]
 pub fn update_proxy_bypass(
+    app: AppHandle,
     input: UpdateProxyBypassInput,
     settings: State<'_, Mutex<NetworkSettingsRepository>>,
     service: State<'_, Mutex<SystemProxyService>>,
+    coordinator: State<'_, Mutex<RuntimeCoordinator>>,
 ) -> Result<NetworkSettingsDto, CommandError> {
-    let mut settings = settings.lock().map_err(|_| AppError::StateUnavailable)?;
-    let previous = settings.get();
-    let mut next = previous.clone();
-    next.set_bypass(input.bypass)?;
-    let mut service = service.lock().map_err(|_| AppError::StateUnavailable)?;
-    let status = service.status()?;
-    let managed = status.state == crate::system_proxy::SystemProxyState::Managed;
-    let status = if managed {
-        service.update_bypass(&next.bypass)?
-    } else {
-        status
-    };
-    if let Err(error) = settings.update(next.clone()) {
-        if managed && service.update_bypass(&previous.bypass).is_err() {
-            return Err(AppError::SystemProxyRestoreFailed.into());
+    let (next, status) = {
+        let _coordinator = coordinator.lock().map_err(|_| AppError::StateUnavailable)?;
+        let mut settings = settings.lock().map_err(|_| AppError::StateUnavailable)?;
+        let previous = settings.get();
+        let mut next = previous.clone();
+        next.set_bypass(input.bypass)?;
+        let mut service = service.lock().map_err(|_| AppError::StateUnavailable)?;
+        let status = service.status()?;
+        let managed = status.state == crate::system_proxy::SystemProxyState::Managed;
+        let status = if managed {
+            service.update_bypass(&next.bypass)?
+        } else {
+            status
+        };
+        if let Err(error) = settings.update(next.clone()) {
+            if managed && service.update_bypass(&previous.bypass).is_err() {
+                return Err(AppError::SystemProxyRestoreFailed.into());
+            }
+            return Err(error.into());
         }
-        return Err(error.into());
-    }
-    Ok(dto(&next, status))
+        (next, status)
+    };
+    let result = dto(&next, status.clone());
+    app.emit(SETTINGS_CHANGED, &result)
+        .map_err(|_| AppError::StateUnavailable)?;
+    emit_status(&app, &status)?;
+    Ok(result)
 }
 
 #[tauri::command]
@@ -158,6 +203,10 @@ where
 {
     let event_app = app.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
+        let coordinator_state = app.state::<Mutex<RuntimeCoordinator>>();
+        let _coordinator = coordinator_state
+            .lock()
+            .map_err(|_| AppError::StateUnavailable)?;
         let paths = app.state::<AppPaths>();
         let secret = app.state::<ControllerSecret>();
         let delay_jobs_state = app.state::<Mutex<DelayJobRegistry>>();

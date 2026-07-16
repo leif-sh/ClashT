@@ -15,6 +15,8 @@ use crate::{
     error::AppError,
     profile::ProfileService,
     proxy::{replay_selections, DelayJobRegistry, ProxyGroup, SelectionRepository},
+    runtime::{NetworkSettingsRepository, RuntimeCoordinator},
+    system_proxy::{emit_status, SystemProxyService},
 };
 
 const CORE_STATUS_CHANGED: &str = "core://status-changed";
@@ -235,10 +237,11 @@ impl CoreManager {
         if self
             .process
             .as_ref()
-            .is_some_and(|process| process.pid() == pid)
+            .is_none_or(|process| process.pid() != pid)
         {
-            self.process = None;
+            return None;
         }
+        self.process = None;
 
         if matches!(self.status.phase, CorePhase::Starting | CorePhase::Running) {
             self.record_error(format!("mihomo exited unexpectedly with code {code:?}"));
@@ -275,16 +278,37 @@ fn monitor_process(
                     append_core_log(&log_path, "error", message.as_bytes(), &secret);
                 }
                 CommandEvent::Terminated(payload) => {
-                    let outcome = app
-                        .state::<Mutex<CoreManager>>()
-                        .lock()
-                        .ok()
-                        .and_then(|mut manager| manager.handle_termination(pid, payload.code));
+                    let (outcome, proxy_status) = (|| {
+                        let coordinator = app.state::<Mutex<RuntimeCoordinator>>();
+                        let _coordinator = coordinator.lock().ok()?;
+                        let outcome =
+                            app.state::<Mutex<CoreManager>>().lock().ok().and_then(
+                                |mut manager| manager.handle_termination(pid, payload.code),
+                            );
+                        let proxy_status = if outcome.is_some() {
+                            app.state::<Mutex<SystemProxyService>>()
+                                .lock()
+                                .ok()
+                                .and_then(|mut service| {
+                                    service
+                                        .restore_for_lifecycle(true)
+                                        .or_else(|_| service.status())
+                                        .ok()
+                                })
+                        } else {
+                            None
+                        };
+                        Some((outcome, proxy_status))
+                    })()
+                    .unwrap_or((None, None));
                     if let Some((status, retry)) = outcome {
                         if let Ok(mut jobs) = app.state::<Mutex<DelayJobRegistry>>().lock() {
                             jobs.cancel_all();
                         }
                         let _ = app.emit(CORE_STATUS_CHANGED, status);
+                        if let Some(proxy_status) = proxy_status {
+                            let _ = emit_status(&app, &proxy_status);
+                        }
                         if let Some(attempt) = retry {
                             schedule_recovery(app.clone(), attempt);
                         }
@@ -300,7 +324,14 @@ fn monitor_process(
 fn schedule_recovery(app: AppHandle, mut attempt: u8) {
     tauri::async_runtime::spawn_blocking(move || loop {
         std::thread::sleep(Duration::from_secs(u64::from(attempt)));
-        let result = (|| -> Result<CoreStatus, AppError> {
+        let result = (|| {
+            let coordinator = app.state::<Mutex<RuntimeCoordinator>>();
+            let _coordinator = coordinator.lock().map_err(|_| AppError::StateUnavailable)?;
+            let network_settings = app
+                .state::<Mutex<NetworkSettingsRepository>>()
+                .lock()
+                .map_err(|_| AppError::StateUnavailable)?
+                .get();
             let selections = app.state::<Mutex<SelectionRepository>>();
             let profiles = app.state::<Mutex<ProfileService>>();
             let manager = app.state::<Mutex<CoreManager>>();
@@ -311,12 +342,24 @@ fn schedule_recovery(app: AppHandle, mut attempt: u8) {
             if let Some(profile_id) = profiles.active_profile_id() {
                 replay_selections(&manager, &mut selections, profile_id);
             }
-            Ok(status)
+            let proxy_status = {
+                let service_state = app.state::<Mutex<SystemProxyService>>();
+                let mut service = service_state
+                    .lock()
+                    .map_err(|_| AppError::StateUnavailable)?;
+                service
+                    .reenable_if_intended(&network_settings.bypass)
+                    .or_else(|_| service.status())?
+            };
+            Ok::<_, AppError>((status, proxy_status))
         })();
 
         if let Ok(manager) = app.state::<Mutex<CoreManager>>().lock() {
             let _ = app.emit(CORE_STATUS_CHANGED, manager.status());
             let _ = app.emit("proxy://catalog-changed", ());
+        }
+        if let Ok((_, proxy_status)) = &result {
+            let _ = emit_status(&app, proxy_status);
         }
         match result {
             Ok(_) => break,
