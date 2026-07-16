@@ -144,23 +144,126 @@ pub fn get_profile_detail(
 }
 
 #[tauri::command]
-pub fn create_subscription(
+pub async fn create_subscription(
     app: AppHandle,
     input: CreateSubscriptionInput,
-    service: State<'_, Mutex<ProfileService>>,
 ) -> Result<ProfileDto, CommandError> {
     validate_name(&input.name)?;
     validate_url(&input.source_url)?;
-    let mut service = service.lock().map_err(|_| AppError::StateUnavailable)?;
-    let record = service.create_subscription(
-        &input.name,
-        &input.source_url,
-        input.update_interval_minutes,
-        Utc::now(),
-    )?;
-    let dto = ProfileDto::from_record(record, service.active_profile_id());
-    emit_list_changed(&app)?;
-    Ok(dto)
+    let event_app = app.clone();
+    let result =
+        tauri::async_runtime::spawn_blocking(move || create_subscription_from_app(&app, input))
+            .await
+            .map_err(|_| CommandError::from(AppError::StateUnavailable))?;
+
+    result.map_err(|(id, error)| emit_operation_failed(&event_app, id, error))
+}
+
+fn create_subscription_from_app(
+    app: &AppHandle,
+    input: CreateSubscriptionInput,
+) -> Result<ProfileDto, (Option<ProfileId>, AppError)> {
+    let mut created_id = None;
+    let result = (|| {
+        let profiles = app.state::<Mutex<ProfileService>>();
+        let id = {
+            let mut profiles = profiles.lock().map_err(|_| AppError::StateUnavailable)?;
+            profiles
+                .create_subscription(
+                    &input.name,
+                    &input.source_url,
+                    input.update_interval_minutes,
+                    Utc::now(),
+                )?
+                .id
+        };
+        created_id = Some(id);
+        emit_list_changed(app)?;
+        emit_progress(app, Some(id), "downloading", 15)?;
+
+        {
+            let paths = app.state::<AppPaths>();
+            let secret = app.state::<ControllerSecret>();
+            let mut profiles = profiles.lock().map_err(|_| AppError::StateUnavailable)?;
+            profiles.refresh_and_prepare(
+                app,
+                id,
+                &paths.runtime,
+                secret.value(),
+                Utc::now(),
+                || {
+                    let _ = emit_progress(app, Some(id), "validating", 60);
+                },
+            )?;
+        }
+        emit_progress(app, Some(id), "saved", 80)?;
+
+        let coordinator = app.state::<Mutex<RuntimeCoordinator>>();
+        let _coordinator = coordinator.lock().map_err(|_| AppError::StateUnavailable)?;
+        let network_settings = app.state::<Mutex<NetworkSettingsRepository>>();
+        let selections = app.state::<Mutex<SelectionRepository>>();
+        let profiles = app.state::<Mutex<ProfileService>>();
+        let core = app.state::<Mutex<CoreManager>>();
+        let network_settings = network_settings
+            .lock()
+            .map_err(|_| AppError::StateUnavailable)?;
+        let mut selections = selections.lock().map_err(|_| AppError::StateUnavailable)?;
+        let mut profiles = profiles.lock().map_err(|_| AppError::StateUnavailable)?;
+
+        let (record, activated) = if should_auto_activate(profiles.active_profile_id()) {
+            let mut core = core.lock().map_err(|_| AppError::StateUnavailable)?;
+            let paths = app.state::<AppPaths>();
+            let secret = app.state::<ControllerSecret>();
+            let generated = profiles.generated_config_path(id)?;
+            let candidate = paths.runtime.join("candidate-active.yaml");
+            RuntimeMaterializer::materialize(
+                &generated,
+                &candidate,
+                &network_settings.get(),
+                secret.value(),
+            )?;
+            core.test_config(app, &candidate)?;
+            let record = profiles.switch_profile_candidate(
+                id,
+                &candidate,
+                &paths.active_config_file(),
+                &paths.previous_active_config_file(),
+                &mut *core,
+            )?;
+            if core.is_running() {
+                replay_selections(&core, &mut selections, id);
+            }
+            (record, true)
+        } else {
+            (profiles.get(id)?, false)
+        };
+        let active_id = profiles.active_profile_id();
+        drop(profiles);
+        drop(selections);
+        drop(network_settings);
+        drop(_coordinator);
+
+        emit_list_changed(app)?;
+        if activated {
+            app.emit(
+                ACTIVE_CHANGED,
+                ActiveChangedEvent {
+                    profile_id: id.to_string(),
+                    config_version: record.config_version,
+                },
+            )
+            .map_err(|_| AppError::StateUnavailable)?;
+            emit_progress(app, Some(id), "switched", 100)?;
+        } else {
+            emit_progress(app, Some(id), "saved", 100)?;
+        }
+        Ok(ProfileDto::from_record(record, active_id))
+    })();
+    result.map_err(|error| (created_id, error))
+}
+
+fn should_auto_activate(active_id: Option<ProfileId>) -> bool {
+    active_id.is_none()
 }
 
 #[tauri::command]
@@ -404,8 +507,8 @@ fn emit_list_changed(app: &AppHandle) -> Result<(), AppError> {
 
 #[cfg(test)]
 mod tests {
-    use super::{validate_name, validate_url, ProfileDto};
-    use crate::profile::ProfileRecord;
+    use super::{should_auto_activate, validate_name, validate_url, ProfileDto};
+    use crate::profile::{ProfileId, ProfileRecord};
     use chrono::{TimeZone, Utc};
 
     #[test]
@@ -426,5 +529,11 @@ mod tests {
         assert!(value.get("source_url").is_none());
         assert!(value.get("yaml").is_none());
         assert_eq!(value["masked_source_url"], "https://example.com/…");
+    }
+
+    #[test]
+    fn only_the_first_valid_subscription_is_automatically_activated() {
+        assert!(should_auto_activate(None));
+        assert!(!should_auto_activate(Some(ProfileId::new())));
     }
 }

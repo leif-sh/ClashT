@@ -5,6 +5,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import i18n from "../../shared/i18n";
 import type { Profile } from "../../shared/api/profiles";
+import { ProfileForm } from "./ProfileForm";
 import { ProfileList } from "./ProfileList";
 
 const profile: Profile = {
@@ -66,5 +67,16 @@ describe("ProfileList", () => {
       screen.getByRole("button", { name: "Switch to this profile" }),
     ).toBeEnabled();
     await i18n.changeLanguage("zh-CN");
+  });
+});
+
+describe("ProfileForm", () => {
+  it("prevents duplicate submissions while a profile operation is running", () => {
+    render(<ProfileForm busy onCreate={vi.fn()} onImport={vi.fn()} />);
+
+    expect(screen.getByRole("button", { name: "添加订阅" })).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "导入本地 YAML" }),
+    ).toBeDisabled();
   });
 });

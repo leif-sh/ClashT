@@ -6,8 +6,9 @@ import { useProfiles } from "../../features/profiles/useProfiles";
 export function ProfilesPage() {
   const { t } = useTranslation();
   const profiles = useProfiles();
-  const importing = profiles.progress.import;
-  const busyImport = importing !== undefined && importing.percent < 100;
+  const busyImport = Object.values(profiles.progress).some(
+    (progress) => progress.percent < 100,
+  );
 
   return (
     <section className="page profiles-page">
