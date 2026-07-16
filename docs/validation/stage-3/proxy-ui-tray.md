@@ -12,6 +12,7 @@
 ## 实现结论
 
 - Proxies 页面只读取当前活动 Profile 的真实目录；没有活动 Profile、仅 DIRECT、核心离线和无筛选结果均使用明确空状态，不生成演示节点。
+- 首次订阅提交在同一后台操作中完成创建、下载、生成和校验；仅当前没有活动 Profile 时自动激活首个有效项，且不会隐式启动核心。失败 Profile 保留供用户重试。
 - 节点选择与测速复用阶段 3 Commands。批量任务展示完成计数并支持取消，运行中禁用冲突操作。
 - Dashboard 摘要展示实际系统代理状态、运行模式、活动 Profile 和 Profile 总数，不再使用静态占位指标。
 - Proxies 快捷控制和 Settings 网络面板共享同一状态 Hook，并订阅模式、网络设置与系统代理 Event。
@@ -30,12 +31,13 @@ npm run build
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
-结果：ESLint 通过；3 个前端测试文件共 7 项测试通过；TypeScript 与 Vite 生产构建通过；117 项 Rust 库测试、3 项 Sidecar 集成测试和 1 项 Profile 热加载集成测试全部通过。
+结果：完整前端质量链通过，3 个前端测试文件共 8 项测试通过；120 项 Rust 库测试、3 项 Sidecar 集成测试和 1 项 Profile 热加载集成测试全部通过。
 
 新增覆盖包括：
 
 - 网络策略与代理操作的 Tauri Command 参数契约。
 - 托盘系统代理动作在中英文及恢复状态下给出安全、准确的下一步描述。
+- Profile 操作期间禁用添加/导入入口，避免首次订阅下载和校验期间重复提交。
 
 ## 视觉与可访问性证据
 
