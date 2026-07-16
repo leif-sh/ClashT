@@ -1,7 +1,7 @@
 # clashT 开发规划
 
-> 文档版本：0.1  
-> 更新日期：2026-06-14
+> 文档版本：0.2
+> 更新日期：2026-07-16
 > 目标平台：Windows 优先，后续支持 macOS 和 Linux  
 > 客户端许可证：GPL-3.0  
 > 代理核心：mihomo Sidecar  
@@ -373,6 +373,8 @@ trait CoreAdapter {
 - 阶段 2 通过，开发工作可以进入阶段 3。
 
 ### 阶段 3：节点、模式与系统代理
+
+详细设计：`docs/stage-3-node-mode-system-proxy-plan.md`
 
 目标：达到可日常使用的代理客户端状态。
 
