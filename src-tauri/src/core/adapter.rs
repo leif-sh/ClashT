@@ -661,6 +661,7 @@ mod tests {
             .replace("__SECRET__", secret);
         let config_path = runtime.join("active.yaml");
         fs::write(&config_path, config).unwrap();
+        let adapter = MihomoAdapter::from_config(&config_path, secret).unwrap();
 
         let child = Command::new(binary)
             .args(["-d", runtime.to_str().unwrap(), "-f"])
@@ -671,7 +672,6 @@ mod tests {
             .spawn()
             .unwrap();
         let guard = ChildGuard(child);
-        let adapter = MihomoAdapter::from_config(&config_path, secret).unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);
         while adapter.health().is_err() {
             assert!(Instant::now() < deadline, "mihomo did not become healthy");

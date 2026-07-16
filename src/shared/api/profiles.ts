@@ -4,12 +4,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 
 export type ProfileSourceKind = "subscription" | "local";
 export type ProfileStatus =
-  | "pending"
-  | "ready"
-  | "updating"
-  | "invalid"
-  | "failed"
-  | "disabled";
+  "pending" | "ready" | "updating" | "invalid" | "failed" | "disabled";
 
 export interface SubscriptionUsage {
   upload: number | null;

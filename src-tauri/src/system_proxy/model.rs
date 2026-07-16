@@ -70,4 +70,25 @@ mod tests {
         assert!(normalize_bypass(vec!["local;evil".into()]).is_err());
         assert!(normalize_bypass(vec!["line\nbreak".into()]).is_err());
     }
+
+    #[test]
+    fn accepts_unicode_and_rejects_bypass_size_limits_before_windows_writes() {
+        assert_eq!(
+            normalize_bypass(vec!["本地.example".into(), "<local>".into()]).unwrap(),
+            vec!["本地.example", "<local>"]
+        );
+        assert!(normalize_bypass(vec!["x".repeat(256)]).is_err());
+        assert!(normalize_bypass(
+            (0..129)
+                .map(|index| format!("host-{index}.local"))
+                .collect()
+        )
+        .is_err());
+        assert!(normalize_bypass(
+            (0..128)
+                .map(|index| format!("{index:03}-{}", "x".repeat(30)))
+                .collect()
+        )
+        .is_err());
+    }
 }

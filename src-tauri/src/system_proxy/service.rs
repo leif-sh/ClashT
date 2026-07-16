@@ -129,6 +129,21 @@ mod tests {
     }
 
     #[test]
+    fn repeated_enable_disable_cycles_restore_original_state_and_clear_guard() {
+        let (root, mut service, state, _fail) = setup(false);
+
+        for cycle in 0..50 {
+            service
+                .enable(&[format!("cycle-{cycle}.local"), "<local>".into()])
+                .unwrap();
+            assert_eq!(service.status().unwrap().state, SystemProxyState::Managed);
+            service.disable().unwrap();
+            assert_eq!(*state.lock().unwrap(), initial());
+            assert!(!root.path().join("proxy-guard.json").exists());
+        }
+    }
+
+    #[test]
     fn external_change_loses_ownership_without_restoring() {
         let (_root, mut service, state, _fail) = setup(false);
         service.enable(&["localhost".into()]).unwrap();
