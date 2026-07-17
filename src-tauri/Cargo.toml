@@ -4,7 +4,7 @@ version = "0.0.1"
 description = "clashT desktop client technical validation"
 authors = ["clashT Contributors"]
 edition = "2021"
-license = "GPL-3.0"
+license = "GPL-3.0-only"
 
 [lib]
 name = "clasht_lib"

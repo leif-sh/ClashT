@@ -25,6 +25,8 @@
   },
   "bundle": {
     "active": true,
+    "license": "GPL-3.0-only",
+    "licenseFile": "../LICENSE",
     "targets": "all",
     "icon": ["icons/icon.ico", "icons/icon.png"],
     "externalBin": ["binaries/mihomo"]
