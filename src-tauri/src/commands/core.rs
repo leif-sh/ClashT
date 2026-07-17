@@ -3,6 +3,7 @@ use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::{
+    app_update::ensure_mutations_allowed,
     core::{CoreManager, CoreStatus},
     error::{AppError, CommandError},
     monitoring::MonitoringSupervisor,
@@ -29,16 +30,19 @@ pub fn get_core_status(manager: State<'_, Mutex<CoreManager>>) -> Result<CoreSta
 
 #[tauri::command]
 pub async fn start_core(app: AppHandle) -> Result<CoreStatus, CommandError> {
+    ensure_mutations_allowed(&app)?;
     run_async(app, CoreOperation::Start).await
 }
 
 #[tauri::command]
 pub async fn stop_core(app: AppHandle) -> Result<CoreStatus, CommandError> {
+    ensure_mutations_allowed(&app)?;
     run_async(app, CoreOperation::Stop).await
 }
 
 #[tauri::command]
 pub async fn restart_core(app: AppHandle) -> Result<CoreStatus, CommandError> {
+    ensure_mutations_allowed(&app)?;
     run_async(app, CoreOperation::Restart).await
 }
 

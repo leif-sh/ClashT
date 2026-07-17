@@ -5,8 +5,9 @@ use std::{
     path::Path,
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc, Mutex,
+        Arc, Condvar, Mutex,
     },
+    time::{Duration, Instant},
 };
 
 use chrono::Utc;
@@ -41,12 +42,14 @@ pub struct DiagnosticProgressDto {
 
 pub struct DiagnosticExportRegistry {
     tasks: Mutex<HashMap<Uuid, Arc<AtomicBool>>>,
+    changed: Condvar,
 }
 
 impl Default for DiagnosticExportRegistry {
     fn default() -> Self {
         Self {
             tasks: Mutex::new(HashMap::new()),
+            changed: Condvar::new(),
         }
     }
 }
@@ -74,7 +77,32 @@ impl DiagnosticExportRegistry {
     pub fn finish(&self, id: Uuid) {
         if let Ok(mut tasks) = self.tasks.lock() {
             tasks.remove(&id);
+            self.changed.notify_all();
         }
+    }
+
+    pub(crate) fn cancel_all_and_wait(&self, timeout: Duration) -> Result<(), AppError> {
+        let deadline = Instant::now() + timeout;
+        let mut tasks = self.tasks.lock().map_err(|_| AppError::StateUnavailable)?;
+        for cancel in tasks.values() {
+            cancel.store(true, Ordering::Release);
+        }
+
+        while !tasks.is_empty() {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err(AppError::UpdateDiagnosticCleanupTimeout);
+            }
+            let (next, wait) = self
+                .changed
+                .wait_timeout(tasks, remaining)
+                .map_err(|_| AppError::StateUnavailable)?;
+            tasks = next;
+            if wait.timed_out() && !tasks.is_empty() {
+                return Err(AppError::UpdateDiagnosticCleanupTimeout);
+            }
+        }
+        Ok(())
     }
 }
 

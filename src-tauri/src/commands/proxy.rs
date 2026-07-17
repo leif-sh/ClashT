@@ -13,6 +13,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use uuid::Uuid;
 
 use crate::{
+    app_update::ensure_mutations_allowed,
     core::{adapter::RuntimeCoreAdapter, CoreManager},
     error::{AppError, CommandError},
     profile::{ProfileId, ProfileService},
@@ -102,6 +103,7 @@ pub(crate) async fn select_proxy(
     app: AppHandle,
     input: SelectProxyInput,
 ) -> Result<SelectionResult, CommandError> {
+    ensure_mutations_allowed(&app)?;
     let profile_id =
         ProfileId::from_str(&input.profile_id).map_err(|_| AppError::ProfileNotFound)?;
     validate_identifier(&input.group)?;
@@ -165,6 +167,7 @@ pub(crate) async fn test_proxy_delay(
     app: AppHandle,
     input: TestProxyDelayInput,
 ) -> Result<DelayResultDto, CommandError> {
+    ensure_mutations_allowed(&app)?;
     let profile_id =
         ProfileId::from_str(&input.profile_id).map_err(|_| AppError::ProfileNotFound)?;
     validate_identifier(&input.node)?;
@@ -205,6 +208,7 @@ pub(crate) async fn start_delay_test(
     app: AppHandle,
     input: StartDelayTestInput,
 ) -> Result<DelayJobDto, CommandError> {
+    ensure_mutations_allowed(&app)?;
     let profile_id =
         ProfileId::from_str(&input.profile_id).map_err(|_| AppError::ProfileNotFound)?;
     if let Some(group) = &input.group {
@@ -286,6 +290,7 @@ pub(crate) async fn start_delay_test(
 
 #[tauri::command]
 pub(crate) fn cancel_delay_test(app: AppHandle, job_id: String) -> Result<(), CommandError> {
+    ensure_mutations_allowed(&app)?;
     let job_id = Uuid::parse_str(&job_id).map_err(|_| AppError::DelayJobNotFound)?;
     app.state::<Mutex<DelayJobRegistry>>()
         .lock()

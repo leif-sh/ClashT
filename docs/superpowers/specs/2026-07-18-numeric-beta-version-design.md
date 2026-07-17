@@ -1,7 +1,7 @@
 # clashT 数字 Beta 版本契约设计
 
 > 日期：2026-07-18
-> 状态：已批准，等待文档复核
+> 状态：已批准并实现
 
 ## 背景
 
@@ -31,7 +31,7 @@ clashT 阶段六原计划使用 `0.1.0-beta.1`。真实 Windows x64 签名构建
 
 ## 发布与更新行为
 
-- MSI、NSIS、updater 压缩包、签名和 `latest.json` 使用同一个应用版本，不设置独立 WiX 版本映射。
+- MSI、NSIS、两个安装器的同名 updater 签名和 `latest.json` 使用同一个应用版本，不设置独立 WiX 版本映射。
 - `latest.json.version` 保持 `MAJOR.MINOR.PATCH-N`，由 Tauri Updater 按 SemVer 比较。
 - 固定端点仍为 `https://github.com/leif-sh/clashT/releases/download/beta-channel/latest.json`。
 - 版本化 Release 仍为 GitHub Prerelease；`beta-channel` 仍只承载滚动更新清单。
@@ -48,4 +48,4 @@ clashT 阶段六原计划使用 `0.1.0-beta.1`。真实 Windows x64 签名构建
 - 为旧格式 `v0.1.0-beta.1`、零、前导零、超过 `65535`、缺失 `v` 和版本不一致添加拒绝测试。
 - 更新发布资产与 `latest.json` 测试夹具。
 - 执行前端检查、Node 发布契约、Rust 检查和 GitHub Actions 语义检查。
-- 使用真实 Tauri 私钥完成 Windows x64 签名构建，要求 MSI、NSIS、两个 updater 归档及对应 `.sig` 均存在。
+- 使用真实 Tauri 私钥完成 Windows x64 签名构建，要求 MSI、NSIS 及各自同名 `.sig` 均存在。

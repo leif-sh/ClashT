@@ -156,6 +156,22 @@ pub enum AppError {
     #[error("structured log storage is unavailable")]
     #[allow(dead_code)]
     LogStorageUnavailable,
+    #[error("an update operation is already in progress")]
+    UpdateInProgress,
+    #[error("the update version is invalid")]
+    UpdateVersionInvalid,
+    #[error("the update version must be newer than the running version")]
+    UpdateVersionNotNewer,
+    #[error("the update install state is invalid")]
+    UpdateStateInvalid,
+    #[error("diagnostic export cleanup timed out")]
+    UpdateDiagnosticCleanupTimeout,
+    #[error("the system proxy could not be restored for update installation")]
+    UpdateProxyRestoreFailed,
+    #[error("mihomo could not be stopped for update installation")]
+    UpdateCoreStopFailed,
+    #[error("the runtime could not be restored after update preparation failed")]
+    UpdateRecoveryFailed,
 }
 
 #[derive(Debug, Serialize)]
@@ -237,6 +253,14 @@ impl From<AppError> for CommandError {
             AppError::DiagnosticExportInProgress => "diagnostic_export_in_progress",
             AppError::DiagnosticSizeLimit => "diagnostic_size_limit",
             AppError::LogStorageUnavailable => "log_storage_unavailable",
+            AppError::UpdateInProgress => "update_in_progress",
+            AppError::UpdateVersionInvalid => "update_version_invalid",
+            AppError::UpdateVersionNotNewer => "update_version_not_newer",
+            AppError::UpdateStateInvalid => "update_state_invalid",
+            AppError::UpdateDiagnosticCleanupTimeout => "update_diagnostic_cleanup_timeout",
+            AppError::UpdateProxyRestoreFailed => "update_proxy_restore_failed",
+            AppError::UpdateCoreStopFailed => "update_core_stop_failed",
+            AppError::UpdateRecoveryFailed => "update_recovery_failed",
         };
 
         let message = match &error {
@@ -360,6 +384,9 @@ mod tests {
 
         assert_eq!(error.code, "core_already_stopped");
         assert_eq!(error.message, "core is already stopped");
+
+        let recovery = CommandError::from(AppError::UpdateRecoveryFailed);
+        assert_eq!(recovery.code, "update_recovery_failed");
     }
 
     #[test]

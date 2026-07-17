@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::{
+    app_update::ensure_mutations_allowed,
     core::CoreManager,
     error::{AppError, CommandError},
     monitoring::MonitoringSupervisor,
@@ -149,6 +150,7 @@ pub async fn create_subscription(
     app: AppHandle,
     input: CreateSubscriptionInput,
 ) -> Result<ProfileDto, CommandError> {
+    ensure_mutations_allowed(&app)?;
     validate_name(&input.name)?;
     validate_url(&input.source_url)?;
     let event_app = app.clone();
@@ -273,6 +275,7 @@ pub fn update_subscription(
     input: UpdateSubscriptionInput,
     service: State<'_, Mutex<ProfileService>>,
 ) -> Result<ProfileDto, CommandError> {
+    ensure_mutations_allowed(&app)?;
     validate_url(&input.source_url)?;
     let id = parse_id(&input.id)?;
     let mut service = service.lock().map_err(|_| AppError::StateUnavailable)?;
@@ -292,6 +295,7 @@ pub async fn import_local_profile(
     app: AppHandle,
     input: ImportLocalProfileInput,
 ) -> Result<ProfileDto, CommandError> {
+    ensure_mutations_allowed(&app)?;
     validate_name(&input.name)?;
     let path = PathBuf::from(input.path);
     run_blocking(app, None, move |app, service| {
@@ -312,6 +316,7 @@ pub fn rename_profile(
     input: RenameProfileInput,
     service: State<'_, Mutex<ProfileService>>,
 ) -> Result<ProfileDto, CommandError> {
+    ensure_mutations_allowed(&app)?;
     validate_name(&input.name)?;
     let id = parse_id(&input.id)?;
     let mut service = service.lock().map_err(|_| AppError::StateUnavailable)?;
@@ -328,6 +333,7 @@ pub fn delete_profile(
     service: State<'_, Mutex<ProfileService>>,
     selections: State<'_, Mutex<SelectionRepository>>,
 ) -> Result<(), CommandError> {
+    ensure_mutations_allowed(&app)?;
     let id = parse_id(&id)?;
     let delay_jobs = app.state::<Mutex<DelayJobRegistry>>();
     let mut delay_jobs = delay_jobs.lock().map_err(|_| AppError::StateUnavailable)?;
@@ -343,6 +349,7 @@ pub fn delete_profile(
 
 #[tauri::command]
 pub async fn refresh_profile(app: AppHandle, id: String) -> Result<ProfileDto, CommandError> {
+    ensure_mutations_allowed(&app)?;
     let id = parse_id(&id)?;
     run_blocking(app, Some(id), move |app, service| {
         emit_progress(app, Some(id), "downloading", 15)?;
@@ -359,6 +366,7 @@ pub async fn refresh_profile(app: AppHandle, id: String) -> Result<ProfileDto, C
 
 #[tauri::command]
 pub async fn switch_profile(app: AppHandle, id: String) -> Result<ProfileDto, CommandError> {
+    ensure_mutations_allowed(&app)?;
     let id = parse_id(&id)?;
     let event_app = app.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {

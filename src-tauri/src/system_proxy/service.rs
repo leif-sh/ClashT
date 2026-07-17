@@ -241,6 +241,10 @@ mod tests {
 }
 
 impl SystemProxyService {
+    pub(crate) fn intended_enabled(&self) -> bool {
+        self.intended_enabled
+    }
+
     pub(crate) fn new(
         repository: ProxyGuardRepository,
         backend: Box<dyn WindowsProxyBackend>,

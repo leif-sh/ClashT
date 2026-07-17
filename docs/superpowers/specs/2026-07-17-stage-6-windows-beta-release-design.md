@@ -8,15 +8,15 @@
 
 阶段 4 已完成监控与诊断能力，当前应用版本仍为 `0.0.1`，尚未接入 Tauri Updater，也没有标签触发的 GitHub Releases 发布流水线。阶段 6 首个增量以 Windows x64 Beta 为目标，建立从版本标记到用户完成应用内升级的完整、可追溯发布闭环。
 
-完成后，维护者推送形如 `v0.1.0-beta.1` 的 Git 标签，GitHub Actions 自动完成版本校验、质量检查、Windows x64 构建、更新签名、供应链材料生成和 GitHub Prerelease 发布。已安装的 clashT 可以发现该 Beta、展示发布信息，并在用户确认后下载、安装和重启。
+完成后，维护者推送形如 `v0.1.0-1` 的 Git 标签，GitHub Actions 自动完成版本校验、质量检查、Windows x64 构建、更新签名、供应链材料生成和 GitHub Prerelease 发布。已安装的 clashT 可以发现该 Beta、展示发布信息，并在用户确认后下载、安装和重启。
 
 ## 2. 范围
 
 ### 2.1 本阶段包含
 
 - Git 标签触发的 Windows x64 GitHub Actions 发布流水线。
-- NSIS、MSI 和 Tauri updater 产物构建。
-- 使用 Ed25519 更新密钥签署 updater 产物。
+- 构建 NSIS 与 MSI；Tauri v2 直接复用两个安装器作为 updater 载荷。
+- 使用 Ed25519 更新密钥为两个安装器生成同名 `.sig`。
 - GitHub Prerelease 及其更新清单、签名、哈希和合规材料。
 - 启动后单次静默检查和设置页手动检查。
 - 更新版本、发布说明、下载进度、确认安装和错误恢复界面。
@@ -44,16 +44,16 @@
 
 ## 4. 发布架构
 
-Git 标签 `v<semver>` 是唯一自动发布入口，其中首个增量只接受带预发布标识的语义化版本，例如 `v0.1.0-beta.1`。
+Git 标签 `v<semver>` 是唯一自动发布入口，其中首个增量只接受带预发布标识的语义化版本，例如 `v0.1.0-1`。
 
 发布流水线按以下顺序运行：
 
-1. 校验标签格式，以及标签与 `package.json`、`src-tauri/Cargo.toml`、`src-tauri/tauri.conf.json` 中版本的一致性。
+1. 校验标签格式，以及标签与 npm、Cargo、Tauri 三个声明文件及两个锁文件中版本的一致性。
 2. 执行前端格式化检查、lint、测试和生产构建。
 3. 执行 Rust 格式化检查、clippy 和测试。
 4. 执行依赖、许可证和供应链检查。
-5. 在 Windows x64 Runner 构建 NSIS、MSI 和 updater 产物。
-6. 使用 GitHub Secrets 中的 Ed25519 私钥签署 updater 产物。
+5. 在 Windows x64 Runner 构建同时作为 updater 载荷的 NSIS 与 MSI。
+6. 使用 GitHub Secrets 中的 Ed25519 私钥为两个安装器生成同名 `.sig`。
 7. 生成 SHA-256、SBOM、第三方许可证和发布元数据。
 8. 创建 GitHub Prerelease，并上传完整资产。
 9. 校验 Release 资产集合和更新清单引用的文件均存在。
@@ -64,8 +64,8 @@ GitHub Actions 仅在发布任务中授予 `contents: write`；普通验证任�
 
 ### 5.1 版本规则
 
-- 标签格式为 `vMAJOR.MINOR.PATCH-beta.N`。
-- 标签版本必须与三个项目版本源完全一致。
+- 标签格式为 `vMAJOR.MINOR.PATCH-N`。
+- 标签版本必须与五个项目版本源完全一致。
 - Beta 流水线拒绝无预发布标识的标签。
 - 更新器拒绝安装低于或等于当前版本的 Release。
 - 版本一致性校验必须在耗时构建前失败。
@@ -76,7 +76,7 @@ GitHub Actions 仅在发布任务中授予 `contents: write`；普通验证任�
 
 - Windows x64 NSIS 安装包。
 - Windows x64 MSI 安装包。
-- Tauri updater 文件及其签名。
+- 作为 Tauri v2 updater 载荷的 MSI、NSIS 及各自同名 `.sig`。
 - `latest.json` 更新清单。
 - 所有可分发二进制的 SHA-256 文件。
 - SBOM。
@@ -237,7 +237,7 @@ Beta Release 必须能够关联到对应完整源码。发布资产或 Release �
 - Prettier 检查、ESLint、Vitest 和前端生产构建。
 - `cargo fmt --check`、`cargo clippy` 和 Rust 测试。
 - 依赖、许可证与安全检查。
-- Windows x64 MSI、NSIS 和 updater 产物构建。
+- Windows x64 MSI、NSIS 及各自同名 updater 签名构建。
 - Release 资产集合校验。
 
 ### 12.5 人工发布门禁

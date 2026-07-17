@@ -27,6 +27,7 @@ const JITTER_PERCENT: u64 = 20;
 
 pub(crate) struct ProfileScheduler {
     cancelled: Arc<AtomicBool>,
+    paused: Arc<AtomicBool>,
     cancel_notify: Arc<tokio::sync::Notify>,
 }
 
@@ -34,11 +35,15 @@ impl ProfileScheduler {
     pub(crate) fn start(app: AppHandle) -> Self {
         let cancelled = Arc::new(AtomicBool::new(false));
         let task_cancelled = cancelled.clone();
+        let paused = Arc::new(AtomicBool::new(false));
+        let task_paused = paused.clone();
         let cancel_notify = Arc::new(tokio::sync::Notify::new());
         let task_notify = cancel_notify.clone();
         tauri::async_runtime::spawn(async move {
             while !task_cancelled.load(Ordering::Acquire) {
-                run_due_batch(app.clone()).await;
+                if !task_paused.load(Ordering::Acquire) {
+                    run_due_batch(app.clone(), task_paused.clone()).await;
+                }
                 if tokio::time::timeout(POLL_INTERVAL, task_notify.notified())
                     .await
                     .is_ok()
@@ -49,8 +54,17 @@ impl ProfileScheduler {
         });
         Self {
             cancelled,
+            paused,
             cancel_notify,
         }
+    }
+
+    pub(crate) fn pause(&self) {
+        self.paused.store(true, Ordering::Release);
+    }
+
+    pub(crate) fn resume(&self) {
+        self.paused.store(false, Ordering::Release);
     }
 }
 
@@ -61,7 +75,7 @@ impl Drop for ProfileScheduler {
     }
 }
 
-async fn run_due_batch(app: AppHandle) {
+async fn run_due_batch(app: AppHandle, paused: Arc<AtomicBool>) {
     let ids = {
         let service = app.state::<Mutex<ProfileService>>();
         let result = match service.lock() {
@@ -73,9 +87,15 @@ async fn run_due_batch(app: AppHandle) {
 
     // 每轮串行处理有限批次，避免应用启动时同时下载所有过期订阅。
     for id in due_batch(ids) {
+        if paused.load(Ordering::Acquire) {
+            break;
+        }
         let worker_app = app.clone();
-        let _ = tauri::async_runtime::spawn_blocking(move || run_scheduled_update(&worker_app, id))
-            .await;
+        let worker_paused = paused.clone();
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            run_scheduled_update(&worker_app, id, &worker_paused)
+        })
+        .await;
     }
 }
 
@@ -83,7 +103,7 @@ fn due_batch(ids: Vec<ProfileId>) -> Vec<ProfileId> {
     ids.into_iter().take(2).collect()
 }
 
-fn run_scheduled_update(app: &AppHandle, id: ProfileId) {
+fn run_scheduled_update(app: &AppHandle, id: ProfileId, paused: &AtomicBool) {
     let _ = app.emit(
         "profile://update-progress",
         ScheduledProgressEvent {
@@ -96,6 +116,9 @@ fn run_scheduled_update(app: &AppHandle, id: ProfileId) {
     let result = (|| -> Result<(), AppError> {
         let coordinator = app.state::<Mutex<RuntimeCoordinator>>();
         let _coordinator = coordinator.lock().map_err(|_| AppError::StateUnavailable)?;
+        if paused.load(Ordering::Acquire) {
+            return Ok(());
+        }
         let delay_jobs = app.state::<Mutex<DelayJobRegistry>>();
         let mut delay_jobs = delay_jobs.lock().map_err(|_| AppError::StateUnavailable)?;
         delay_jobs.cancel_profile(id);
@@ -298,6 +321,7 @@ mod tests {
         let cancelled = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let scheduler = ProfileScheduler {
             cancelled: cancelled.clone(),
+            paused: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             cancel_notify: Arc::new(tokio::sync::Notify::new()),
         };
         drop(scheduler);

@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::{
+    app_update::ensure_mutations_allowed,
     commands::core::{run_from_app, CoreOperation},
     core::{CoreManager, CorePhase},
     error::{AppError, CommandError},
@@ -64,6 +65,7 @@ pub fn get_network_status(
 
 #[tauri::command]
 pub async fn enable_system_proxy(app: AppHandle) -> Result<SystemProxyStatus, CommandError> {
+    ensure_mutations_allowed(&app)?;
     tauri::async_runtime::spawn_blocking(move || enable_system_proxy_from_app(&app))
         .await
         .map_err(|_| CommandError::from(AppError::StateUnavailable))?
@@ -111,6 +113,7 @@ pub(crate) fn enable_system_proxy_from_app(app: &AppHandle) -> Result<SystemProx
 
 #[tauri::command]
 pub async fn disable_system_proxy(app: AppHandle) -> Result<SystemProxyStatus, CommandError> {
+    ensure_mutations_allowed(&app)?;
     tauri::async_runtime::spawn_blocking(move || disable_system_proxy_from_app(&app))
         .await
         .map_err(|_| CommandError::from(AppError::StateUnavailable))?
@@ -141,6 +144,7 @@ pub fn update_proxy_bypass(
     service: State<'_, Mutex<SystemProxyService>>,
     coordinator: State<'_, Mutex<RuntimeCoordinator>>,
 ) -> Result<NetworkSettingsDto, CommandError> {
+    ensure_mutations_allowed(&app)?;
     let (next, status) = {
         let _coordinator = coordinator.lock().map_err(|_| AppError::StateUnavailable)?;
         let mut settings = settings.lock().map_err(|_| AppError::StateUnavailable)?;
@@ -175,6 +179,7 @@ pub async fn set_runtime_mode(
     app: AppHandle,
     input: SetRuntimeModeInput,
 ) -> Result<NetworkSettingsDto, CommandError> {
+    ensure_mutations_allowed(&app)?;
     let mode = match input.mode.as_str() {
         "rule" => RuntimeMode::Rule,
         "global" => RuntimeMode::Global,
@@ -189,6 +194,7 @@ pub async fn set_allow_lan(
     app: AppHandle,
     input: SetAllowLanInput,
 ) -> Result<NetworkSettingsDto, CommandError> {
+    ensure_mutations_allowed(&app)?;
     if input.allow_lan && !input.confirmed {
         return Err(AppError::LanConfirmationRequired.into());
     }

@@ -4,6 +4,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use uuid::Uuid;
 
 use crate::{
+    app_update::ensure_mutations_allowed,
     core::CoreManager,
     diagnostics::{
         self, DiagnosticExportRegistry, DiagnosticExportTaskDto, DiagnosticPreviewDto,
@@ -27,6 +28,7 @@ pub fn export_diagnostic_bundle(
     app: AppHandle,
     destination: String,
 ) -> Result<DiagnosticExportTaskDto, CommandError> {
+    ensure_mutations_allowed(&app)?;
     if destination.chars().any(char::is_control) || destination.len() > 32_768 {
         return Err(AppError::DiagnosticDestinationInvalid.into());
     }

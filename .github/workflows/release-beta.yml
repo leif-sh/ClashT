@@ -1,0 +1,207 @@
+name: Windows x64 Beta Release
+
+on:
+  push:
+    tags: ["v*-*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: beta-release
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: windows-latest
+    steps:
+      # actions/checkout v6.0.2
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5442ce83a9
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # actions/setup-node v7.0.0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 24.14.0
+          cache: npm
+      - run: rustup target add x86_64-pc-windows-msvc
+      - run: npm ci
+      - name: Validate tag and version contract
+        run: npm run release:version
+      - name: Require the tagged commit on master
+        shell: pwsh
+        run: |
+          git fetch origin master
+          git merge-base --is-ancestor $env:GITHUB_SHA origin/master
+          if ($LASTEXITCODE -ne 0) { throw "tagged commit is not reachable from origin/master" }
+      - run: npm run release:test
+      - run: npm run check
+      - run: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
+      - run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --all-features --target x86_64-pc-windows-msvc -- -D warnings
+      - run: cargo test --manifest-path src-tauri/Cargo.toml --target x86_64-pc-windows-msvc
+
+  build-verify-publish:
+    needs: validate
+    runs-on: windows-latest
+    environment: beta-release
+    permissions:
+      contents: write
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+    steps:
+      # actions/checkout v6.0.2
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5442ce83a9
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # actions/setup-node v7.0.0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 24.14.0
+          cache: npm
+      - run: rustup target add x86_64-pc-windows-msvc
+      - run: npm ci
+      - name: Require external release inputs
+        shell: pwsh
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:TAURI_SIGNING_PRIVATE_KEY)) { throw "TAURI_SIGNING_PRIVATE_KEY is missing" }
+          if (-not (Test-Path -LiteralPath LICENSE -PathType Leaf)) { throw "repository LICENSE is missing" }
+      - name: Refuse a conflicting published release
+        shell: pwsh
+        run: |
+          $releaseJson = gh release view $env:GITHUB_REF_NAME --json isDraft 2>$null
+          if ($LASTEXITCODE -ne 0) {
+            $release = $null
+            $global:LASTEXITCODE = 0
+          } else {
+            $release = $releaseJson | ConvertFrom-Json
+          }
+          if ($release -and -not $release.isDraft) { throw "a published release already exists for this tag" }
+      - name: Capture the current Beta channel baseline
+        shell: pwsh
+        run: |
+          $baseline = '0.0.0'
+          New-Item -ItemType Directory -Path prior-channel -Force | Out-Null
+          gh release download beta-channel --pattern latest.json --dir prior-channel 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            $baseline = (Get-Content -Raw -LiteralPath prior-channel/latest.json | ConvertFrom-Json).version
+            node -e "const semver=require('semver'); if (!semver.valid(process.argv[1])) process.exit(1)" $baseline
+            if ($LASTEXITCODE -ne 0) { throw 'the existing Beta channel version is invalid' }
+          } else {
+            $global:LASTEXITCODE = 0
+          }
+          "RELEASE_BASELINE_VERSION=$baseline" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Build signed MSI and NSIS Draft
+        id: tauri
+        # tauri-apps/tauri-action action-v1.0.0
+        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: clashT __VERSION__ Beta
+          releaseBody: |
+            Windows x64 Beta. This build is not Authenticode-signed, so Windows may show an Unknown Publisher warning.
+            The Tauri updater signature verifies update integrity and is not Windows code signing.
+          releaseDraft: true
+          prerelease: true
+          generateReleaseNotes: true
+          uploadUpdaterJson: true
+          uploadUpdaterSignatures: true
+          updaterJsonPreferNsis: true
+          args: --target x86_64-pc-windows-msvc
+      - name: Download and inspect Draft assets
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path release-work -Force | Out-Null
+          gh release download $env:GITHUB_REF_NAME --dir release-work
+      - name: Generate npm notices and SBOM
+        shell: pwsh
+        run: |
+          node scripts/release/generate-npm-notices.mjs release-work
+          npm sbom --sbom-format cyclonedx | Set-Content -LiteralPath release-work/sbom-npm.cdx.json -Encoding utf8
+      - name: Generate Rust supply-chain materials
+        shell: pwsh
+        run: |
+          cargo install cargo-deny --version 0.18.5 --locked
+          cargo install cargo-cyclonedx --version 0.5.7 --locked
+          cargo install cargo-about --version 0.8.2 --locked --features cli
+          cargo deny check --manifest-path src-tauri/Cargo.toml
+          cargo cyclonedx --manifest-path src-tauri/Cargo.toml --format json --target x86_64-pc-windows-msvc
+          Move-Item -LiteralPath src-tauri/bom.json -Destination release-work/sbom-rust.cdx.json
+          cargo about generate --manifest-path src-tauri/Cargo.toml about.hbs | Set-Content -LiteralPath release-work/THIRD-PARTY-RUST.html -Encoding utf8
+      - name: Generate source and hash materials
+        shell: pwsh
+        run: |
+          Copy-Item -LiteralPath LICENSE -Destination release-work/LICENSE
+          $tag = $env:GITHUB_REF_NAME
+          $sha = $env:GITHUB_SHA
+          @"
+          # Source for clashT $tag
+
+          Commit: $sha
+
+          - Source archive: https://github.com/leif-sh/clashT/archive/refs/tags/$tag.tar.gz
+          - Rebuild with Node 24.14.0, the checked-in npm/Cargo lockfiles, and `npm run tauri build -- --target x86_64-pc-windows-msvc`.
+          - Bundled mihomo source: https://github.com/MetaCubeX/mihomo/releases/tag/v1.19.27
+          - mihomo is distributed under GPL-3.0; see its upstream license.
+          - This Beta is not Authenticode-signed.
+          "@ | Set-Content -LiteralPath release-work/SOURCE.md -Encoding utf8
+          Get-ChildItem -LiteralPath release-work -File | Where-Object Name -NotIn @('SHA256SUMS.txt','release-metadata.json') | Sort-Object Name | ForEach-Object {
+            "{0}  {1}" -f (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name
+          } | Set-Content -LiteralPath release-work/SHA256SUMS.txt -Encoding ascii
+      - name: Generate release metadata
+        shell: pwsh
+        env:
+          RELEASE_BUILT_AT: ${{ github.event.head_commit.timestamp }}
+          RUNNER_IMAGE: ${{ runner.os }}-${{ runner.arch }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:RELEASE_BUILT_AT)) { $env:RELEASE_BUILT_AT = (Get-Date).ToUniversalTime().ToString('o') }
+          $env:RELEASE_NODE_VERSION = node --version
+          $env:RELEASE_NPM_VERSION = npm --version
+          $env:RELEASE_RUST_VERSION = rustc --version
+          $env:RELEASE_TAURI_CLI_VERSION = node -p "require('./node_modules/@tauri-apps/cli/package.json').version"
+          $assets = Get-ChildItem -LiteralPath release-work -File | Where-Object Name -NotIn @('release-metadata.json') | ForEach-Object {
+            [ordered]@{ name = $_.Name; size = $_.Length; sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() }
+          }
+          $assets | ConvertTo-Json | Set-Content -LiteralPath release-assets.json -Encoding utf8
+          node scripts/release/generate-release-metadata.mjs release-assets.json release-work/release-metadata.json
+      - name: Upload compliance assets to Draft
+        shell: pwsh
+        run: gh release upload $env:GITHUB_REF_NAME release-work/* --clobber
+      - name: Verify complete remote Draft
+        shell: pwsh
+        run: |
+          $local = Get-ChildItem -LiteralPath release-work -File | Select-Object -ExpandProperty Name
+          $remote = gh release view $env:GITHUB_REF_NAME --json assets --jq '.assets[].name'
+          $local | ConvertTo-Json | Set-Content -LiteralPath local-assets.json -Encoding utf8
+          $remote | ConvertTo-Json | Set-Content -LiteralPath remote-assets.json -Encoding utf8
+          $latest = Get-Content -Raw -LiteralPath release-work/latest.json | ConvertFrom-Json
+          $refs = @($latest.platforms.PSObject.Properties | Where-Object Name -EQ 'windows-x86_64' | ForEach-Object { Split-Path ([uri]$_.Value.url).AbsolutePath -Leaf })
+          $refs | ConvertTo-Json | Set-Content -LiteralPath latest-refs.json -Encoding utf8
+          $signatureMap = [ordered]@{}
+          foreach ($name in $refs) { $signatureMap[$name] = (Get-Content -Raw -LiteralPath (Join-Path release-work "$name.sig")).Trim() }
+          [ordered]@{ assets = @($local); signatures = $signatureMap } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath latest-contract.json -Encoding utf8
+          node scripts/release/validate-latest-json.mjs release-work/latest.json latest-contract.json $env:GITHUB_REF_NAME $env:RELEASE_BASELINE_VERSION
+          node scripts/release/validate-release-assets.mjs local-assets.json remote-assets.json latest-refs.json
+      - name: Publish immutable versioned Prerelease
+        shell: pwsh
+        run: gh release edit $env:GITHUB_REF_NAME --draft=false --prerelease
+      - name: Publish Beta channel pointer only after version verification
+        shell: pwsh
+        run: |
+          gh release view beta-channel *> $null
+          if ($LASTEXITCODE -ne 0) { gh release create beta-channel --prerelease --title 'clashT Beta channel' --notes 'Rolling updater manifest for verified clashT Beta releases.' }
+          [ordered]@{ version = (Get-Content -Raw release-work/latest.json | ConvertFrom-Json).version; tag = $env:GITHUB_REF_NAME; sha256 = (Get-FileHash release-work/latest.json -Algorithm SHA256).Hash.ToLowerInvariant() } | ConvertTo-Json | Set-Content channel-metadata.json -Encoding utf8
+          gh release upload beta-channel release-work/latest.json channel-metadata.json --clobber
+      - name: Verify fixed Beta endpoint
+        shell: pwsh
+        run: |
+          $expected = (Get-FileHash release-work/latest.json -Algorithm SHA256).Hash
+          for ($attempt = 1; $attempt -le 5; $attempt++) {
+            Invoke-WebRequest -Uri "https://github.com/leif-sh/clashT/releases/download/beta-channel/latest.json?attempt=$attempt" -OutFile channel-latest.json
+            if ((Get-FileHash channel-latest.json -Algorithm SHA256).Hash -eq $expected) { exit 0 }
+            Start-Sleep -Seconds 3
+          }
+          throw 'Beta channel manifest hash mismatch'

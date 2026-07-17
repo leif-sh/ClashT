@@ -13,12 +13,12 @@
 
 阶段 6 首个增量采用以下关键方案：
 
-1. 首个发布版本为 `0.1.0-beta.1`，标签格式固定为 `vMAJOR.MINOR.PATCH-beta.N`。标签、`package.json`、`src-tauri/Cargo.toml` 和 `src-tauri/tauri.conf.json` 的版本必须完全一致。
-2. GitHub Actions 只由 `v*-beta.*` 标签触发发布，不提供会绕过标签与版本校验的手动发布入口。
+1. 首个发布版本为 `0.1.0-1`，标签格式固定为 `vMAJOR.MINOR.PATCH-N`。标签、`package.json`、`src-tauri/Cargo.toml` 和 `src-tauri/tauri.conf.json` 的版本必须完全一致。
+2. GitHub Actions 只由 `v*-*` 标签触发发布，不提供会绕过标签与版本校验的手动发布入口。
 3. 每个 Beta 版本先创建 GitHub Draft Release，在所有资产和清单校验通过后再公开为 Prerelease；不允许不完整资产先对客户端可见。
 4. 每个版本使用不可变的版本化 Prerelease。另建永久 `beta-channel` Prerelease，仅托管滚动 `latest.json`，解决 GitHub `releases/latest` 不选择 Prerelease 的通道发现问题。
 5. Tauri Updater 端点固定为 `https://github.com/leif-sh/clashT/releases/download/beta-channel/latest.json`。客户端不接受用户输入、Profile 数据或运行时参数提供的更新地址。
-6. 使用官方 Tauri Updater，版本至少为 `2.10.0`，以识别包含安装器类型的 Windows updater 清单键。NSIS 与 MSI 均发布，通用 Windows 回退项优先 NSIS。
+6. 使用官方 Tauri Updater。NSIS 与 MSI 均发布并签名，但单架构 `latest.json` 固定引用 NSIS，避免同一平台键产生歧义。
 7. updater Ed25519 私钥只保存于 GitHub `beta-release` Environment Secrets；公钥内容直接写入 `tauri.conf.json`。签名验证不可关闭，也不允许 HTTP 回退。
 8. Beta 安装包暂不做 Windows Authenticode。设置页和发布说明必须明确 Windows 可能显示未知发布者警告，不能把 updater 签名描述成 Authenticode。
 9. 前端通过独立 `updates` 模块管理检查、下载、确认和安装状态。页面不保存原始插件对象，不直接拼接下载地址，也不使用 `dangerouslySetInnerHTML` 渲染发布说明。
@@ -49,14 +49,14 @@
 
 ### 1.1 必须完成
 
-- `0.1.0-beta.1` 版本基线及四方版本一致性校验。
+- `0.1.0-1` 版本基线及五方版本一致性校验。
 - Tauri Updater、Process 插件、固定 Beta 端点、公钥和最小 Capability。
 - `UpdateInstallGuard`、安装前安全关闭和失败恢复命令。
 - 会话级更新状态机、自动检查、手动检查、下载进度和两次确认。
 - Settings 更新面板、中英文、键盘、深浅主题和窄窗口适配。
 - 标签触发的 Windows x64 CI、Draft Release、资产校验和 Prerelease 发布。
 - 永久 `beta-channel/latest.json` 发布与完整性验证。
-- MSI、NSIS、updater 产物、签名、SHA-256、SBOM、许可证和源码追溯材料。
+- 作为 Tauri v2 updater 载荷的 MSI、NSIS、各自同名 `.sig`、SHA-256、SBOM、许可证和源码追溯材料。
 - 从上一测试 Beta 到当前 Beta 的真实应用内升级验证。
 - 阶段 3 人工网络矩阵、安装、升级、卸载和安全失败证据归档。
 
@@ -91,7 +91,7 @@
 - `package.json`、`src-tauri/Cargo.toml` 和 `src-tauri/tauri.conf.json` 均为 `0.0.1`。
 - Rust `get_app_info` 返回 `stage_4`，TypeScript `AppInfo.stage` 仍错误限定为 `stage_2`。
 - 仓库没有 `.github/workflows/`，也没有 `scripts/` 发布工具目录。
-- `tauri.conf.json` 只配置通用 bundle 和 mihomo Sidecar，没有 updater、公钥、端点或 updater 产物。
+- `tauri.conf.json` 只配置通用 bundle 和 mihomo Sidecar，没有 updater、公钥、端点或签名更新安装器配置。
 - `Cargo.toml` 和前端依赖均没有 updater/process 插件。
 - `capabilities/default.json` 只有 `core:default` 与文件对话框权限。
 - `src-tauri/src/lib.rs` 的 `ExitRequested` 直接调用 `run_from_app(...Stop)` 并忽略结果。
@@ -120,9 +120,9 @@
 
 ### 3.1 可验证成功条件
 
-- 合法标签 `v0.1.0-beta.1` 与四方版本一致时，流水线完成；任一版本不一致时在构建前失败。
+- 合法标签 `v0.1.0-1` 与五方版本一致时，流水线完成；任一版本不一致时在构建前失败。
 - 非 Beta 标签、无效 SemVer、非 `master` 可达提交或已存在冲突 Release 时拒绝发布。
-- Release 公开前，MSI、NSIS、updater 文件、`.sig`、`latest.json`、SHA-256、SBOM、许可证和源码说明全部存在并通过校验。
+- Release 公开前，MSI、NSIS、各自同名 `.sig`、`latest.json`、SHA-256、SBOM、许可证和源码说明全部存在并通过校验。
 - `beta-channel/latest.json` 的版本、URL 和签名与刚公开的版本化 Prerelease 完全一致。
 - 启动自动检查一次会话最多发起一次网络请求；手动检查可在完成后再次发起。
 - 同一时刻最多有一个检查、下载或安装任务。
@@ -169,12 +169,12 @@ beta-channel/latest.json       Rust UpdateInstallGuard
     |                                  |
     | versioned asset URL               +-- mutation gate
     v                                  +-- ProfileScheduler pause
-v0.1.0-beta.N Prerelease               +-- diagnostics cancel
-  MSI / NSIS / updater / sig            +-- Proxy Guard restore
+v0.1.0-N Prerelease               +-- diagnostics cancel
+  MSI / NSIS / same-name sig            +-- Proxy Guard restore
   hashes / SBOM / licenses              +-- CoreManager stop
                                        +-- Monitoring unavailable
 
-Git tag v*-beta.*
+Git tag v*-*
     |
 GitHub Actions
     +-- version + quality gates
@@ -199,7 +199,7 @@ GitHub Actions
 
 ### 5.1 版本来源
 
-首个实现提交把以下文件统一到 `0.1.0-beta.1`：
+首个实现提交把以下文件统一到 `0.1.0-1`：
 
 - `package.json`
 - `package-lock.json` 根包版本
@@ -213,9 +213,9 @@ GitHub Actions
 
 ### 5.2 标签规则
 
-- 接受：`v0.1.0-beta.1`、`v0.1.0-beta.2`、`v0.2.0-beta.1`。
-- 拒绝：`0.1.0-beta.1`、`v0.1.0`、`v0.1-beta.1`、`v0.1.0-rc.1`、`v0.1.0-beta`。
-- `N` 为无前导零的正整数。
+- 接受：`v0.1.0-1`、`v0.1.0-2`、`v0.2.0-1`。
+- 拒绝：`0.1.0-1`、`v0.1.0`、`v0.1-1`、`v0.1.0-0`、`v0.1.0-01`、`v0.1.0-65536`、`v0.1.0-beta.1`。
+- `N` 为 `1` 至 `65535` 范围内、无前导零的正整数，以满足 MSI ProductVersion 约束。
 - 标签去掉前导 `v` 后必须与应用版本完全一致。
 - 发布提交必须可从 `origin/master` 到达；工作流使用完整历史验证祖先关系。
 
@@ -500,7 +500,7 @@ scripts/release/
 
 `version-contract.mjs`：
 
-- 解析四个版本源和 `GITHUB_REF_NAME`。
+- 解析五个版本源和 `GITHUB_REF_NAME`。
 - 使用严格 SemVer 解析，不以宽松正则替代完整语义。
 - 校验 Beta 标签格式、版本一致性和锁文件根包版本。
 - 输出机器可读 JSON 摘要，供后续步骤使用。
@@ -526,7 +526,7 @@ scripts/release/
 
 - `version` 与标签一致且高于基线测试版本。
 - `notes` 为字符串且不超过发布脚本上限。
-- Windows x64 平台项存在；若包含安装器区分键，NSIS 与 MSI 项均完整。
+- Windows x64 NSIS 平台项存在且只引用当前版本的 NSIS 安装器。
 - 每项 `url` 为 HTTPS、host 为 `github.com`、仓库为 `leif-sh/clashT`、标签为当前版本。
 - `signature` 非空且与对应 `.sig` 文件内容一致。
 - URL 指向的资产名存在于本地构建清单和远程 Draft Release。
@@ -559,13 +559,13 @@ scripts/release/
 - Rust 使用仓库工具链策略并安装 `x86_64-pc-windows-msvc`。
 - 运行 `npm ci`、发布脚本单元测试、`npm run check`、Rust fmt/clippy/test。
 - 在 Windows 构建 `--no-bundle` Release，验证日常提交没有破坏 Tauri 编译。
-- 不注入更新私钥，不生成可安装 updater 产物，不创建 Release。
+- 不注入更新私钥，不生成带 updater 签名的安装器，不创建 Release。
 
 ### 11.2 Beta 发布工作流
 
 新增 `.github/workflows/release-beta.yml`：
 
-- 触发仅为 `push.tags: ['v*-beta.*']`。
+- 触发仅为 `push.tags: ['v*-*']`。
 - `fetch-depth: 0`，校验发布提交可从 `origin/master` 到达。
 - 顶层只读；只有发布 Job 设置 `contents: write`。
 - 设置 `concurrency: beta-release-${{ github.ref }}`，`cancel-in-progress: false`。
@@ -576,7 +576,7 @@ scripts/release/
 
 1. `validate`：版本、标签、祖先关系、锁文件、格式、lint、前后端测试。
 2. `security`：cargo deny、许可证检查、已知敏感模式扫描。
-3. `build`：Windows x64，使用 Tauri signing Secrets 构建 NSIS/MSI/updater 产物。
+3. `build`：Windows x64，使用 Tauri signing Secrets 构建 NSIS/MSI 及各自同名 updater 签名。
 4. `draft-release`：tauri-action 创建同标签 Draft，上传 Tauri 产物和生成的 `latest.json`。
 5. `compliance`：生成 SBOM、许可证、SHA-256、`SOURCE.md` 和 `release-metadata.json` 并上传 Draft。
 6. `verify-draft`：下载/列举远程资产，验证大小、哈希、签名清单和完整集合。
@@ -595,7 +595,7 @@ scripts/release/
 - `generateReleaseNotes`: `true`，并追加 Beta/无 Authenticode 提示。
 - `uploadUpdaterJson`: `true`。
 - `uploadUpdaterSignatures`: `true`。
-- `updaterJsonPreferNsis`: `true`，为旧通用键选择 NSIS；插件 `2.10.0+` 使用安装器区分键匹配实际安装类型。
+- `updaterJsonPreferNsis`: `true`，让单架构 Windows updater 清单稳定选择 NSIS；MSI 仍作为已签名的独立下载资产发布。
 - `args`: `--target x86_64-pc-windows-msvc`。
 
 ## 12. SBOM、许可证与源码追溯
@@ -671,14 +671,14 @@ scripts/release/
 
 主要工作：
 
-- 统一 `0.1.0-beta.1` 版本和 `stage_6` AppInfo。
+- 统一 `0.1.0-1` 版本和 `stage_6` AppInfo。
 - 接入 updater/process 插件、Tauri 配置和最小 Capability。
 - 生成并提交 Beta 公钥，配置外部 Secrets 清单。
 - 增加版本校验脚本和测试。
 
 完成条件：
 
-- 四方版本与 Beta 标签契约测试通过。
+- 五方版本与 Beta 标签契约测试通过。
 - 无私钥即可通过普通 CI 编译；缺少私钥时签名 bundle 构建明确失败。
 - 测试密钥可生成 NSIS/MSI updater 签名产物。
 - 证据写入 `docs/validation/stage-6/foundation.md` 和 `version-contract.md`。
@@ -763,13 +763,13 @@ scripts/release/
 主要工作：
 
 - 发布两个连续测试 Beta，使用前一个版本验证应用内升级。
-- 分别验证 NSIS 与 MSI 安装来源的更新匹配。
+- 验证 `latest.json` 固定选择 NSIS，并对 MSI 与 NSIS 安装方式分别执行升级兼容性回归。
 - 验证无更新、断网、下载中断、错误签名、安装失败和重试。
 - 验证安装、启动、退出和卸载残留。
 
 完成条件：
 
-- 两种安装器路径均能使用正确 updater 资产升级。
+- MSI 与 NSIS 安装来源均能通过固定 NSIS updater 载荷升级。
 - 更新前后 Profile、设置、日志、核心和系统代理证据一致。
 - 错误签名和代理恢复失败均安全阻断。
 - 证据写入 `docs/validation/stage-6/upgrade-matrix.md`。
@@ -825,7 +825,7 @@ scripts/release/
 - 三个声明版本和两个锁文件派生版本的每种分叉。
 - 标签与版本不一致、非 master 祖先和重复 Release。
 - `latest.json` 缺字段、空签名、HTTP、外部 host、错误仓库、错误 tag、查询 Token 和本地路径。
-- MSI/NSIS 两种安装器键和通用回退键。
+- 缺少或重复 Windows x64 NSIS 平台键，以及错误引用 MSI 或旧版 ZIP 资产。
 - 缺失任一 Release 资产、重复资产、零字节文件和哈希不一致。
 - mihomo manifest 缺 x64 项、版本或哈希不合法。
 - npm 许可证缺失、未知、拒绝许可证和确定性排序。
@@ -837,7 +837,7 @@ scripts/release/
 - 正确签名可以下载和进入安装准备。
 - 错误签名、篡改安装器和篡改 `latest.json` 被拒绝。
 - 同版本和低版本不返回可安装更新。
-- NSIS 安装来源选择 NSIS updater，MSI 安装来源选择 MSI updater。
+- NSIS 与 MSI 安装来源均使用清单固定选择的 NSIS updater，并完成真实升级回归。
 - Windows 安装触发自动退出时 Proxy Guard 已清空或处于可证明安全状态，mihomo 无残留。
 
 ### 15.5 GitHub Actions 验证
@@ -922,11 +922,11 @@ docs/validation/stage-6/
 
 ### 19.1 版本与签名
 
-- [ ] 应用版本统一为 `0.1.0-beta.1`，AppInfo 阶段统一为 `stage_6`。
+- [ ] 应用版本统一为 `0.1.0-1`，AppInfo 阶段统一为 `stage_6`。
 - [ ] 标签、npm、Cargo、Tauri 和锁文件版本校验通过。
 - [ ] Beta 公钥已提交，私钥仅存在于受控 Secret 与离线备份。
 - [ ] 缺失或错误私钥时签名构建安全失败且日志不泄漏。
-- [ ] MSI 与 NSIS updater 产物和签名均生成。
+- [x] 作为 updater 载荷的 MSI、NSIS 及各自同名 `.sig` 均已生成。
 
 ### 19.2 更新检查与下载
 
@@ -958,9 +958,9 @@ docs/validation/stage-6/
 ### 19.5 GitHub Release
 
 - [ ] 只由合法 Beta 标签触发。
-- [ ] 发布提交可从 master 到达，四方版本一致。
+- [ ] 发布提交可从 master 到达，五方版本一致。
 - [ ] Draft 完整校验后才公开为 Prerelease。
-- [ ] MSI、NSIS、updater、签名、`latest.json`、哈希、SBOM、许可证和源码说明齐全。
+- [ ] MSI、NSIS、各自同名 `.sig`、`latest.json`、哈希、SBOM、许可证和源码说明齐全。
 - [ ] `beta-channel/latest.json` 只在版本 Release 完整公开后更新。
 - [ ] 通道 URL、签名和远程资产复核通过。
 - [ ] 工作流最小权限，第三方 Action 固定 commit。
@@ -991,7 +991,7 @@ docs/validation/stage-6/
 | Draft 未校验就公开                | 用户获取缺失或错误资产             | Draft 构建、三集合校验、再公开、最后更新通道          |
 | 私钥泄漏或丢失                    | 攻击者签名或现有客户端无法更新     | Environment Secret、离线备份、日志扫描、禁止 artifact |
 | updater 签名被误认为 Authenticode | 用户对 Windows 警告预期错误        | UI/Release 明确区分更新签名与代码签名                 |
-| 安装器类型不匹配                  | MSI/NSIS 升级失败或安装状态混乱    | updater 2.10+ 安装器键，两种来源真实升级测试          |
+| 安装器兼容性回归                  | MSI/NSIS 升级失败或安装状态混乱    | 清单固定 NSIS，两种安装来源执行真实升级测试           |
 | Windows 安装自动退出              | 清理尚未完成即终止进程             | 安装前 Rust prepare，Prepared 后才调用 install        |
 | ExitRequested 重复清理            | 意图丢失、错误覆盖或死锁           | Guard 分支和幂等退出测试                              |
 | prepare 后 install 失败           | 核心停止、代理关闭、操作被永久门禁 | 快照、abort 恢复、最终解除门禁                        |
@@ -1013,7 +1013,7 @@ docs/validation/stage-6/
 5. 安装前系统代理、核心、监控、调度和后台任务安全收口；安全恢复失败会阻止安装。
 6. 安装调用失败时应用恢复到可操作状态，Proxy Guard 和核心生命周期证据可复核。
 7. Settings 更新区域通过视觉规范、中英文、主题、键盘和窄窗口验收。
-8. Release 包含 MSI、NSIS、updater、签名、哈希、SBOM、许可证和源码追溯材料。
+8. Release 包含作为 updater 载荷的 MSI、NSIS、各自同名 `.sig`、哈希、SBOM、许可证和源码追溯材料。
 9. Windows 10/11 x64 的 NSIS、MSI 安装与真实应用内升级通过。
 10. 阶段 3 的人工 Windows 网络矩阵完成，阻断和高严重级别问题全部关闭。
 
@@ -1025,14 +1025,14 @@ docs/validation/stage-6/
 
 ## 22. 阶段完成产出
 
-- `0.1.0-beta.1` 统一版本与严格标签契约。
+- `0.1.0-1` 统一版本与严格标签契约。
 - 官方 Tauri Updater、Ed25519 公钥、固定 Beta 通道和最小 Capability。
 - 会话级有界更新状态机、自动/手动检查、下载进度和两次确认。
 - `UpdateInstallGuard`、写门禁、安全关闭和失败恢复。
 - 符合 clashT 设计规范的 Settings 更新面板。
 - 普通只读 CI 与标签触发的 Windows x64 Beta 发布工作流。
 - Draft 校验、版本化 Prerelease 和永久 `beta-channel` 清单。
-- MSI、NSIS、updater、签名、SHA-256、SBOM、许可证和源码追溯资产。
+- 作为 updater 载荷的 MSI、NSIS、各自同名 `.sig`、SHA-256、SBOM、许可证和源码追溯资产。
 - NSIS/MSI 真实安装与应用内升级矩阵。
 - 阶段 3 人工网络矩阵和阶段 6 完整验证证据。
 
