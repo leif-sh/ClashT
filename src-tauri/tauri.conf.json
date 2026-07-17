@@ -30,5 +30,16 @@
     "targets": "all",
     "icon": ["icons/icon.ico", "icons/icon.png"],
     "externalBin": ["binaries/mihomo"]
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEVCODdDRjJFNkEwNkJDMDQKUldRRXZBWnFMcytINjE5R2tJN04yS2NtbUhTVTZpSWJzU3ZuMHZwTk43bzBvM3VuOVVRL2FiVEkK",
+      "endpoints": [
+        "https://github.com/leif-sh/clashT/releases/download/beta-channel/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }
