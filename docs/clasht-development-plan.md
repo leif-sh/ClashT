@@ -1,7 +1,7 @@
 # clashT 开发规划
 
 > 文档版本：0.2
-> 更新日期：2026-07-16
+> 更新日期：2026-07-17
 > 目标平台：Windows 优先，后续支持 macOS 和 Linux  
 > 客户端许可证：GPL-3.0  
 > 代理核心：mihomo Sidecar  
@@ -438,6 +438,10 @@ trait CoreAdapter {
 - Windows 10/11 的 Wi-Fi、有线网络和休眠恢复通过测试。
 
 ### 阶段 6：发布与更新
+
+详细计划：`docs/stage-6-release-update-plan.md`
+
+状态：**Windows x64 Beta 详细计划已完成，待开发（2026-07-17）**
 
 目标：形成可持续发布的 Windows 产品。
 
