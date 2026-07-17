@@ -1,5 +1,7 @@
 # clashT
 
+[简体中文](README.md) | [English](README.en.md)
+
 clashT 是一个基于 Tauri 2、React、TypeScript、Rust 和 mihomo 的 Windows 桌面代理客户端。项目将 mihomo 作为受控 Sidecar 运行，提供订阅与配置管理、节点选择、系统代理、运行监控和诊断能力。
 
 > 当前版本为 `0.0.1`，处于 Beta 发布准备阶段。阶段 1–4 的实现与自动化验证已完成；真实 Windows 网络切换矩阵仍需在发布前人工验证，实验性 TUN、签名发布和自动更新尚在后续规划中。
