@@ -1,8 +1,10 @@
 use std::time::Instant;
 
 use clasht_tun_protocol::{
-    decode_frame, verify_request, AuthenticatedRequest, NonceWindow, ProtocolError,
+    decode_frame, verify_request, AuthenticatedRequest, NonceWindow, ProtocolError, TunRequest,
 };
+
+use crate::core::{harden_tun_config, CoreConfigError, ValidatedConfig};
 use thiserror::Error;
 
 #[derive(Debug, Eq, Error, PartialEq)]
@@ -11,6 +13,22 @@ pub enum IpcError {
     Protocol(#[from] ProtocolError),
     #[error("IPC payload is not a valid authenticated request")]
     MalformedRequest,
+}
+
+pub fn validate_request_config(
+    request: &TunRequest,
+) -> Result<Option<ValidatedConfig>, CoreConfigError> {
+    match request {
+        TunRequest::StartTun {
+            config,
+            config_sha256,
+        }
+        | TunRequest::ReloadTun {
+            config,
+            config_sha256,
+        } => harden_tun_config(config, *config_sha256).map(Some),
+        _ => Ok(None),
+    }
 }
 
 // 必须先完成协议版本和 HMAC 校验，再占用 nonce；否则攻击者可用伪造请求耗尽窗口并阻断合法客户端。
@@ -33,9 +51,10 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use clasht_tun_protocol::{encode_frame, sign_request, NonceWindow, ProtocolError, TunRequest};
+    use sha2::{Digest, Sha256};
     use uuid::Uuid;
 
-    use super::{parse_authenticated_request, IpcError};
+    use super::{parse_authenticated_request, validate_request_config, IpcError};
 
     const SECRET: [u8; 32] = [0x33; 32];
 
@@ -58,5 +77,28 @@ mod tests {
         let valid = encode_frame(&serde_json::to_vec(&valid).unwrap()).unwrap();
         assert!(parse_authenticated_request(&SECRET, &mut nonces, &valid, now).is_ok());
         assert_eq!(nonces.len(), 1);
+    }
+
+    #[test]
+    fn start_and_reload_are_independently_hardened_after_authentication() {
+        let config = b"secret: expected\nrules: [MATCH,DIRECT]\n".to_vec();
+        let hash = Sha256::digest(&config).into();
+        for request in [
+            TunRequest::StartTun {
+                config: config.clone(),
+                config_sha256: hash,
+            },
+            TunRequest::ReloadTun {
+                config: config.clone(),
+                config_sha256: hash,
+            },
+        ] {
+            let hardened = validate_request_config(&request).unwrap().unwrap();
+            let value: serde_yaml_ng::Value = serde_yaml_ng::from_slice(&hardened.bytes).unwrap();
+            assert_eq!(value["tun"]["enable"].as_bool(), Some(true));
+        }
+        assert!(validate_request_config(&TunRequest::GetStatus)
+            .unwrap()
+            .is_none());
     }
 }

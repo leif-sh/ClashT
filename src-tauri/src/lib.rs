@@ -14,6 +14,7 @@ mod runtime;
 mod security;
 mod settings;
 mod system_proxy;
+mod tun;
 
 use std::sync::Mutex;
 use tauri::Manager;
@@ -36,6 +37,7 @@ use system_proxy::{
     emit_status, reconcile_from_app, ProxyGuardRepository, RegistryProxyBackend,
     SystemProxyReconciler, SystemProxyService,
 };
+use tun::TunSettingsRepository;
 
 pub fn run() {
     let application = tauri::Builder::default()
@@ -62,6 +64,7 @@ pub fn run() {
             let secret = ControllerSecret::load_or_create(paths.controller_secret_file())?;
             let profiles = ProfileService::load(paths.profiles_dir())?;
             let network_settings = NetworkSettingsRepository::load(paths.network_settings_file())?;
+            let tun_settings = TunSettingsRepository::load(paths.tun_settings_file())?;
             let selections = SelectionRepository::load(paths.proxy_selections_file())?;
             let proxy_guard = ProxyGuardRepository::load(paths.proxy_guard_file())?;
             let mut system_proxy = SystemProxyService::new(
@@ -85,6 +88,7 @@ pub fn run() {
             app.manage(Mutex::new(settings));
             app.manage(Mutex::new(profiles));
             app.manage(Mutex::new(network_settings));
+            app.manage(Mutex::new(tun_settings));
             app.manage(Mutex::new(selections));
             app.manage(Mutex::new(RuntimeCoordinator));
             app.manage(Mutex::new(system_proxy));

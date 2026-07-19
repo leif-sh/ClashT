@@ -219,10 +219,16 @@ fn create_subscription_from_app(
             let secret = app.state::<ControllerSecret>();
             let generated = profiles.generated_config_path(id)?;
             let candidate = paths.runtime.join("candidate-active.yaml");
+            let tun_settings = app
+                .state::<Mutex<crate::tun::TunSettingsRepository>>()
+                .lock()
+                .map_err(|_| AppError::StateUnavailable)?
+                .get();
             RuntimeMaterializer::materialize(
                 &generated,
                 &candidate,
                 &network_settings.get(),
+                &tun_settings,
                 secret.value(),
             )?;
             core.test_config(app, &candidate)?;
@@ -391,10 +397,16 @@ pub async fn switch_profile(app: AppHandle, id: String) -> Result<ProfileDto, Co
             let generated = profiles.generated_config_path(id)?;
             let candidate = paths.runtime.join("candidate-active.yaml");
             let secret = app.state::<ControllerSecret>();
+            let tun_settings = app
+                .state::<Mutex<crate::tun::TunSettingsRepository>>()
+                .lock()
+                .map_err(|_| AppError::StateUnavailable)?
+                .get();
             RuntimeMaterializer::materialize(
                 &generated,
                 &candidate,
                 &network_settings.get(),
+                &tun_settings,
                 secret.value(),
             )?;
             core.test_config(&app, &candidate)?;

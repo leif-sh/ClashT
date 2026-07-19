@@ -51,7 +51,7 @@ impl ConfigGenerator {
         insert(root, "secret", Value::String(controller_secret.to_owned()));
         insert(root, "allow-lan", Value::Bool(false));
         insert(root, "bind-address", Value::String("127.0.0.1".to_owned()));
-        disable_tun(root)?;
+        disable_tun(root);
 
         let text = serde_yaml_ng::to_string(&document).map_err(|_| AppError::InvalidProfileYaml)?;
         let bytes = text.into_bytes();
@@ -72,20 +72,11 @@ fn remove_managed_ports(root: &mut Mapping) {
     }
 }
 
-fn disable_tun(root: &mut Mapping) -> Result<(), AppError> {
-    let key = Value::String("tun".to_owned());
-    match root.get_mut(&key) {
-        Some(Value::Mapping(tun)) => {
-            insert(tun, "enable", Value::Bool(false));
-        }
-        Some(Value::Null) | None => {
-            let mut tun = Mapping::new();
-            insert(&mut tun, "enable", Value::Bool(false));
-            root.insert(key, Value::Mapping(tun));
-        }
-        Some(_) => return Err(AppError::InvalidProfileYaml),
-    }
-    Ok(())
+fn disable_tun(root: &mut Mapping) {
+    // Profile 层不保留任何订阅提供的特权 TUN 字段；运行时会根据本地设置从空白映射重建。
+    let mut tun = Mapping::new();
+    insert(&mut tun, "enable", Value::Bool(false));
+    root.insert(Value::String("tun".to_owned()), Value::Mapping(tun));
 }
 
 fn insert(mapping: &mut Mapping, key: &str, value: Value) {
@@ -155,7 +146,7 @@ rules:
         assert_eq!(root["allow-lan"].as_bool(), Some(false));
         assert_eq!(root["bind-address"].as_str(), Some("127.0.0.1"));
         assert_eq!(root["tun"]["enable"].as_bool(), Some(false));
-        assert_eq!(root["tun"]["stack"].as_str(), Some("system"));
+        assert!(root["tun"]["stack"].is_null());
         assert_eq!(root["geodata-mode"].as_bool(), Some(true));
     }
 

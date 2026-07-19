@@ -96,6 +96,8 @@ pub enum AppError {
     InvalidRuntimeMode,
     #[error("network settings are invalid")]
     InvalidNetworkSettings,
+    #[error("TUN settings are invalid")]
+    InvalidTunSettings,
     #[error("enabling LAN access requires explicit confirmation")]
     LanConfirmationRequired,
     #[error("mihomo core is not running")]
@@ -225,6 +227,7 @@ impl From<AppError> for CommandError {
             AppError::DelayTestTimeout => "delay_test_timeout",
             AppError::InvalidRuntimeMode => "invalid_runtime_mode",
             AppError::InvalidNetworkSettings => "invalid_network_settings",
+            AppError::InvalidTunSettings => "invalid_tun_settings",
             AppError::LanConfirmationRequired => "lan_confirmation_required",
             AppError::CoreNotRunning => "core_not_running",
             AppError::DelayJobNotFound => "delay_job_not_found",
@@ -344,6 +347,7 @@ impl From<AppError> for CommandError {
             AppError::InvalidNetworkSettings => {
                 "network settings are invalid or unsupported".to_string()
             }
+            AppError::InvalidTunSettings => "TUN settings are invalid or unsupported".to_string(),
             AppError::LanConfirmationRequired => {
                 "confirm the LAN exposure warning before enabling access".to_string()
             }

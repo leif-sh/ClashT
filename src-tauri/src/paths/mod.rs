@@ -59,6 +59,10 @@ impl AppPaths {
         self.runtime_control_dir().join("network-settings.json")
     }
 
+    pub fn tun_settings_file(&self) -> PathBuf {
+        self.runtime_control_dir().join("tun-settings.json")
+    }
+
     pub fn proxy_selections_file(&self) -> PathBuf {
         self.runtime_control_dir().join("selections.json")
     }
@@ -148,6 +152,10 @@ mod tests {
                 .data
                 .join("runtime-control")
                 .join("network-settings.json")
+        );
+        assert_eq!(
+            paths.tun_settings_file(),
+            paths.data.join("runtime-control").join("tun-settings.json")
         );
         assert_eq!(
             paths.proxy_selections_file(),

@@ -253,7 +253,18 @@ where
             return Err(AppError::InvalidNetworkSettings);
         }
         let candidate = paths.runtime.join("candidate-active.yaml");
-        RuntimeMaterializer::materialize(&generated, &candidate, &next, secret.value())?;
+        let tun_settings = app
+            .state::<Mutex<crate::tun::TunSettingsRepository>>()
+            .lock()
+            .map_err(|_| AppError::StateUnavailable)?
+            .get();
+        RuntimeMaterializer::materialize(
+            &generated,
+            &candidate,
+            &next,
+            &tun_settings,
+            secret.value(),
+        )?;
         core.test_config(&app, &candidate)?;
         profiles.apply_active_runtime_candidate(
             id,

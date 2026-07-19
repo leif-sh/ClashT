@@ -38,7 +38,7 @@
 >
 > 前端规范：`design/FRONTEND_DESIGN_PROMPT.md`
 >
-> 阶段状态：实施中（Task 1-2 已完成）
+> 阶段状态：实施中（Task 1-3 已完成）
 
 ## 0. 设计结论
 
@@ -670,11 +670,11 @@ tun_uninstall_blocked
 - Produces: `TunSettings`, `CaptureMode`, extended `RuntimeMaterializer::materialize`, `StartTun/ReloadTun`
 - Consumes: generated Profile、NetworkSettings、Controller Secret、fixed mihomo
 
-- [ ] 写普通模式强制关闭 TUN、TUN 固定字段覆盖、恶意字段删除和 4 MiB 上限测试。
-- [ ] 运行目标 Rust 测试并确认旧签名/缺失实现导致失败。
-- [ ] 实现 Tauri 物化与服务端独立解析验证。
-- [ ] 用固定 mihomo 对普通/TUN candidate 运行 `-t` 契约测试。
-- [ ] 提交：`feat(tun): materialize hardened tun configs`
+- [x] 写普通模式强制关闭 TUN、TUN 固定字段覆盖、恶意字段删除和 4 MiB 上限测试。
+- [x] 运行目标 Rust 测试并确认旧签名/缺失实现导致失败。
+- [x] 实现 Tauri 物化与服务端独立解析验证。
+- [x] 用固定 mihomo 对普通/TUN candidate 运行 `-t` 契约测试。
+- [x] 提交：`feat(tun): materialize hardened tun configs`
 
 ### Task 4: 统一核心 owner 与生命周期
 

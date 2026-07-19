@@ -153,10 +153,16 @@ fn run_scheduled_update(app: &AppHandle, id: ProfileId, paused: &AtomicBool) {
             let mut core = core.lock().map_err(|_| AppError::StateUnavailable)?;
             let generated = profiles.generated_config_path(id)?;
             let candidate = paths.runtime.join("candidate-active.yaml");
+            let tun_settings = app
+                .state::<Mutex<crate::tun::TunSettingsRepository>>()
+                .lock()
+                .map_err(|_| AppError::StateUnavailable)?
+                .get();
             RuntimeMaterializer::materialize(
                 &generated,
                 &candidate,
                 &network_settings,
+                &tun_settings,
                 secret.value(),
             )?;
             core.test_config(app, &candidate)?;
