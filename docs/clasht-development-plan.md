@@ -432,6 +432,10 @@ trait CoreAdapter {
 
 ### 阶段 5：实验性 TUN
 
+详细计划：`docs/stage-5-experimental-tun-plan.md`
+
+状态：**计划完成，尚未开始实现（2026-07-19）**
+
 目标：提供可控、可恢复的 Windows TUN 功能。
 
 开发内容：
