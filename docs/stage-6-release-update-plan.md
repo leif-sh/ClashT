@@ -1,13 +1,13 @@
 # clashT 阶段 6：Windows x64 Beta 发布与更新详细开发计划
 
 > 文档版本：0.1
-> 更新日期：2026-07-17
+> 更新日期：2026-07-19
 > 上级规划：`docs/clasht-development-plan.md`
 > 已批准规格：`docs/superpowers/specs/2026-07-17-stage-6-windows-beta-release-design.md`
 > 前置阶段：`docs/stage-4-monitoring-diagnostics-plan.md`
 > 前端规范：`design/FRONTEND_DESIGN_PROMPT.md`
 > 阶段目标：以 Git 标签为唯一发布入口，完成可签名验证、可追溯、可安全失败的 Windows x64 Beta 安装与应用内更新闭环
-> 阶段状态：详细计划完成，待开发
+> 阶段状态：客户端更新、发布流水线与真实 Windows x64 签名构建完成；等待 `v0.1.0-1` 远端发布和应用内升级闭环验收
 
 ## 0. 设计结论
 

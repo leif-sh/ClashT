@@ -27,5 +27,5 @@
 
 ## 尚待远端闭环
 
-- 提交并推送本阶段实现后，创建 `v0.1.0-1` 标签，验证 GitHub Draft、Prerelease 和固定 `beta-channel` 的真实端到端流程。
+- 阶段 6 实现已提交至 `master`；下一步创建并推送 `v0.1.0-1` 标签，验证 GitHub Draft、Prerelease 和固定 `beta-channel` 的真实端到端流程。
 - 若干净 GitHub Runner 出现 bundle hook 警告或资产集合不符，不得公开 Draft，也不得更新固定通道。
