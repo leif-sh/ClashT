@@ -2,15 +2,16 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use `superpowers:subagent-driven-development` (recommended) or `superpowers:executing-plans` to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** 在不提升 React/Tauri 主进程权限、不破坏普通系统代理路径的前提下，交付默认关闭、可安装、可升级、可恢复、可独立卸载的 Windows x64 实验性 TUN。
+**Goal:** 通过必须提权的 per-machine 安装器统一部署客户端与特权服务，在不提升 React/Tauri 日常进程权限、不破坏普通系统代理路径的前提下，交付默认关闭、可升级、可恢复、可卸载的 Windows x64 实验性 TUN。
 
-**Architecture:** 新增按需运行的 `clashT Service`，由它在 LocalSystem 权限下管理专用 mihomo 进程、Wintun、路由和 DNS 防泄漏状态；普通权限应用只通过带 ACL、版本和消息认证的本机命名管道发送固定语义命令。应用侧用一个 TUN 编排事务串联配置物化、普通/特权核心所有权切换、系统代理恢复、监控重连和失败回退，任何阶段失败都回到可观测的普通代理状态或明确的 `recovery_required`。
+**Architecture:** MSI 与 NSIS 均以 per-machine 模式把 `clasht.exe`、按需运行的 `clashTService` 和固定 mihomo 原子部署到受保护的 Program Files，任一服务安装步骤失败都会回滚整个客户端安装。LocalSystem 服务管理专用 mihomo、Wintun、路由和 DNS 防泄漏状态；普通权限应用只通过带 ACL、版本和消息认证的本机命名管道发送固定语义命令，并用一个 TUN 编排事务串联配置物化、核心所有权切换、系统代理恢复、监控重连和失败回退。
 
 **Tech Stack:** Rust stable、Tauri 2、React 19、TypeScript、mihomo `v1.19.27`、Windows Service Control Manager、Win32 Named Pipes/IP Helper API、`windows-service = 0.8.1`、serde/serde_json、HMAC-SHA256、Vitest、Cargo tests、Windows 10/11 x64
 
 ## Global Constraints
 
 - TUN 必须默认关闭，并在所有界面明确标记“实验功能”。
+- MSI 与 NSIS 必须采用 per-machine 安装并强制注册版本匹配的 `clashTService`；服务安装失败时客户端安装整体失败。
 - React/WebView、Tauri 主进程和普通代理模式不得要求管理员权限。
 - LocalSystem 服务不得从 `%LOCALAPPDATA%`、用户 Profile 目录、临时目录或其他普通用户可写路径执行 EXE/DLL。
 - 服务只能接受固定协议命令；不得接受任意可执行路径、命令行、工作目录、Controller 地址或 Shell 片段。
@@ -31,6 +32,8 @@
 >
 > 上级规划：`docs/clasht-development-plan.md`
 >
+> 已批准规格：`docs/superpowers/specs/2026-07-20-stage-5-mandatory-tun-service-design.md`
+>
 > 前置阶段：`docs/stage-4-monitoring-diagnostics-plan.md`、`docs/stage-6-release-update-plan.md`
 >
 > 前端规范：`design/FRONTEND_DESIGN_PROMPT.md`
@@ -40,13 +43,13 @@
 ## 0. 设计结论
 
 1. 阶段 5 不把整个 clashT 以管理员身份重启。新增按需启动的 Windows Service，只有特权 mihomo、Wintun、路由、DNS 防泄漏和恢复账本位于特权边界内。
-2. 服务名固定为 `clashTService`，显示名固定为 `clashT Experimental TUN Service`，启动类型为 Demand Start；安装 TUN 组件、升级组件和卸载组件才触发 UAC。
-3. TUN 组件安装器把 `clasht-service.exe` 和固定 mihomo 复制到 `%ProgramFiles%\clashT\Service\<app-version>\`，先校验编译期清单哈希，再原子切换 `current` 注册信息。服务绝不执行应用安装目录中的副本。
+2. 服务名固定为 `clashTService`，显示名固定为 `clashT Experimental TUN Service`，启动类型为 Demand Start；MSI 与 NSIS 安装客户端时统一提权、部署和注册服务，服务不随系统启动常驻。
+3. 安装器把 `clasht.exe`、`clasht-service.exe` 和固定 mihomo 部署到受保护的 `%ProgramFiles%\clashT\` 版本目录，先校验编译期清单哈希，再原子提交文件与 SCM 注册。任一步失败都回滚整个客户端安装。
 4. 服务数据只写 `%ProgramData%\clashT\`。目录 ACL 只允许 SYSTEM、Administrators 和安装时登记的用户 SID；特权可执行目录不向普通用户授予写权限。
 5. IPC 使用 `\\.\pipe\clashT.tun.v1`，设置 `PIPE_REJECT_REMOTE_CLIENTS`，显式拒绝 `NT AUTHORITY\NETWORK` 和 Anonymous，并只允许 SYSTEM、Administrators 与登记用户 SID。
 6. ACL 不是唯一认证。每次安装生成 32 字节 IPC Secret，客户端请求包含协议版本、请求 ID、随机 nonce 和 HMAC-SHA256；服务维护 60 秒、最多 256 个 nonce 的防重放窗口。
 7. IPC 帧使用 4 字节小端长度前缀和 JSON 正文，单帧最大 4 MiB，读写和整个请求分别限制为 5 秒、15 秒；未知字段、未知命令、超长帧、重复 nonce 和版本不匹配全部拒绝。
-8. 服务只接受 `GetStatus`、`StartTun`、`ReloadTun`、`StopTun`、`RepairNetworkState` 和 `PrepareServiceUpgrade` 六类业务命令；安装/升级/卸载通过经 UAC 启动的固定 CLI 子命令完成，不经 IPC 扩大权限。
+8. 服务只接受 `GetStatus`、`StartTun`、`ReloadTun`、`StopTun`、`RepairNetworkState` 和 `PrepareServiceUpgrade` 六类业务命令；安装/升级/卸载 helper 只由已提权的 MSI/NSIS 以固定 CLI 子命令调用，不向普通应用开放，不经 IPC 扩大权限。
 9. 应用继续用 `CoreManager` 作为唯一核心事实来源，但将其扩展为 `CoreOwner::Local | Service`。本地后端保留现有进程/Job Object 实现，服务后端通过 IPC 控制同一个固定 mihomo 版本。
 10. TUN 启用采用准备、切换、提交三段事务：验证组件与配置，恢复系统代理并停止本地核心，启动服务核心并确认 Controller/TUN 状态，最后持久化意图和恢复监控。失败时停止特权核心并按用户确认的策略回退系统代理。
 11. TUN 关闭采用相反事务：停止服务核心、确认已清理受管网络对象、启动普通核心、恢复节点选择与监控，再按之前的系统代理意图决定是否重新启用。
@@ -54,13 +57,13 @@
 13. 首个增量固定 `stack: mixed`、`auto-route: true`、`auto-detect-interface: true`、`dns-hijack: [any:53, tcp://any:53]`。`strict-route` 默认关闭，只作为带兼容性警告的高级开关。
 14. 服务在启动 TUN 前后采集有限网络快照并记录新增对象的稳定身份；恢复时只处理账本中由本次 lease 创建的对象，不按模糊名称或路由范围批量删除。
 15. 服务处理 Stop、Shutdown、Preshutdown 和 PowerEvent。网络变化采用 2 秒去抖；恢复后先健康检查，最多 3 次有界重启，仍失败则清理 TUN 并进入 `recovery_required`，不无限重启。
-16. 阶段 5 不把实验性 TUN 强绑定到 Beta。普通代理、更新检查和安装仍可在未安装服务时正常工作；发布资产与安装器必须能清楚说明 TUN 组件的可选状态。
+16. `clashTService` 是 Windows 安装的必要组件但只按需运行；服务缺失、哈希错误或版本不匹配属于安装损坏，UI 只能引导修复完整客户端安装，不提供应用内下载服务的旁路。
 
 ## 1. 阶段目标与范围
 
 ### 1.1 必须完成
 
-- Windows x64 特权服务、SCM 安装/升级/卸载和明确 UAC 交互。
+- Windows x64 per-machine MSI/NSIS、特权服务、SCM 原子安装/升级/卸载和明确 UAC 交互。
 - 版本化、安全 ACL 的服务/核心部署目录与哈希验证。
 - 本机命名管道、消息认证、版本协商、超时、限长和防重放。
 - TUN 配置的受控物化、真实 mihomo 校验和服务端二次验证。
@@ -75,14 +78,14 @@
 
 ### 1.2 用户可见能力
 
-- 未安装组件时看到“需要安装实验性 TUN 组件”，点击后出现一次 Windows UAC。
-- 安装完成后可以启用 TUN，并看到准备、切换、运行、恢复或失败状态。
+- 安装客户端时看到系统级安装的 UAC；安装完成后服务已注册但保持停止。
+- 用户可以启用 TUN，并看到准备、切换、运行、恢复或失败状态。
 - 启用前明确获知全局流量、DNS、虚拟网卡、兼容性和自动回退影响。
 - 可以选择 `strict-route`，但必须看到其可能影响 VirtualBox 等软件的警告。
-- 服务版本与应用不兼容时只能升级/修复，不能冒险启用。
+- 服务缺失或版本不兼容时只能修复完整客户端安装，不能从应用内单独下载或替换服务。
 - TUN 启动失败时自动清理，并在已确认回退策略时恢复普通核心和系统代理。
 - 网络切换、休眠恢复或核心崩溃时看到有界恢复进度，而不是虚假“已连接”。
-- 用户可以独立关闭 TUN、修复残留状态或卸载 TUN 组件，不删除 Profile。
+- 用户可以关闭 TUN、修复残留状态；服务随完整客户端卸载，不删除 Profile 之外的用户选择需由卸载器明确确认。
 
 ### 1.3 不在本阶段实现
 
@@ -115,7 +118,7 @@
 3. `CoreManager` 只知道由 Tauri 主进程创建的本地子进程。
 4. `run_from_app`、Profile 更新、网络设置和 updater 都直接锁定 `CoreManager`。
 5. 仓库没有 Windows Service、共享 IPC 协议、ProgramData 恢复账本或提权安装器。
-6. 当前 NSIS 默认可按用户安装；LocalSystem 服务不能执行该用户可写安装目录中的二进制。
+6. 当前 NSIS 默认按用户安装，阶段 5 必须切换为 `perMachine`；MSI/NSIS 均需在 Program Files 中部署服务与核心并以安装失败回滚保证版本一致。
 7. 固定 mihomo 二进制中可检出 `wintun/memmod`、`wintun.dll` 和 `wintun.sys`，说明它使用内嵌加载路径；仓库没有单独 `wintun.dll`，也不应重复分发。
 8. 阶段 3 的 PAC/AutoDetect 恢复缺陷仍存在，阶段 5 的回归不能掩盖该问题。
 
@@ -123,7 +126,8 @@
 
 ### 3.1 可验证成功条件
 
-- 未安装服务时，普通核心、系统代理、Profile、监控和更新的现有测试全部通过。
+- 服务已注册但处于停止状态时，普通核心、系统代理、Profile、监控和更新的现有测试全部通过。
+- 服务文件复制、ACL、哈希或 SCM 注册任一步失败时，MSI/NSIS 安装返回失败且不留下可启动的客户端或孤立服务。
 - 未提权的 `clasht.exe` 无法写服务程序目录、替换服务 EXE 或修改服务 ImagePath。
 - 非登记用户、远程 Named Pipe 客户端、错误 HMAC、重复 nonce 和协议版本不匹配均无法控制服务。
 - 连续 100 次普通/TUN 切换中任意时刻最多一个 mihomo，且没有遗留受管路由、DNS、防火墙规则或 Wintun 适配器。
@@ -378,9 +382,9 @@ Canonical HMAC 输入固定为 `protocol_version || request_id || nonce || sha25
   logs\service.log
 ```
 
-`manifest.json` 固定包含应用版本、服务协议版本、mihomo 版本、两个 EXE 的 SHA-256 和源发布 URL。安装器只从 Tauri Resource 目录读取编译期固定文件，复制前后各校验一次；目标目录 ACL 只允许 SYSTEM/Administrators 写入。
+`manifest.json` 固定包含应用版本、服务协议版本、mihomo 版本、客户端/服务/核心 EXE 的 SHA-256 和源发布 URL。MSI/NSIS 只从同一构建输出读取编译期固定文件，复制前后各校验一次；Program Files 目标目录只允许 SYSTEM/Administrators 写入。
 
-`scripts/tun/prepare-assets.ps1` 在构建机先编译 `src-service`，再把服务 EXE、固定 mihomo 和生成清单复制到 `src-tauri/resources/tun/`；`tauri.conf.json` 只打包该目录。脚本拒绝 Debug 产物、错误 target、版本不一致或哈希不匹配，构建结束不把生成的 EXE 纳入 Git。
+`scripts/tun/prepare-assets.ps1` 在构建机先编译 `src-service`，再把服务 EXE、固定 mihomo 和生成清单复制到 `src-tauri/resources/tun/`；`tauri.conf.json` 只打包该目录并为 NSIS 设置 `installMode: "perMachine"`。脚本拒绝 Debug 产物、错误 target、版本不一致或哈希不匹配，构建结束不把生成的 EXE 纳入 Git。
 
 ### 7.2 SCM 配置
 
@@ -390,12 +394,13 @@ Canonical HMAC 输入固定为 `protocol_version || request_id || nonce || sha25
 - SCM 失败动作只重启两次，延迟 2 秒与 10 秒，24 小时重置；第三次保持停止，避免断网循环。
 - ImagePath 必须是 Program Files 中当前版本的绝对路径，参数只允许 `service`。
 
-### 7.3 升级与卸载
+### 7.3 原子安装、升级与卸载
 
-- 服务协议不兼容时 UI 只允许“升级组件”“修复”“卸载”，不允许启用。
-- 升级先 `PrepareServiceUpgrade`，确认 TUN 停止和 lease 清理，再 UAC 部署新版本；失败保留上一版本并恢复 SCM ImagePath。
+- 首次安装在提交客户端快捷方式和卸载信息前完成文件哈希、ACL 与 SCM 注册；任一步失败都删除本次写入并恢复先前安装状态。
+- 服务协议不兼容时 UI 只允许“修复客户端安装”，不允许启用或应用内单独升级服务。
+- 升级先 `PrepareServiceUpgrade`，确认 TUN 停止和 lease 清理，再由新版 MSI/NSIS 原子替换客户端与服务；失败保留上一完整版本并恢复 SCM ImagePath。
 - `prepare_update_install` 必须先关闭 TUN，再执行现有系统代理/核心停机；应用更新失败时只恢复普通模式，不自动重新启用实验性 TUN。
-- NSIS `NSIS_HOOK_PREUNINSTALL` 与 WiX fragment 调用固定卸载 helper；卸载 helper 先停服务、修复 lease、删除 SCM 项，再删除 Program Files/ProgramData 中的受管文件。
+- NSIS `NSIS_HOOK_PREUNINSTALL` 与 WiX fragment 调用固定卸载 helper；卸载 helper 先停服务、修复 lease、删除 SCM 项，再删除 Program Files/ProgramData 中的受管文件和客户端文件。
 - 若网络清理或 SCM 删除失败，交互卸载必须停止并显示稳定错误；静默卸载返回非零退出码，不留下“卸载成功”的假象。
 
 ## 8. TUN 设置、配置物化与 Wintun
@@ -507,12 +512,9 @@ pub struct CoreStatus {
 
 ```text
 get_tun_status() -> TunStatusDto
-install_tun_component() -> ElevationLaunchDto
 enable_tun(input: EnableTunInput) -> TunStatusDto
 disable_tun() -> TunStatusDto
 repair_tun_network_state() -> TunStatusDto
-upgrade_tun_component() -> ElevationLaunchDto
-uninstall_tun_component() -> ElevationLaunchDto
 ```
 
 `EnableTunInput` 只包含 `confirmed: bool`、`strict_route: bool` 和 `fallback_to_system_proxy: bool`。前端不能传配置正文、路径、设备名或服务命令。
@@ -538,12 +540,7 @@ pub struct TunStatusDto {
     pub recovery_attempts: u8,
 }
 
-pub struct ElevationLaunchDto {
-    pub operation_id: uuid::Uuid,
-    pub launched: bool,
-}
-
-pub enum TunComponentState { Missing, Ready, UpgradeRequired, RepairRequired }
+pub enum TunComponentState { Ready, InstallCorrupt, VersionMismatch, RepairRequired }
 pub enum TunPhase { Disabled, Preparing, Running, Recovering, RecoveryRequired }
 ```
 
@@ -586,14 +583,14 @@ tun_uninstall_blocked
 
 `TunSettingsPanel` 位于 Settings 的 Network 面板之后、Diagnostics 之前：
 
-- 标题区显示“实验性 TUN”、组件版本和 `未安装/可用/运行/恢复中/需修复` 状态胶囊。
-- 未安装态只显示能力说明、权限原因和“安装组件”按钮。
+- 标题区显示“实验性 TUN”、服务版本和 `可用/运行/恢复中/安装损坏/需修复` 状态胶囊。
+- 服务缺失、哈希损坏或版本不匹配时显示安装损坏说明和“修复客户端安装”指引，不提供下载或执行按钮。
 - 可用态显示主开关、固定 `mixed` 栈说明、自动路由/DNS 劫持摘要、回退策略。
 - `strict-route` 放在折叠的高级区域，带兼容性警告和非颜色图标。
 - 启用使用两段确认：先说明影响，再确认自动回退；确认期间所有冲突控件禁用。
 - 运行态突出当前核心 owner、TUN 适配器、最近健康时间；不伪造实时 IP、DNS 或路由数量。
 - `recovery_required` 显示错误、修复、关闭实验功能和导出诊断四个明确动作。
-- 组件升级/卸载使用独立确认；卸载不宣称删除 Profile 或普通代理配置。
+- 服务升级/卸载不在应用内单独执行；界面说明它们由完整客户端安装器管理。
 - 720px 窄窗口不横向滚动，键盘顺序和 focus-visible 完整，尊重 reduced motion。
 
 完成后逐项执行 `design/FRONTEND_DESIGN_PROMPT.md` 的视觉一致性自检，并把截图与键盘验证写入 `docs/validation/stage-5/`。
@@ -632,26 +629,27 @@ tun_uninstall_blocked
 - [ ] 实现服务骨架，不启动 mihomo；运行两个 crate 的 fmt/clippy/test。
 - [ ] 提交：`feat(tun): add authenticated service protocol`
 
-### Task 2: 实现安全组件安装、SCM 与供应链清单
+### Task 2: 实现强制 per-machine 安装、SCM 与供应链清单
 
 **Files:**
 
 - Create: `src-service/src/installer.rs`
 - Modify: `src-service/src/main.rs`
-- Modify: `src-tauri/src/tun/installer.rs`
 - Modify: `src-tauri/binaries/manifest.json`
 - Modify: `src-tauri/tauri.conf.json`
+- Create: `src-tauri/windows/hooks.nsh`
+- Create: `src-tauri/windows/fragments/tun-service.wxs`
 - Create: `scripts/release/validate-tun-assets.mjs`
 - Create: `scripts/release/validate-tun-assets.test.mjs`
 - Create: `scripts/tun/prepare-assets.ps1`
 
 **Interfaces:**
 
-- Produces: fixed CLI `install|upgrade|repair|uninstall|service`、`TunComponentState`
+- Produces: fixed helper CLI `install|upgrade|repair|uninstall|service`、per-machine MSI/NSIS、`TunComponentState`
 - Consumes: versioned service/mihomo manifest and protected Program Files/ProgramData paths
 
-- [ ] 写路径拒绝、哈希不匹配、版本回滚、ACL 和 SCM 配置测试。
-- [ ] 实现固定资源发现、双重哈希、版本化部署、Demand Start 和失败回滚。
+- [ ] 写路径拒绝、哈希不匹配、版本回滚、ACL、SCM 配置和“服务失败导致完整安装失败”测试。
+- [ ] 实现固定资源发现、双重哈希、版本化部署、Demand Start、per-machine 安装和完整失败回滚。
 - [ ] 写发布脚本测试，断言缺少服务 EXE、mihomo、哈希、Wintun 元数据时失败。
 - [ ] 运行 `npm run release:test` 与服务 crate 测试。
 - [ ] 提交：`feat(tun): install privileged service safely`
@@ -763,18 +761,16 @@ tun_uninstall_blocked
 - Produces: install/enable/disable/repair/upgrade/uninstall UI and typed Tauri API
 - Consumes: TUN commands/events and stable error codes
 
-- [ ] 写未安装、确认取消、运行、版本不匹配、恢复中、需修复和窄窗口测试。
+- [ ] 写确认取消、运行、服务安装损坏、版本不匹配、恢复中、需修复和窄窗口测试。
 - [ ] 实现面板与 hook，所有危险动作有清晰确认且可键盘完成。
 - [ ] 运行 Vitest、ESLint、Prettier、TypeScript build。
 - [ ] 按前端规范检查深浅主题、720/960/1440 宽度、200% 缩放与 reduced motion。
 - [ ] 提交：`feat(tun): add experimental settings controls`
 
-### Task 8: 完成安装器、诊断、安全与阶段收口
+### Task 8: 完成诊断、安全与阶段收口
 
 **Files:**
 
-- Create: `src-tauri/windows/hooks.nsh`
-- Create: `src-tauri/windows/fragments/tun-service.wxs`
 - Modify: `src-tauri/tauri.conf.json`
 - Modify: `src-tauri/src/diagnostics/mod.rs`
 - Modify: `.github/workflows/release-beta.yml`
@@ -833,8 +829,8 @@ git diff --check
 ### 15.3 Windows 人工矩阵
 
 - Windows 10 22H2 x64、Windows 11 23H2/24H2 x64。
-- 标准用户、管理员用户、UAC 取消、提权使用不同管理员凭据。
-- 未安装/安装/升级/修复/卸载 TUN 组件。
+- 管理员安装、标准用户触发 UAC、UAC 取消、提权使用不同管理员凭据、安装失败回滚。
+- MSI/NSIS 首次安装、完整客户端升级、修复和卸载；每次验证服务与客户端版本一致。
 - Wi-Fi、有线、两者同时连接、断网重连、VPN/VirtualBox/Hyper-V 共存。
 - 睡眠、现代待机、休眠、注销、关机、服务重启。
 - TCP、UDP、DNS、局域网访问、IPv4；IPv6 只验证“不破坏”，不承诺强制接管。
@@ -854,8 +850,8 @@ git diff --check
 
 只有同时满足以下条件才能标记阶段 5 完成：
 
-1. 普通权限应用可选择性安装 TUN 组件，取消 UAC 不影响普通代理。
-2. 特权二进制、SCM、ProgramData、Named Pipe 与消息认证通过安全验收。
+1. MSI/NSIS 均以 per-machine 模式强制部署版本匹配的服务；安装任一步失败可完整回滚，不留下孤立服务或可启动客户端。
+2. 安装后的日常应用保持普通权限，特权二进制、SCM、ProgramData、Named Pipe 与消息认证通过安全验收。
 3. TUN 配置受双边验证，固定 Wintun 来源和再分发证据完整。
 4. 普通/服务核心唯一所有权、启用/关闭/热加载/回退事务全部通过。
 5. 异常退出、网络切换、休眠恢复、启动恢复和修复只处理受管对象。
@@ -882,6 +878,7 @@ git diff --check
 | strict-route 兼容性          | VirtualBox 等不可用  | 默认关闭、高级警告、明确诊断字段                           |
 | 多网卡 auto-detect 选错      | 流量中断             | 网络通知、健康检查、有界重启、人工矩阵                     |
 | 服务与应用版本错配           | 协议或恢复语义不一致 | 协议版本握手、升级阻断、旧版本回滚                         |
+| 安装服务失败但客户端已提交   | 客户端与服务版本分叉 | per-machine 事务、先注册服务后提交安装、完整回滚           |
 | updater/卸载未先停 TUN       | 文件占用或网络残留   | UpdateInstallGuard、NSIS/WiX hooks、失败阻断               |
 | 重复分发 Wintun              | 供应链和许可证混乱   | 使用固定 mihomo 内嵌版本，不旁加载 DLL，记录上游证据       |
 
