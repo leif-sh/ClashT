@@ -37,6 +37,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "tagged commit is not reachable from origin/master" }
       - run: npm run release:test
       - run: npm run check
+      - name: Validate locked TUN service assets
+        shell: pwsh
+        run: ./scripts/tun/prepare-assets.ps1
+      - run: cargo fmt --manifest-path crates/tun-protocol/Cargo.toml -- --check
+      - run: cargo clippy --manifest-path crates/tun-protocol/Cargo.toml --all-targets --target x86_64-pc-windows-msvc -- -D warnings
+      - run: cargo test --manifest-path crates/tun-protocol/Cargo.toml --target x86_64-pc-windows-msvc
+      - run: cargo fmt --manifest-path src-service/Cargo.toml -- --check
+      - run: cargo clippy --manifest-path src-service/Cargo.toml --all-targets --target x86_64-pc-windows-msvc -- -D warnings
+      - run: cargo test --manifest-path src-service/Cargo.toml --target x86_64-pc-windows-msvc
       - run: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
       - run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --all-features --target x86_64-pc-windows-msvc -- -D warnings
       - run: cargo test --manifest-path src-tauri/Cargo.toml --target x86_64-pc-windows-msvc

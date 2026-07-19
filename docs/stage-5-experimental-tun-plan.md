@@ -38,7 +38,7 @@
 >
 > 前端规范：`design/FRONTEND_DESIGN_PROMPT.md`
 >
-> 阶段状态：计划完成，尚未开始实现
+> 阶段状态：实施中（Task 1-2 已完成）
 
 ## 0. 设计结论
 
@@ -648,11 +648,11 @@ tun_uninstall_blocked
 - Produces: fixed helper CLI `install|upgrade|repair|uninstall|service`、per-machine MSI/NSIS、`TunComponentState`
 - Consumes: versioned service/mihomo manifest and protected Program Files/ProgramData paths
 
-- [ ] 写路径拒绝、哈希不匹配、版本回滚、ACL、SCM 配置和“服务失败导致完整安装失败”测试。
-- [ ] 实现固定资源发现、双重哈希、版本化部署、Demand Start、per-machine 安装和完整失败回滚。
-- [ ] 写发布脚本测试，断言缺少服务 EXE、mihomo、哈希、Wintun 元数据时失败。
-- [ ] 运行 `npm run release:test` 与服务 crate 测试。
-- [ ] 提交：`feat(tun): install privileged service safely`
+- [x] 写路径拒绝、哈希不匹配、版本回滚、ACL、SCM 配置和“服务失败导致完整安装失败”测试。
+- [x] 实现固定资源发现、双重哈希、版本化部署、Demand Start、per-machine 安装和完整失败回滚。
+- [x] 写发布脚本测试，断言缺少服务 EXE、mihomo、哈希、Wintun 元数据时失败。
+- [x] 运行 `npm run release:test` 与服务 crate 测试。
+- [x] 提交：`feat(tun): install privileged service safely`
 
 ### Task 3: 实现配置物化与服务端二次验证
 

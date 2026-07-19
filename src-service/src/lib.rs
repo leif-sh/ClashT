@@ -1,3 +1,4 @@
+pub mod installer;
 pub mod ipc;
 pub mod security;
 pub mod service;

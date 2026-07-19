@@ -6,7 +6,7 @@
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "npm run build",
+    "beforeBuildCommand": "npm run build && powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/tun/prepare-assets.ps1",
     "frontendDist": "../dist"
   },
   "app": {
@@ -30,7 +30,17 @@
     "license": "GPL-3.0-only",
     "licenseFile": "../LICENSE",
     "icon": ["icons/icon.ico", "icons/icon.png"],
-    "externalBin": ["binaries/mihomo"]
+    "externalBin": ["binaries/mihomo", "binaries/clasht-service"],
+    "windows": {
+      "wix": {
+        "fragmentPaths": ["./windows/fragments/tun-service.wxs"],
+        "componentRefs": ["ClashTTunServiceInstaller"]
+      },
+      "nsis": {
+        "installMode": "perMachine",
+        "installerHooks": "./windows/hooks.nsh"
+      }
+    }
   },
   "plugins": {
     "updater": {

@@ -99,6 +99,16 @@ pub enum ServicePhase {
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
+pub struct TunComponentState {
+    pub client_version: String,
+    pub service_version: String,
+    pub service_registered: bool,
+    pub service_binary_valid: bool,
+    pub mihomo_binary_valid: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct ServiceStatus {
     pub protocol_version: u16,
     pub service_version: String,

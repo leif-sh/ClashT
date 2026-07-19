@@ -1,12 +1,13 @@
 [package]
 name = "clasht-service"
-version = "0.1.0"
+version = "0.1.0-1"
 edition = "2021"
 license = "GPL-3.0-only"
 
 [dependencies]
 clasht-tun-protocol = { path = "../crates/tun-protocol" }
 serde_json = "1"
+sha2 = "0.10"
 thiserror = "2"
 
 [target.'cfg(windows)'.dependencies]
@@ -20,4 +21,5 @@ windows-sys = { version = "=0.61.2", features = [
 ] }
 
 [dev-dependencies]
+tempfile = "3"
 uuid = { version = "1", features = ["v4"] }

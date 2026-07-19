@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <Property Id="CLASHTTUNSERVICEEXISTS" Secure="yes">
+      <RegistrySearch
+        Id="ClashTTunServiceRegistrySearch"
+        Root="HKLM"
+        Key="SYSTEM\CurrentControlSet\Services\clashTService"
+        Name="ImagePath"
+        Type="raw"
+        Win64="yes"
+      />
+    </Property>
+
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="ClashTTunServiceInstaller" Guid="*" Win64="yes">
+        <RegistryValue
+          Root="HKLM"
+          Key="Software\clashT"
+          Name="TunServiceInstalled"
+          Type="integer"
+          Value="1"
+          KeyPath="yes"
+        />
+      </Component>
+    </DirectoryRef>
+
+    <CustomAction
+      Id="ClashTInstallTunService"
+      Directory="INSTALLDIR"
+      ExeCommand="&quot;[INSTALLDIR]clasht-service.exe&quot; repair"
+      Execute="deferred"
+      Impersonate="no"
+      Return="check"
+    />
+    <CustomAction
+      Id="ClashTRollbackTunService"
+      Directory="INSTALLDIR"
+      ExeCommand="&quot;[INSTALLDIR]clasht-service.exe&quot; uninstall"
+      Execute="rollback"
+      Impersonate="no"
+      Return="ignore"
+    />
+    <CustomAction
+      Id="ClashTUninstallTunService"
+      Directory="INSTALLDIR"
+      ExeCommand="&quot;[INSTALLDIR]clasht-service.exe&quot; uninstall"
+      Execute="deferred"
+      Impersonate="no"
+      Return="check"
+    />
+
+    <InstallExecuteSequence>
+      <Custom Action="ClashTRollbackTunService" Before="ClashTInstallTunService">
+        NOT Installed AND NOT CLASHTTUNSERVICEEXISTS
+      </Custom>
+      <Custom Action="ClashTInstallTunService" After="InstallFiles">
+        NOT REMOVE
+      </Custom>
+      <Custom Action="ClashTUninstallTunService" Before="RemoveFiles">
+        REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE
+      </Custom>
+    </InstallExecuteSequence>
+  </Fragment>
+</Wix>
