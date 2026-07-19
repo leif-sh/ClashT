@@ -25,11 +25,16 @@
 
 ---
 
-> 文档版本：0.1  
-> 更新日期：2026-07-19  
-> 上级规划：`docs/clasht-development-plan.md`  
-> 前置阶段：`docs/stage-4-monitoring-diagnostics-plan.md`、`docs/stage-6-release-update-plan.md`  
-> 前端规范：`design/FRONTEND_DESIGN_PROMPT.md`  
+> 文档版本：0.1
+>
+> 更新日期：2026-07-19
+>
+> 上级规划：`docs/clasht-development-plan.md`
+>
+> 前置阶段：`docs/stage-4-monitoring-diagnostics-plan.md`、`docs/stage-6-release-update-plan.md`
+>
+> 前端规范：`design/FRONTEND_DESIGN_PROMPT.md`
+>
 > 阶段状态：计划完成，尚未开始实现
 
 ## 0. 设计结论
