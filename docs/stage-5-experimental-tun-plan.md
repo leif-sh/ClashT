@@ -622,12 +622,12 @@ tun_uninstall_blocked
 - Produces: `AuthenticatedRequest`, `TunRequest`, `TunResponse`, `ServicePhase`, `PROTOCOL_VERSION`, `MAX_FRAME_BYTES`
 - Consumes: Windows Service Control Manager、Named Pipe、安装用户 SID 与 32 字节 IPC Secret
 
-- [ ] 写协议 canonical bytes、HMAC、防重放、4 MiB 限长和版本不匹配的失败测试。
-- [ ] 运行 `cargo test --manifest-path crates/tun-protocol/Cargo.toml`，确认测试先因类型/函数缺失失败。
-- [ ] 实现最小共享协议和纯内存 nonce 窗口，使失败测试通过。
-- [ ] 写 Named Pipe DACL、远程拒绝、服务状态转换与停止幂等测试。
-- [ ] 实现服务骨架，不启动 mihomo；运行两个 crate 的 fmt/clippy/test。
-- [ ] 提交：`feat(tun): add authenticated service protocol`
+- [x] 写协议 canonical bytes、HMAC、防重放、4 MiB 限长和版本不匹配的失败测试。
+- [x] 运行 `cargo test --manifest-path crates/tun-protocol/Cargo.toml`，确认测试先因类型/函数缺失失败。
+- [x] 实现最小共享协议和纯内存 nonce 窗口，使失败测试通过。
+- [x] 写 Named Pipe DACL、远程拒绝、服务状态转换与停止幂等测试。
+- [x] 实现服务骨架，不启动 mihomo；运行两个 crate 的 fmt/clippy/test。
+- [x] 提交：`feat(tun): add authenticated service protocol`
 
 ### Task 2: 实现强制 per-machine 安装、SCM 与供应链清单
 
