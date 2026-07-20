@@ -874,6 +874,185 @@ button.primary,
   box-shadow: var(--glow-accent);
 }
 
+.update-panel {
+  display: grid;
+  gap: 1rem;
+}
+
+.update-heading,
+.update-release-heading,
+.update-actions,
+.update-progress > div,
+.update-dialog-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.update-heading h2,
+.update-dialog h2 {
+  margin: 0.25rem 0 0.35rem;
+  font-size: 1rem;
+}
+
+.update-heading p,
+.update-actions p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  line-height: 1.55;
+}
+
+.update-status {
+  flex: none;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0.3rem 0.58rem;
+  color: var(--text-secondary);
+  background: color-mix(in srgb, var(--surface-raised) 58%, transparent);
+  font-size: 0.68rem;
+}
+
+.update-status-current,
+.update-status-ready {
+  border-color: color-mix(in srgb, var(--success) 36%, var(--border));
+  color: var(--success);
+}
+
+.update-status-checking,
+.update-status-downloading,
+.update-status-preparing,
+.update-status-installing,
+.update-status-available {
+  border-color: color-mix(in srgb, var(--accent) 46%, var(--border));
+  color: var(--accent-strong);
+}
+
+.update-status-error {
+  border-color: color-mix(in srgb, var(--danger) 42%, var(--border));
+  color: var(--danger);
+}
+
+.update-version-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+.update-version-grid > div,
+.update-release {
+  border: 1px solid var(--divider);
+  border-radius: 11px;
+  padding: 0.75rem 0.85rem;
+  background: color-mix(in srgb, var(--surface-raised) 42%, transparent);
+}
+
+.update-version-grid span,
+.update-release-heading span {
+  display: block;
+  margin-bottom: 0.3rem;
+  color: var(--text-muted);
+  font-size: 0.66rem;
+}
+
+.update-version-grid strong,
+.update-release-heading strong {
+  font-size: 0.82rem;
+}
+
+.update-warning {
+  margin: 0;
+}
+
+.update-release-heading time,
+.update-release small {
+  color: var(--text-muted);
+  font-size: 0.66rem;
+}
+
+.update-notes {
+  max-height: 10rem;
+  overflow: auto;
+  margin: 0.8rem 0 0.4rem;
+  color: var(--text-secondary);
+  font-size: 0.74rem;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.update-progress {
+  display: grid;
+  gap: 0.45rem;
+  color: var(--text-secondary);
+  font-size: 0.7rem;
+}
+
+.update-progress progress {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+.update-actions {
+  border-top: 1px solid var(--divider);
+  padding-top: 1rem;
+}
+
+.update-actions p {
+  max-width: 32rem;
+  text-align: right;
+}
+
+.update-dialog {
+  width: min(31rem, calc(100vw - 2rem));
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-card);
+  padding: 0;
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: 0 24px 70px rgb(0 0 0 / 55%);
+}
+
+.update-dialog::backdrop {
+  background: rgb(0 5 14 / 72%);
+  backdrop-filter: blur(3px);
+}
+
+.update-dialog form {
+  padding: 1.3rem;
+}
+
+.update-dialog p,
+.update-dialog ul {
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  line-height: 1.6;
+}
+
+.update-dialog ul {
+  padding-left: 1.2rem;
+}
+
+.update-dialog-actions {
+  justify-content: flex-end;
+  margin-top: 1.2rem;
+  border-top: 1px solid var(--divider);
+  padding-top: 1rem;
+}
+
+@media (max-width: 720px) {
+  .update-heading,
+  .update-actions {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .update-actions p {
+    text-align: left;
+  }
+}
+
 .empty-page {
   padding-top: 14vh;
   color: var(--text-secondary);

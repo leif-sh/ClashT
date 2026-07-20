@@ -1,0 +1,178 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  validateTunAssets,
+  validateTunInstallerConfig,
+} from "./validate-tun-assets.mjs";
+
+const target = "x86_64-pc-windows-msvc";
+const manifest = {
+  version: "v1.19.27",
+  assets: {
+    [target]: {
+      binaryFile: `mihomo-${target}.exe`,
+      binarySize: 47_169_024,
+      binarySha256:
+        "77F8DEE03001916C2B7C28C3094690BC5F78F0E8C2187F1488073214417DC44D",
+    },
+  },
+  tun: {
+    serviceName: "clashTService",
+    displayName: "clashT Experimental TUN Service",
+    startType: "demand",
+    account: "LocalSystem",
+    serviceVersion: "0.1.0-1",
+    wintun: {
+      delivery: "embedded-in-mihomo",
+      separateDll: false,
+      upstream: "https://www.wintun.net/",
+      license: "GPL-2.0-only",
+    },
+    assets: {
+      [target]: {
+        binaryFile: `clasht-service-${target}.exe`,
+        binarySize: 1_234_567,
+        binarySha256: "A".repeat(64),
+      },
+    },
+  },
+};
+
+const files = new Map([
+  [
+    `mihomo-${target}.exe`,
+    {
+      size: 47_169_024,
+      sha256:
+        "77f8dee03001916c2b7c28c3094690bc5f78f0e8c2187f1488073214417dc44d",
+    },
+  ],
+  [`clasht-service-${target}.exe`, { size: 1_234_567, sha256: "a".repeat(64) }],
+]);
+
+test("accepts the fixed service, mihomo and embedded Wintun contract", () => {
+  assert.deepEqual(validateTunAssets({ manifest, target, files }), {
+    target,
+    serviceBinary: `clasht-service-${target}.exe`,
+    mihomoBinary: `mihomo-${target}.exe`,
+  });
+});
+
+test("rejects a missing service or mihomo binary", () => {
+  for (const missing of files.keys()) {
+    const incomplete = new Map(files);
+    incomplete.delete(missing);
+    assert.throws(
+      () => validateTunAssets({ manifest, target, files: incomplete }),
+      /missing/,
+    );
+  }
+});
+
+test("rejects size or hash drift", () => {
+  const wrongHash = new Map(files);
+  wrongHash.set(`clasht-service-${target}.exe`, {
+    size: 1_234_567,
+    sha256: "b".repeat(64),
+  });
+  assert.throws(
+    () => validateTunAssets({ manifest, target, files: wrongHash }),
+    /SHA-256/,
+  );
+
+  const wrongSize = new Map(files);
+  wrongSize.set(`mihomo-${target}.exe`, {
+    size: 1,
+    sha256: files.get(`mihomo-${target}.exe`).sha256,
+  });
+  assert.throws(
+    () => validateTunAssets({ manifest, target, files: wrongSize }),
+    /size/,
+  );
+});
+
+test("rejects incomplete service and Wintun metadata", () => {
+  for (const mutate of [
+    (copy) => delete copy.tun.serviceVersion,
+    (copy) => (copy.tun.startType = "automatic"),
+    (copy) => delete copy.tun.assets[target].binarySha256,
+    (copy) => delete copy.tun.wintun.upstream,
+    (copy) => (copy.tun.wintun.separateDll = true),
+  ]) {
+    const copy = structuredClone(manifest);
+    mutate(copy);
+    assert.throws(() => validateTunAssets({ manifest: copy, target, files }));
+  }
+});
+
+test("requires per-machine NSIS and rollback-aware MSI service hooks", () => {
+  const config = {
+    version: "0.1.0-1",
+    bundle: {
+      targets: ["nsis", "msi"],
+      externalBin: ["binaries/mihomo", "binaries/clasht-service"],
+      windows: {
+        nsis: {
+          installMode: "perMachine",
+          installerHooks: "./windows/hooks.nsh",
+        },
+        wix: {
+          fragmentPaths: ["./windows/fragments/tun-service.wxs"],
+          componentRefs: ["ClashTTunServiceInstaller"],
+        },
+      },
+    },
+  };
+  const hookSource = `
+    !macro NSIS_HOOK_POSTINSTALL
+      ExecWait '"$INSTDIR\\clasht-service.exe" repair' $0
+      ExecWait '"$INSTDIR\\uninstall.exe" /S _?=$INSTDIR' $1
+      SetErrorLevel 1603
+      Abort "service installation failed"
+    !macroend
+    !macro NSIS_HOOK_PREUNINSTALL
+      ExecWait '"$INSTDIR\\clasht-service.exe" uninstall' $0
+    !macroend
+  `;
+  const wixSource = `
+    <CustomAction Id="ClashTInstallTunService" Return="check" Execute="deferred" />
+    <CustomAction Id="ClashTRollbackTunService" Execute="rollback" />
+    <CustomAction Id="ClashTUninstallTunService" Return="check" />
+  `;
+  assert.doesNotThrow(() =>
+    validateTunInstallerConfig({ config, manifest, hookSource, wixSource }),
+  );
+
+  for (const mutate of [
+    ({ config: copy }) =>
+      (copy.bundle.windows.nsis.installMode = "currentUser"),
+    ({ config: copy }) => copy.bundle.externalBin.pop(),
+    ({ hookSource: source }) => ({ hookSource: source.replace("Abort", "") }),
+    ({ wixSource: source }) => ({
+      wixSource: source.replace('Execute="rollback"', ""),
+    }),
+  ]) {
+    const candidate = {
+      config: structuredClone(config),
+      manifest,
+      hookSource,
+      wixSource,
+    };
+    Object.assign(candidate, mutate(candidate));
+    assert.throws(() => validateTunInstallerConfig(candidate));
+  }
+});
+
+test("rejects a service built for a different client version", () => {
+  const config = { version: "0.1.0-2" };
+  assert.throws(
+    () =>
+      validateTunInstallerConfig({
+        config,
+        manifest,
+        hookSource: "",
+        wixSource: "",
+      }),
+    /version/,
+  );
+});

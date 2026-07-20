@@ -1,12 +1,12 @@
 # clashT 阶段 3：节点、模式与系统代理详细设计与开发计划
 
 > 文档版本：0.1
-> 更新日期：2026-07-16
+> 更新日期：2026-07-19
 > 上级规划：`docs/clasht-development-plan.md`
 > 前置阶段：`docs/stage-2-subscription-profile-plan.md`
 > 前端规范：`design/FRONTEND_DESIGN_PROMPT.md`
 > 阶段目标：将活动 Profile、mihomo 运行控制和 Windows 系统代理组成安全、一致、可恢复的日常代理闭环
-> 阶段状态：详细设计完成，待开发
+> 阶段状态：实现与自动化验证完成；真实 Windows 人工矩阵有条件通过，PAC/自动检测恢复缺陷仍阻断完全验收
 
 ## 0. 设计结论
 

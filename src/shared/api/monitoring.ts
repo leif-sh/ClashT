@@ -3,7 +3,12 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 export type MonitoringStream = "traffic" | "connections" | "core_logs";
 export type StreamPhase =
-  "idle" | "connecting" | "live" | "reconnecting" | "unavailable" | "failed";
+  | "idle"
+  | "connecting"
+  | "live"
+  | "reconnecting"
+  | "unavailable"
+  | "failed";
 export type CoreLogLevel = "debug" | "info" | "warning" | "error";
 
 export interface MonitoringStatus {

@@ -2,7 +2,11 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 export type CorePhase =
-  "stopped" | "starting" | "running" | "stopping" | "error";
+  | "stopped"
+  | "starting"
+  | "running"
+  | "stopping"
+  | "error";
 
 export interface CoreStatus {
   phase: CorePhase;

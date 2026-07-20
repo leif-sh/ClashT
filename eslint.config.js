@@ -4,7 +4,13 @@ import tseslint from "typescript-eslint";
 
 export default tseslint.config(
   {
-    ignores: ["dist", "node_modules", "src-tauri/target", "src-tauri/gen"],
+    ignores: [
+      ".tools",
+      "dist",
+      "node_modules",
+      "src-tauri/target",
+      "src-tauri/gen",
+    ],
   },
   eslint.configs.recommended,
   ...tseslint.configs.recommended,
@@ -15,6 +21,16 @@ export default tseslint.config(
     },
     rules: {
       ...reactHooks.configs.recommended.rules,
+    },
+  },
+  {
+    files: ["scripts/**/*.mjs"],
+    languageOptions: {
+      globals: {
+        Buffer: "readonly",
+        process: "readonly",
+        URL: "readonly",
+      },
     },
   },
 );

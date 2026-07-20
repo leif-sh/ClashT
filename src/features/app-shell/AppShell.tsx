@@ -1,9 +1,15 @@
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useNetworkStatus } from "../network/useNetworkStatus";
+import { useUpdates } from "../updates/UpdateProvider";
 
 type NavigationIcon =
-  "dashboard" | "profiles" | "proxies" | "connections" | "logs" | "settings";
+  | "dashboard"
+  | "profiles"
+  | "proxies"
+  | "connections"
+  | "logs"
+  | "settings";
 type PageKey =
   | "dashboard"
   | "profiles"
@@ -66,6 +72,8 @@ function NavIcon({ name }: { name: NavigationIcon }) {
 export function AppShell() {
   const { t } = useTranslation();
   const network = useNetworkStatus();
+  const { state: updateState } = useUpdates();
+  const updateLocked = ["preparing", "installing"].includes(updateState.status);
   const { pathname } = useLocation();
   const page: PageKey = pathname.startsWith("/profiles")
     ? "profiles"
@@ -151,7 +159,11 @@ export function AppShell() {
           </span>
         </header>
 
-        <main className="workspace">
+        <main
+          className="workspace"
+          inert={updateLocked}
+          aria-busy={updateLocked}
+        >
           <Outlet />
         </main>
       </div>

@@ -1,1 +1,1 @@
-{"default":{"identifier":"default","description":"Minimal permissions for the clashT desktop window","local":true,"windows":["main"],"permissions":["core:default","dialog:allow-open"]}}
+{"default":{"identifier":"default","description":"Minimal permissions for the clashT desktop window","local":true,"windows":["main"],"permissions":["core:default","dialog:allow-open","process:allow-restart","updater:allow-check","updater:allow-download","updater:allow-install"]}}

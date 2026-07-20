@@ -1,7 +1,7 @@
 {
   "app": {
-    "stage": "Stage 4",
-    "foundationNote": "Monitoring and diagnostics"
+    "stage": "Stage 6",
+    "foundationNote": "Beta release and safe updates"
   },
   "navigation": {
     "label": "Primary navigation",
@@ -190,6 +190,60 @@
     "closeToTrayDescription": "Keep the application running when the main window is closed.",
     "startCoreOnLaunch": "Start core on launch",
     "startCoreOnLaunchDescription": "Automatically start the managed mihomo core when clashT opens."
+  },
+  "updates": {
+    "title": "Application updates",
+    "description": "Check and install signature-verified Windows x64 updates from the official clashT GitHub Beta channel.",
+    "currentVersion": "Current version",
+    "channel": "Update channel",
+    "betaChannel": "Beta (prerelease)",
+    "unsignedWarning": "This Beta is not Authenticode-signed, so Windows may show an Unknown Publisher warning. The updater signature verifies the update source; it is not Windows code signing.",
+    "availableVersion": "Available version",
+    "noReleaseNotes": "No release notes were provided for this version.",
+    "releaseNotesTruncated": "Release notes exceeded 16 KiB and were safely truncated.",
+    "downloading": "Downloading update",
+    "progressKnown": "{{downloaded}} / {{total}} ({{percent}}%)",
+    "progressUnknown": "{{downloaded}} downloaded",
+    "download": "Download update",
+    "installAndRestart": "Install and restart",
+    "check": "Check for updates",
+    "checking": "Checking…",
+    "downloadDoesNotInstall": "Downloading does not install the update; a second confirmation is required.",
+    "readyDescription": "The update is downloaded. Installation safely stops the core and restores the system proxy first.",
+    "lastCheckDescription": "clashT checks once at startup, and you can retry manually here.",
+    "confirmEyebrow": "INSTALL UPDATE",
+    "confirmTitle": "Install the update and restart clashT?",
+    "confirmDescription": "This is the separate installation confirmation. Continuing performs a safe shutdown before handing off to Windows Installer.",
+    "confirmCore": "Stop the managed mihomo core and related background work",
+    "confirmProxy": "Restore the Windows system proxy from before clashT took ownership",
+    "confirmRestart": "Restart clashT after installation completes",
+    "confirmInstall": "Confirm install and restart",
+    "status": {
+      "idle": "Not checked",
+      "checking": "Checking",
+      "current": "Up to date",
+      "available": "Update available",
+      "downloading": "Downloading",
+      "ready": "Ready to install",
+      "preparing": "Safe shutdown",
+      "installing": "Installing",
+      "error": "Action failed"
+    },
+    "errors": {
+      "update_timeout": "The update check timed out. Try again later.",
+      "update_network_unavailable": "The official Beta channel is unreachable. Check the network and retry.",
+      "update_manifest_invalid": "The update manifest is invalid, so clashT refused to continue.",
+      "update_security_error": "The update signature or trust configuration is invalid. Installation was refused.",
+      "update_platform_unsupported": "This update does not support the current Windows platform.",
+      "update_in_progress": "Runtime settings cannot change while an update is being prepared.",
+      "update_version_invalid": "The update version is invalid.",
+      "update_version_not_newer": "Only a version newer than the running app can be installed.",
+      "update_state_invalid": "The update state changed. Check for the update again.",
+      "update_diagnostic_cleanup_timeout": "A diagnostic export did not stop safely in time. Retry later.",
+      "update_proxy_restore_failed": "The Windows system proxy could not be restored. The update was not installed.",
+      "update_core_stop_failed": "The mihomo core could not stop safely. The update was not installed.",
+      "update_unknown": "The update failed. Runtime state was unchanged or has been restored."
+    }
   },
   "monitoring": {
     "summary": "Live monitoring summary",

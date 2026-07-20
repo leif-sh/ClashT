@@ -1,3 +1,4 @@
+mod app_update;
 mod commands;
 mod core;
 mod desktop;
@@ -13,10 +14,12 @@ mod runtime;
 mod security;
 mod settings;
 mod system_proxy;
+mod tun;
 
 use std::sync::Mutex;
 use tauri::Manager;
 
+use app_update::UpdateInstallGuard;
 use commands::core::{run_from_app, CoreOperation};
 use core::CoreManager;
 use desktop::{handle_close_request, setup_tray, show_main_window};
@@ -34,6 +37,7 @@ use system_proxy::{
     emit_status, reconcile_from_app, ProxyGuardRepository, RegistryProxyBackend,
     SystemProxyReconciler, SystemProxyService,
 };
+use tun::TunSettingsRepository;
 
 pub fn run() {
     let application = tauri::Builder::default()
@@ -42,6 +46,8 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(
             tauri_plugin_window_state::Builder::default()
                 .with_state_flags(
@@ -58,6 +64,7 @@ pub fn run() {
             let secret = ControllerSecret::load_or_create(paths.controller_secret_file())?;
             let profiles = ProfileService::load(paths.profiles_dir())?;
             let network_settings = NetworkSettingsRepository::load(paths.network_settings_file())?;
+            let tun_settings = TunSettingsRepository::load(paths.tun_settings_file())?;
             let selections = SelectionRepository::load(paths.proxy_selections_file())?;
             let proxy_guard = ProxyGuardRepository::load(paths.proxy_guard_file())?;
             let mut system_proxy = SystemProxyService::new(
@@ -76,10 +83,12 @@ pub fn run() {
             let recovery_history = RecoveryHistoryRepository::load(paths.recovery_history_file())?;
 
             app.manage(paths);
+            app.manage(UpdateInstallGuard::default());
             app.manage(secret);
             app.manage(Mutex::new(settings));
             app.manage(Mutex::new(profiles));
             app.manage(Mutex::new(network_settings));
+            app.manage(Mutex::new(tun_settings));
             app.manage(Mutex::new(selections));
             app.manage(Mutex::new(RuntimeCoordinator));
             app.manage(Mutex::new(system_proxy));
@@ -168,13 +177,17 @@ pub fn run() {
             commands::diagnostics::preview_diagnostic_bundle,
             commands::diagnostics::export_diagnostic_bundle,
             commands::diagnostics::cancel_diagnostic_export,
+            commands::update::prepare_update_install,
+            commands::update::abort_update_install,
         ])
         .build(tauri::generate_context!())
         .expect("failed to build clashT");
 
     application.run(|app, event| {
         if let tauri::RunEvent::ExitRequested { .. } = event {
-            let _ = run_from_app(app, CoreOperation::Stop);
+            if !app.state::<UpdateInstallGuard>().is_prepared() {
+                let _ = run_from_app(app, CoreOperation::Stop);
+            }
         } else if matches!(event, tauri::RunEvent::Resumed) {
             let app = app.clone();
             tauri::async_runtime::spawn_blocking(move || {

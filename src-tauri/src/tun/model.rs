@@ -1,0 +1,61 @@
+use serde::{Deserialize, Serialize};
+
+const TUN_SETTINGS_SCHEMA_VERSION: u16 = 1;
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum CaptureMode {
+    #[default]
+    SystemProxy,
+    Tun,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct TunSettings {
+    pub(crate) schema_version: u16,
+    pub(crate) capture_mode: CaptureMode,
+    pub(crate) strict_route: bool,
+}
+
+impl Default for TunSettings {
+    fn default() -> Self {
+        Self {
+            schema_version: TUN_SETTINGS_SCHEMA_VERSION,
+            capture_mode: CaptureMode::SystemProxy,
+            strict_route: false,
+        }
+    }
+}
+
+impl TunSettings {
+    pub(crate) fn validate(&self) -> bool {
+        self.schema_version == TUN_SETTINGS_SCHEMA_VERSION
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CaptureMode, TunSettings};
+
+    #[test]
+    fn defaults_to_non_privileged_capture() {
+        let settings = TunSettings::default();
+        assert_eq!(settings.capture_mode, CaptureMode::SystemProxy);
+        assert!(!settings.strict_route);
+        assert!(settings.validate());
+    }
+
+    #[test]
+    fn rejects_unknown_fields_and_schema_versions() {
+        assert!(serde_json::from_str::<TunSettings>(
+            r#"{"schema_version":1,"capture_mode":"tun","strict_route":false,"device":"evil"}"#
+        )
+        .is_err());
+        let settings = TunSettings {
+            schema_version: 2,
+            ..TunSettings::default()
+        };
+        assert!(!settings.validate());
+    }
+}

@@ -1,7 +1,7 @@
 {
   "app": {
-    "stage": "阶段 4",
-    "foundationNote": "监控与诊断"
+    "stage": "阶段 6",
+    "foundationNote": "Beta 发布与安全更新"
   },
   "navigation": {
     "label": "主导航",
@@ -190,6 +190,60 @@
     "closeToTrayDescription": "关闭主窗口时保持应用在后台运行。",
     "startCoreOnLaunch": "启动时运行核心",
     "startCoreOnLaunchDescription": "clashT 启动后自动拉起受管 mihomo 核心。"
+  },
+  "updates": {
+    "title": "应用更新",
+    "description": "从 clashT 官方 GitHub Beta 通道检查并安装经过签名验证的 Windows x64 更新。",
+    "currentVersion": "当前版本",
+    "channel": "更新通道",
+    "betaChannel": "Beta（预发布）",
+    "unsignedWarning": "此 Beta 暂未使用 Windows Authenticode，安装时 Windows 可能显示“未知发布者”。内置 updater 签名只验证更新来源，不等同于 Windows 代码签名。",
+    "availableVersion": "可用版本",
+    "noReleaseNotes": "此版本没有发布说明。",
+    "releaseNotesTruncated": "发布说明超过 16 KiB，已安全截断。",
+    "downloading": "正在下载更新",
+    "progressKnown": "{{downloaded}} / {{total}}（{{percent}}%）",
+    "progressUnknown": "已下载 {{downloaded}}",
+    "download": "下载更新",
+    "installAndRestart": "安装并重启",
+    "check": "检查更新",
+    "checking": "正在检查…",
+    "downloadDoesNotInstall": "下载完成后仍需再次确认，不会自动安装。",
+    "readyDescription": "更新已下载；安装前会安全停止核心并恢复系统代理。",
+    "lastCheckDescription": "启动时自动检查一次，也可以在此手动重试。",
+    "confirmEyebrow": "INSTALL UPDATE",
+    "confirmTitle": "安装更新并重启 clashT？",
+    "confirmDescription": "这是独立的第二次确认。继续后将执行安全关闭并交给 Windows 安装器。",
+    "confirmCore": "停止受管 mihomo 核心和相关后台任务",
+    "confirmProxy": "恢复 clashT 接管前的 Windows 系统代理",
+    "confirmRestart": "安装完成后重新启动 clashT",
+    "confirmInstall": "确认安装并重启",
+    "status": {
+      "idle": "尚未检查",
+      "checking": "检查中",
+      "current": "已是最新",
+      "available": "发现更新",
+      "downloading": "下载中",
+      "ready": "等待安装",
+      "preparing": "安全关闭中",
+      "installing": "正在安装",
+      "error": "操作失败"
+    },
+    "errors": {
+      "update_timeout": "检查更新超时，请稍后重试。",
+      "update_network_unavailable": "无法连接官方 Beta 通道，请检查网络后重试。",
+      "update_manifest_invalid": "更新清单无效，已拒绝继续。",
+      "update_security_error": "更新签名或信任配置无效，已拒绝安装。",
+      "update_platform_unsupported": "此更新不支持当前 Windows 平台。",
+      "update_in_progress": "更新准备期间不能修改运行状态。",
+      "update_version_invalid": "更新版本无效。",
+      "update_version_not_newer": "只能安装高于当前版本的更新。",
+      "update_state_invalid": "更新安装状态已变化，请重新检查。",
+      "update_diagnostic_cleanup_timeout": "诊断导出未能及时安全结束，请稍后重试。",
+      "update_proxy_restore_failed": "Windows 系统代理恢复失败；更新未安装，请先处理代理设置。",
+      "update_core_stop_failed": "mihomo 核心未能安全停止；更新未安装。",
+      "update_unknown": "更新操作失败，运行状态未被更改或已恢复。"
+    }
   },
   "monitoring": {
     "summary": "实时监控摘要",

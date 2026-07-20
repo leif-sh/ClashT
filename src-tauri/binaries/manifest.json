@@ -22,5 +22,25 @@
       "binarySize": 42351616,
       "binarySha256": "2EC7792C5CE02414BB0B3EB4DE93F2BA4B95030C07D1D0883CD1775D24CCC9EA"
     }
+  },
+  "tun": {
+    "serviceName": "clashTService",
+    "displayName": "clashT Experimental TUN Service",
+    "startType": "demand",
+    "account": "LocalSystem",
+    "serviceVersion": "0.1.0-1",
+    "wintun": {
+      "delivery": "embedded-in-mihomo",
+      "separateDll": false,
+      "upstream": "https://www.wintun.net/",
+      "license": "Wintun prebuilt binary license (upstream archive)"
+    },
+    "assets": {
+      "x86_64-pc-windows-msvc": {
+        "binaryFile": "clasht-service-x86_64-pc-windows-msvc.exe",
+        "binarySize": 249856,
+        "binarySha256": "E9C1C62F30CDA924CDD33789E597915ED19A22B71C86265F83A35183AB599A1E"
+      }
+    }
   }
 }
