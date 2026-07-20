@@ -5,6 +5,10 @@ import semver from "semver";
 const BETA_TAG = /^v(?<version>\d+\.\d+\.\d+-(?<sequence>[1-9]\d*))$/;
 const MSI_MAX_PRERELEASE = 65_535;
 
+export function resolveGitHubTag(env = process.env) {
+  return env.GITHUB_REF_TYPE === "tag" ? env.GITHUB_REF_NAME : undefined;
+}
+
 async function readJson(path) {
   return JSON.parse(await readFile(path, "utf8"));
 }
@@ -64,7 +68,7 @@ export function validateVersionContract({ declared, locked, tag }) {
 
 export async function loadVersionContract(
   root = process.cwd(),
-  tag = process.env.GITHUB_REF_NAME,
+  tag = resolveGitHubTag(),
 ) {
   const packageJson = await readJson(`${root}/package.json`);
   const packageLock = await readJson(`${root}/package-lock.json`);

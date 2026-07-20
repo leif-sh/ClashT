@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   extractCargoPackageVersion,
   parseBetaTag,
+  resolveGitHubTag,
   validateVersionContract,
 } from "./version-contract.mjs";
 
@@ -24,6 +25,20 @@ test("accepts a matching strict beta version contract", () => {
     tag: "v0.1.0-1",
   });
   assert.equal(parseBetaTag("v0.1.0-65535"), "0.1.0-65535");
+});
+
+test("uses the GitHub ref name only for tag workflows", () => {
+  assert.equal(
+    resolveGitHubTag({ GITHUB_REF_TYPE: "branch", GITHUB_REF_NAME: "master" }),
+    undefined,
+  );
+  assert.equal(
+    resolveGitHubTag({
+      GITHUB_REF_TYPE: "tag",
+      GITHUB_REF_NAME: "v0.1.0-1",
+    }),
+    "v0.1.0-1",
+  );
 });
 
 test("rejects non-beta and malformed tags", () => {
