@@ -59,7 +59,7 @@ impl TunServiceClient {
             serde_json::from_slice(payload).map_err(|_| AppError::TunServiceProtocolInvalid)?;
         verify_response(&self.secret, &response)
             .map_err(|_| AppError::TunServiceProtocolInvalid)?;
-        if response.request_id != request_id || response.nonce != nonce {
+        if response.request_id != request_id {
             return Err(AppError::TunServiceProtocolInvalid);
         }
         Ok(response.body)
@@ -70,9 +70,8 @@ impl TunServiceClient {
             TunResponse::Completed(status) if status.protocol_version == PROTOCOL_VERSION => {
                 Ok(status)
             }
-            TunResponse::Rejected { .. } | TunResponse::Accepted { .. } => {
-                Err(AppError::TunServiceRejected)
-            }
+            TunResponse::Rejected { code } => Err(map_service_error(code)),
+            TunResponse::Accepted { .. } => Err(AppError::TunServiceRejected),
             TunResponse::Status(_) | TunResponse::Completed(_) => {
                 Err(AppError::TunServiceProtocolInvalid)
             }
@@ -107,7 +106,7 @@ impl TunServiceControl for TunServiceClient {
             TunResponse::Status(status) if status.protocol_version == PROTOCOL_VERSION => {
                 Ok(status)
             }
-            TunResponse::Rejected { .. } => Err(AppError::TunServiceRejected),
+            TunResponse::Rejected { code } => Err(map_service_error(code)),
             _ => Err(AppError::TunServiceProtocolInvalid),
         }
     }
@@ -122,6 +121,22 @@ impl TunServiceControl for TunServiceClient {
 
     fn stop(&mut self, reason: StopReason) -> Result<ServiceStatus, AppError> {
         self.operation_status(TunRequest::StopTun { reason })
+    }
+}
+
+fn map_service_error(code: clasht_tun_protocol::ServiceErrorCode) -> AppError {
+    use clasht_tun_protocol::ServiceErrorCode;
+
+    match code {
+        ServiceErrorCode::AuthenticationFailed | ServiceErrorCode::ProtocolMismatch => {
+            AppError::TunServiceProtocolInvalid
+        }
+        ServiceErrorCode::InvalidConfig => AppError::CoreConfigTestFailed,
+        ServiceErrorCode::CoreStartFailed => AppError::CoreLaunchFailed,
+        ServiceErrorCode::CoreStopFailed => AppError::CoreStopFailed,
+        ServiceErrorCode::NetworkCleanupFailed | ServiceErrorCode::RecoveryRequired => {
+            AppError::TunRecoveryRequired
+        }
     }
 }
 
@@ -160,7 +175,7 @@ mod tests {
             let response = sign_response(
                 &SECRET,
                 request.request_id,
-                request.nonce,
+                [0x99; 16],
                 self.replies.pop_front().unwrap(),
             )
             .unwrap();
@@ -198,6 +213,22 @@ mod tests {
         assert!(matches!(
             client.get_status(),
             Err(AppError::TunServiceUnavailable)
+        ));
+    }
+
+    #[test]
+    fn stable_service_rejections_preserve_recovery_semantics() {
+        let mut client = TunServiceClient::with_transport(
+            SECRET,
+            ReplyTransport {
+                replies: VecDeque::from([TunResponse::Rejected {
+                    code: clasht_tun_protocol::ServiceErrorCode::NetworkCleanupFailed,
+                }]),
+            },
+        );
+        assert!(matches!(
+            client.get_status(),
+            Err(AppError::TunRecoveryRequired)
         ));
     }
 }

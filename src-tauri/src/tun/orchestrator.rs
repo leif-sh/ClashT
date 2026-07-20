@@ -64,6 +64,17 @@ struct EnableProgress {
     enabled_intent_persisted: bool,
 }
 
+#[derive(Default)]
+struct DisableProgress {
+    local_config_activated: bool,
+    service_owner_released: bool,
+    local_core_started: bool,
+    runtime_replayed: bool,
+    system_proxy_intent_restored: bool,
+    disabled_intent_persisted: bool,
+    background_resumed: bool,
+}
+
 impl TunOrchestrator {
     pub(crate) fn status(&self) -> TunTransitionStatus {
         self.status.clone()
@@ -162,8 +173,12 @@ impl TunOrchestrator {
             return Err(AppError::TunRecoveryRequired);
         }
 
-        if let Err(error) = self.finish_local_recovery(backend, snapshot) {
-            if self.finish_local_recovery(backend, snapshot).is_err() {
+        let mut progress = DisableProgress::default();
+        if let Err(error) = self.finish_local_recovery(backend, snapshot, &mut progress) {
+            if self
+                .finish_local_recovery(backend, snapshot, &mut progress)
+                .is_err()
+            {
                 self.require_recovery(true);
                 let _ = backend.resume_background();
                 return Err(AppError::TunRecoveryRequired);
@@ -230,18 +245,37 @@ impl TunOrchestrator {
         &mut self,
         backend: &mut impl TunTransitionBackend,
         snapshot: RuntimeSnapshot,
+        progress: &mut DisableProgress,
     ) -> Result<(), AppError> {
-        backend.activate_local_config()?;
-        backend.release_service_owner()?;
-        if snapshot.local_core_was_running {
+        if !progress.local_config_activated {
+            backend.activate_local_config()?;
+            progress.local_config_activated = true;
+        }
+        if !progress.service_owner_released {
+            backend.release_service_owner()?;
+            progress.service_owner_released = true;
+        }
+        if snapshot.local_core_was_running && !progress.local_core_started {
             backend.start_local_core()?;
+            progress.local_core_started = true;
+        }
+        if snapshot.local_core_was_running && !progress.runtime_replayed {
             backend.replay_runtime()?;
+            progress.runtime_replayed = true;
         }
-        if snapshot.system_proxy_was_intended {
+        if snapshot.system_proxy_was_intended && !progress.system_proxy_intent_restored {
             backend.restore_system_proxy_intent()?;
+            progress.system_proxy_intent_restored = true;
         }
-        backend.persist_enabled_intent(false)?;
-        backend.resume_background()
+        if !progress.disabled_intent_persisted {
+            backend.persist_enabled_intent(false)?;
+            progress.disabled_intent_persisted = true;
+        }
+        if !progress.background_resumed {
+            backend.resume_background()?;
+            progress.background_resumed = true;
+        }
+        Ok(())
     }
 
     fn require_recovery(&mut self, enabled_intent: bool) {
@@ -471,5 +505,40 @@ mod tests {
             );
             assert!(!orchestrator.status().enabled_intent, "{failed_step}");
         }
+    }
+
+    #[test]
+    fn disable_retry_does_not_repeat_completed_side_effects() {
+        let mut backend = FakeBackend::with_snapshot();
+        let mut orchestrator = TunOrchestrator::default();
+        orchestrator.enable(&mut backend).unwrap();
+        backend.fail_once.insert("restore_system_proxy_intent");
+        backend.actions.clear();
+
+        assert!(orchestrator.disable(&mut backend).is_err());
+        for action in [
+            "activate_local_config",
+            "release_service_owner",
+            "start_local_core",
+            "replay_runtime",
+        ] {
+            assert_eq!(
+                backend
+                    .actions
+                    .iter()
+                    .filter(|item| **item == action)
+                    .count(),
+                1,
+                "{action} was repeated"
+            );
+        }
+        assert_eq!(
+            backend
+                .actions
+                .iter()
+                .filter(|item| **item == "restore_system_proxy_intent")
+                .count(),
+            2
+        );
     }
 }

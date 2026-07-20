@@ -13,6 +13,13 @@ pub const PROTOCOL_VERSION: u16 = 1;
 pub const MAX_FRAME_BYTES: usize = 4 * 1024 * 1024;
 pub const NONCE_BYTES: usize = 16;
 pub const MAC_BYTES: usize = 32;
+pub const PIPE_NAME: &str = r"\\.\pipe\clashT.tun.v1";
+pub const IPC_IO_TIMEOUT: Duration = Duration::from_secs(5);
+pub const IPC_REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
+pub const NONCE_TTL: Duration = Duration::from_secs(60);
+pub const NONCE_CAPACITY: usize = 256;
+pub const SERVICE_DATA_DIRECTORY: &str = "clashT";
+pub const IPC_SECRET_FILE: &str = "service.secret";
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -367,7 +374,8 @@ mod tests {
 
     use super::{
         decode_frame, encode_frame, sign_request, sign_response, verify_request, verify_response,
-        NonceWindow, ProtocolError, ServiceErrorCode, TunRequest, TunResponse, MAX_FRAME_BYTES,
+        NonceWindow, ProtocolError, ServiceErrorCode, TunRequest, TunResponse, IPC_IO_TIMEOUT,
+        IPC_REQUEST_TIMEOUT, MAX_FRAME_BYTES, NONCE_CAPACITY, NONCE_TTL, PIPE_NAME,
         PROTOCOL_VERSION,
     };
 
@@ -456,6 +464,15 @@ mod tests {
             sign_request(&[1; 31], Uuid::new_v4(), [1; 16], TunRequest::GetStatus),
             Err(ProtocolError::InvalidSecret)
         );
+    }
+
+    #[test]
+    fn shared_transport_limits_match_the_service_contract() {
+        assert_eq!(PIPE_NAME, r"\\.\pipe\clashT.tun.v1");
+        assert_eq!(IPC_IO_TIMEOUT, Duration::from_secs(5));
+        assert_eq!(IPC_REQUEST_TIMEOUT, Duration::from_secs(15));
+        assert_eq!(NONCE_TTL, Duration::from_secs(60));
+        assert_eq!(NONCE_CAPACITY, 256);
     }
 
     #[test]

@@ -10,6 +10,7 @@ use clasht_tun_protocol::{ServicePhase, StopReason};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_shell::process::CommandEvent;
+use uuid::Uuid;
 
 use crate::{
     core::{adapter::RuntimeCoreAdapter, process::CoreProcess, MihomoAdapter},
@@ -76,6 +77,7 @@ pub struct CoreManager {
     secret: String,
     process: Option<CoreProcess>,
     service: Box<dyn TunServiceControl>,
+    service_lease: Option<Uuid>,
 }
 
 impl CoreManager {
@@ -93,6 +95,7 @@ impl CoreManager {
             secret,
             process: None,
             service: Box::new(TunServiceClient::unavailable()),
+            service_lease: None,
         }
     }
 
@@ -112,6 +115,7 @@ impl CoreManager {
             secret,
             process: None,
             service,
+            service_lease: None,
         }
     }
 
@@ -123,7 +127,7 @@ impl CoreManager {
         self.status.phase == CorePhase::Running
             && match self.status.owner {
                 CoreOwner::Local => self.process.is_some(),
-                CoreOwner::Service => self.process.is_none(),
+                CoreOwner::Service => self.process.is_none() && self.service_lease.is_some(),
             }
     }
 
@@ -141,9 +145,11 @@ impl CoreManager {
         }
         if owner == CoreOwner::Service {
             let status = self.service.get_status()?;
-            if status.phase != ServicePhase::Stopped {
+            if status.phase != ServicePhase::Stopped || status.active_lease.is_some() {
                 return Err(AppError::CoreOwnerConflict);
             }
+        } else if self.service_lease.is_some() {
+            return Err(AppError::CoreOwnerConflict);
         }
         self.status.owner = owner;
         Ok(self.status())
@@ -273,7 +279,13 @@ impl CoreManager {
     pub fn reload_active_config(&mut self) -> Result<(), AppError> {
         if self.status.owner == CoreOwner::Service {
             return match self.service.reload(&self.active_config_path) {
-                Ok(status) if status.phase == ServicePhase::Running => Ok(()),
+                Ok(status)
+                    if status.phase == ServicePhase::Running
+                        && status.active_lease.is_some()
+                        && status.active_lease == self.service_lease =>
+                {
+                    Ok(())
+                }
                 Ok(_) => Err(AppError::TunServiceRejected),
                 Err(error) => Err(error),
             };
@@ -293,7 +305,10 @@ impl CoreManager {
 
     fn start_service(&mut self) -> Result<CoreStatus, AppError> {
         match self.service.start(&self.active_config_path) {
-            Ok(status) if status.phase == ServicePhase::Running => {
+            Ok(status)
+                if status.phase == ServicePhase::Running && status.active_lease.is_some() =>
+            {
+                self.service_lease = status.active_lease;
                 self.transition(CorePhase::Running)
             }
             Ok(_) => {
@@ -309,7 +324,10 @@ impl CoreManager {
 
     fn stop_service(&mut self, reason: StopReason) -> Result<CoreStatus, AppError> {
         match self.service.stop(reason) {
-            Ok(status) if status.phase == ServicePhase::Stopped => {
+            Ok(status)
+                if status.phase == ServicePhase::Stopped && status.active_lease.is_none() =>
+            {
+                self.service_lease = None;
                 self.transition(CorePhase::Stopped)
             }
             Ok(_) => {
@@ -616,6 +634,7 @@ mod tests {
         sync::{Arc, Mutex},
         time::{SystemTime, UNIX_EPOCH},
     };
+    use uuid::Uuid;
 
     fn manager() -> CoreManager {
         CoreManager::new(
@@ -630,16 +649,20 @@ mod tests {
         actions: Arc<Mutex<Vec<&'static str>>>,
         fail_start: bool,
         reload_failures: usize,
+        omit_start_lease: bool,
+        retain_stop_lease: bool,
     }
 
     impl FakeService {
         fn status(phase: ServicePhase) -> ServiceStatus {
+            let active_lease =
+                matches!(phase, ServicePhase::Running | ServicePhase::Reloading).then(Uuid::nil);
             ServiceStatus {
                 protocol_version: PROTOCOL_VERSION,
                 service_version: "0.1.0-1".into(),
                 core_version: "1.19.27".into(),
                 phase,
-                active_lease: None,
+                active_lease,
                 recovery_attempts: 0,
             }
         }
@@ -656,7 +679,11 @@ mod tests {
             if self.fail_start {
                 Err(AppError::TunServiceUnavailable)
             } else {
-                Ok(Self::status(ServicePhase::Running))
+                let mut status = Self::status(ServicePhase::Running);
+                if self.omit_start_lease {
+                    status.active_lease = None;
+                }
+                Ok(status)
             }
         }
 
@@ -672,7 +699,11 @@ mod tests {
 
         fn stop(&mut self, _reason: StopReason) -> Result<ServiceStatus, AppError> {
             self.actions.lock().unwrap().push("stop");
-            Ok(Self::status(ServicePhase::Stopped))
+            let mut status = Self::status(ServicePhase::Stopped);
+            if self.retain_stop_lease {
+                status.active_lease = Some(Uuid::nil());
+            }
+            Ok(status)
         }
     }
 
@@ -680,6 +711,16 @@ mod tests {
         actions: Arc<Mutex<Vec<&'static str>>>,
         fail_start: bool,
         reload_failures: usize,
+    ) -> CoreManager {
+        service_manager_with_lease_behavior(actions, fail_start, reload_failures, false, false)
+    }
+
+    fn service_manager_with_lease_behavior(
+        actions: Arc<Mutex<Vec<&'static str>>>,
+        fail_start: bool,
+        reload_failures: usize,
+        omit_start_lease: bool,
+        retain_stop_lease: bool,
     ) -> CoreManager {
         let root = std::env::temp_dir().join(format!(
             "clasht-owner-{}-{}",
@@ -705,6 +746,8 @@ mod tests {
                 actions,
                 fail_start,
                 reload_failures,
+                omit_start_lease,
+                retain_stop_lease,
             }),
         )
     }
@@ -818,6 +861,34 @@ mod tests {
         assert_eq!(manager.owner(), CoreOwner::Service);
         assert!(!manager.is_running());
         assert_eq!(*actions.lock().unwrap(), ["status", "start"]);
+    }
+
+    #[test]
+    fn service_start_without_a_lease_is_rejected() {
+        let actions = Arc::new(Mutex::new(Vec::new()));
+        let mut manager = service_manager_with_lease_behavior(actions, false, 0, true, false);
+        manager.set_owner(CoreOwner::Service).unwrap();
+        manager.transition(CorePhase::Starting).unwrap();
+
+        assert!(matches!(
+            manager.start_service(),
+            Err(AppError::TunServiceRejected)
+        ));
+        assert_eq!(manager.status().phase, CorePhase::Error);
+        assert!(!manager.is_running());
+    }
+
+    #[test]
+    fn service_stop_with_a_retained_lease_is_rejected() {
+        let actions = Arc::new(Mutex::new(Vec::new()));
+        let mut manager = service_manager_with_lease_behavior(actions, false, 0, false, true);
+        manager.set_owner(CoreOwner::Service).unwrap();
+        manager.transition(CorePhase::Starting).unwrap();
+        manager.start_service().unwrap();
+
+        assert!(matches!(manager.stop(), Err(AppError::TunServiceRejected)));
+        assert_eq!(manager.owner(), CoreOwner::Service);
+        assert!(!manager.is_running());
     }
 
     #[test]

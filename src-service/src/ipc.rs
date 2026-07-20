@@ -1,7 +1,8 @@
 use std::time::Instant;
 
 use clasht_tun_protocol::{
-    decode_frame, verify_request, AuthenticatedRequest, NonceWindow, ProtocolError, TunRequest,
+    decode_frame, encode_frame, sign_response, verify_request, AuthenticatedRequest, NonceWindow,
+    ProtocolError, ServiceErrorCode, StopReason, TunRequest, TunResponse,
 };
 
 use crate::core::{harden_tun_config, CoreConfigError, ValidatedConfig};
@@ -13,6 +14,22 @@ pub enum IpcError {
     Protocol(#[from] ProtocolError),
     #[error("IPC payload is not a valid authenticated request")]
     MalformedRequest,
+    #[error("IPC response could not be serialized")]
+    MalformedResponse,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum ValidatedTunRequest {
+    GetStatus,
+    StartTun(ValidatedConfig),
+    ReloadTun(ValidatedConfig),
+    StopTun { reason: StopReason },
+    RepairNetworkState,
+    PrepareServiceUpgrade,
+}
+
+pub trait TunRequestHandler {
+    fn handle(&mut self, request: ValidatedTunRequest) -> TunResponse;
 }
 
 pub fn validate_request_config(
@@ -46,17 +63,90 @@ pub fn parse_authenticated_request(
     Ok(request)
 }
 
+pub fn dispatch_authenticated_frame(
+    secret: &[u8],
+    nonces: &mut NonceWindow,
+    frame: &[u8],
+    now: Instant,
+    handler: &mut impl TunRequestHandler,
+) -> Result<Vec<u8>, IpcError> {
+    let request = parse_authenticated_request(secret, nonces, frame, now)?;
+    let response = match validated_request(request.body) {
+        Ok(request) => handler.handle(request),
+        Err(_) => TunResponse::Rejected {
+            code: ServiceErrorCode::InvalidConfig,
+        },
+    };
+    let mut response_nonce = [0_u8; 16];
+    getrandom::fill(&mut response_nonce).map_err(|_| IpcError::MalformedResponse)?;
+    let response = sign_response(secret, request.request_id, response_nonce, response)?;
+    let payload = serde_json::to_vec(&response).map_err(|_| IpcError::MalformedResponse)?;
+    encode_frame(&payload).map_err(Into::into)
+}
+
+fn validated_request(request: TunRequest) -> Result<ValidatedTunRequest, CoreConfigError> {
+    match request {
+        TunRequest::GetStatus => Ok(ValidatedTunRequest::GetStatus),
+        TunRequest::StartTun {
+            config,
+            config_sha256,
+        } => harden_tun_config(&config, config_sha256).map(ValidatedTunRequest::StartTun),
+        TunRequest::ReloadTun {
+            config,
+            config_sha256,
+        } => harden_tun_config(&config, config_sha256).map(ValidatedTunRequest::ReloadTun),
+        TunRequest::StopTun { reason } => Ok(ValidatedTunRequest::StopTun { reason }),
+        TunRequest::RepairNetworkState => Ok(ValidatedTunRequest::RepairNetworkState),
+        TunRequest::PrepareServiceUpgrade => Ok(ValidatedTunRequest::PrepareServiceUpgrade),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::{Duration, Instant};
 
-    use clasht_tun_protocol::{encode_frame, sign_request, NonceWindow, ProtocolError, TunRequest};
+    use clasht_tun_protocol::{
+        decode_frame, encode_frame, sign_request, verify_response, AuthenticatedResponse,
+        NonceWindow, ProtocolError, ServiceErrorCode, ServicePhase, ServiceStatus, TunRequest,
+        TunResponse, PROTOCOL_VERSION,
+    };
     use sha2::{Digest, Sha256};
     use uuid::Uuid;
 
-    use super::{parse_authenticated_request, validate_request_config, IpcError};
+    use super::{
+        dispatch_authenticated_frame, parse_authenticated_request, validate_request_config,
+        IpcError, TunRequestHandler, ValidatedTunRequest,
+    };
 
     const SECRET: [u8; 32] = [0x33; 32];
+
+    #[derive(Default)]
+    struct FakeHandler {
+        calls: Vec<ValidatedTunRequest>,
+    }
+
+    impl TunRequestHandler for FakeHandler {
+        fn handle(&mut self, request: ValidatedTunRequest) -> TunResponse {
+            self.calls.push(request);
+            TunResponse::Status(ServiceStatus {
+                protocol_version: PROTOCOL_VERSION,
+                service_version: "0.1.0-1".into(),
+                core_version: "1.19.27".into(),
+                phase: ServicePhase::Stopped,
+                active_lease: None,
+                recovery_attempts: 0,
+            })
+        }
+    }
+
+    fn frame(body: TunRequest, nonce: [u8; 16]) -> Vec<u8> {
+        let request = sign_request(&SECRET, Uuid::new_v4(), nonce, body).unwrap();
+        encode_frame(&serde_json::to_vec(&request).unwrap()).unwrap()
+    }
+
+    fn response(frame: &[u8]) -> AuthenticatedResponse {
+        serde_json::from_slice(decode_frame(frame).unwrap()).unwrap()
+    }
 
     #[test]
     fn authenticated_frame_is_verified_before_nonce_is_committed() {
@@ -100,5 +190,78 @@ mod tests {
         assert!(validate_request_config(&TunRequest::GetStatus)
             .unwrap()
             .is_none());
+    }
+
+    #[test]
+    fn authenticated_status_is_dispatched_once_and_signed_with_request_identity() {
+        let now = Instant::now();
+        let mut nonces = NonceWindow::new(Duration::from_secs(60), 256);
+        let mut handler = FakeHandler::default();
+        let request_frame = frame(TunRequest::GetStatus, [8; 16]);
+        let request: clasht_tun_protocol::AuthenticatedRequest =
+            serde_json::from_slice(decode_frame(&request_frame).unwrap()).unwrap();
+
+        let result =
+            dispatch_authenticated_frame(&SECRET, &mut nonces, &request_frame, now, &mut handler)
+                .unwrap();
+        let response = response(&result);
+        assert!(verify_response(&SECRET, &response).is_ok());
+        assert_eq!(response.request_id, request.request_id);
+        assert_ne!(response.nonce, request.nonce);
+        assert_eq!(handler.calls, [ValidatedTunRequest::GetStatus]);
+    }
+
+    #[test]
+    fn invalid_authenticated_config_returns_signed_rejection_without_calling_handler() {
+        let now = Instant::now();
+        let mut nonces = NonceWindow::new(Duration::from_secs(60), 256);
+        let mut handler = FakeHandler::default();
+        let request = frame(
+            TunRequest::StartTun {
+                config: b"secret: expected\n".to_vec(),
+                config_sha256: [0; 32],
+            },
+            [9; 16],
+        );
+
+        let result =
+            dispatch_authenticated_frame(&SECRET, &mut nonces, &request, now, &mut handler)
+                .unwrap();
+        let response = response(&result);
+        assert_eq!(
+            verify_response(&SECRET, &response).unwrap(),
+            &TunResponse::Rejected {
+                code: ServiceErrorCode::InvalidConfig
+            }
+        );
+        assert!(handler.calls.is_empty());
+    }
+
+    #[test]
+    fn handler_receives_only_the_hardened_config_and_replay_runs_nothing_twice() {
+        let now = Instant::now();
+        let mut nonces = NonceWindow::new(Duration::from_secs(60), 256);
+        let mut handler = FakeHandler::default();
+        let config = b"secret: expected\ntun:\n  enable: false\n  device: attacker\n".to_vec();
+        let hash = Sha256::digest(&config).into();
+        let request = frame(
+            TunRequest::ReloadTun {
+                config,
+                config_sha256: hash,
+            },
+            [10; 16],
+        );
+
+        dispatch_authenticated_frame(&SECRET, &mut nonces, &request, now, &mut handler).unwrap();
+        assert!(matches!(
+            &handler.calls[0],
+            ValidatedTunRequest::ReloadTun(config)
+                if serde_yaml_ng::from_slice::<serde_yaml_ng::Value>(&config.bytes).unwrap()["tun"]["device"].is_null()
+        ));
+        assert!(matches!(
+            dispatch_authenticated_frame(&SECRET, &mut nonces, &request, now, &mut handler),
+            Err(IpcError::Protocol(ProtocolError::ReplayDetected))
+        ));
+        assert_eq!(handler.calls.len(), 1);
     }
 }

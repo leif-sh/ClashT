@@ -81,10 +81,16 @@ fn prepare_from_app(app: &AppHandle, version: String) -> Result<PreparedUpdateIn
             .restore_for_lifecycle(true)
             .map_err(|_| AppError::UpdateProxyRestoreFailed)?;
         if core_was_running && core.stop().is_err() {
-            if system_proxy.reenable_if_intended(&bypass).is_err() {
+            if should_restore_proxy_after_stop_failure(core_owner)
+                && system_proxy.reenable_if_intended(&bypass).is_err()
+            {
                 return Err(AppError::UpdateRecoveryFailed);
             }
-            return Err(AppError::UpdateCoreStopFailed);
+            return Err(if core_owner == crate::core::CoreOwner::Service {
+                AppError::TunRecoveryRequired
+            } else {
+                AppError::UpdateCoreStopFailed
+            });
         }
         let core_status = core.status();
         let prepared = PreparedUpdateInstall {
@@ -140,6 +146,10 @@ fn prepare_from_app(app: &AppHandle, version: String) -> Result<PreparedUpdateIn
     result
 }
 
+fn should_restore_proxy_after_stop_failure(owner: crate::core::CoreOwner) -> bool {
+    owner == crate::core::CoreOwner::Local
+}
+
 #[tauri::command]
 pub async fn abort_update_install(app: AppHandle) -> Result<(), CommandError> {
     tauri::async_runtime::spawn_blocking(move || abort_from_app(&app))
@@ -173,4 +183,17 @@ fn abort_from_app(app: &AppHandle) -> Result<(), AppError> {
         None,
     );
     recovery
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::core::CoreOwner;
+
+    use super::should_restore_proxy_after_stop_failure;
+
+    #[test]
+    fn failed_service_stop_never_reenables_the_local_proxy_path() {
+        assert!(should_restore_proxy_after_stop_failure(CoreOwner::Local));
+        assert!(!should_restore_proxy_after_stop_failure(CoreOwner::Service));
+    }
 }

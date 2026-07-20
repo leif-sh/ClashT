@@ -1,6 +1,7 @@
 use thiserror::Error;
 
-pub const PIPE_NAME: &str = r"\\.\pipe\clashT.tun.v1";
+use clasht_tun_protocol::PIPE_NAME;
+
 pub const PIPE_REJECT_REMOTE_CLIENTS_FLAG: u32 = 0x0000_0008;
 
 #[derive(Debug, Eq, Error, PartialEq)]
@@ -105,7 +106,8 @@ impl Drop for LocalDescriptor {
 
 #[cfg(test)]
 mod tests {
-    use super::{pipe_sddl, validate_user_sid, PIPE_NAME, PIPE_REJECT_REMOTE_CLIENTS_FLAG};
+    use super::{pipe_sddl, validate_user_sid, PIPE_REJECT_REMOTE_CLIENTS_FLAG};
+    use clasht_tun_protocol::PIPE_NAME;
 
     #[test]
     fn pipe_policy_is_local_only_and_uses_explicit_deny_entries() {

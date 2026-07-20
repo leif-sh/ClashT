@@ -34,6 +34,7 @@ name = "clasht-service"
 version = "0.1.0-1"
 dependencies = [
  "clasht-tun-protocol",
+ "getrandom",
  "serde_json",
  "serde_yaml_ng",
  "sha2",

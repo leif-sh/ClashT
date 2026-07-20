@@ -31,19 +31,32 @@ pub fn get_core_status(manager: State<'_, Mutex<CoreManager>>) -> Result<CoreSta
 #[tauri::command]
 pub async fn start_core(app: AppHandle) -> Result<CoreStatus, CommandError> {
     ensure_mutations_allowed(&app)?;
+    ensure_local_owner(&app)?;
     run_async(app, CoreOperation::Start).await
 }
 
 #[tauri::command]
 pub async fn stop_core(app: AppHandle) -> Result<CoreStatus, CommandError> {
     ensure_mutations_allowed(&app)?;
+    ensure_local_owner(&app)?;
     run_async(app, CoreOperation::Stop).await
 }
 
 #[tauri::command]
 pub async fn restart_core(app: AppHandle) -> Result<CoreStatus, CommandError> {
     ensure_mutations_allowed(&app)?;
+    ensure_local_owner(&app)?;
     run_async(app, CoreOperation::Restart).await
+}
+
+fn ensure_local_owner(app: &AppHandle) -> Result<(), CommandError> {
+    let manager = app.state::<Mutex<CoreManager>>();
+    let manager = manager.lock().map_err(|_| AppError::StateUnavailable)?;
+    if manager.owner() == CoreOwner::Service {
+        Err(AppError::TunTransitionInProgress.into())
+    } else {
+        Ok(())
+    }
 }
 
 async fn run_async(app: AppHandle, operation: CoreOperation) -> Result<CoreStatus, CommandError> {
