@@ -1,5 +1,37 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
-  <rect width="256" height="256" rx="52" fill="#0b0f15"/>
-  <path d="M53 78 128 35l75 43v100l-75 43-75-43z" fill="#13283c" stroke="#64b5f6" stroke-width="10"/>
-  <path d="m92 102 36-21 36 21-20 12-16-9-16 9v36l16 9 16-9v-18l20-12v62l-36 21-36-21z" fill="#f4f7fb"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="title">
+  <title id="title">clashT application icon</title>
+  <defs>
+    <linearGradient id="tile" x1="28" y1="18" x2="224" y2="238" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#07172f"/>
+      <stop offset="1" stop-color="#020611"/>
+    </linearGradient>
+    <linearGradient id="orbit" x1="48" y1="42" x2="205" y2="218" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#64c5ff"/>
+      <stop offset=".52" stop-color="#2584ff"/>
+      <stop offset="1" stop-color="#7449f5"/>
+    </linearGradient>
+    <linearGradient id="core" x1="90" y1="77" x2="158" y2="196" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#67c7ff"/>
+      <stop offset=".55" stop-color="#2382ff"/>
+      <stop offset="1" stop-color="#7048ed"/>
+    </linearGradient>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="4" result="blur"/>
+      <feFlood flood-color="#3188ff" flood-opacity=".45"/>
+      <feComposite in2="blur" operator="in"/>
+      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+
+  <rect x="3" y="3" width="250" height="250" rx="50" fill="url(#tile)" stroke="#17376b" stroke-width="3"/>
+  <g filter="url(#glow)">
+    <path d="M197 72a82 82 0 0 0-134 22 82 82 0 0 0 14 91" fill="none" stroke="url(#orbit)" stroke-linecap="round" stroke-width="22"/>
+    <path d="M79 187a82 82 0 0 0 119-11" fill="none" stroke="url(#orbit)" stroke-linecap="round" stroke-width="22"/>
+    <path d="m64 85 1 27 23-14" fill="url(#orbit)"/>
+    <path d="m204 163-28 2 15 23" fill="url(#orbit)"/>
+
+    <path d="M77 78h104l-13 24h-29v89l-13 14-13-14v-89H89z" fill="url(#core)" stroke="#78d2ff" stroke-linejoin="round" stroke-width="3"/>
+    <path d="M91 102h22v16H82z" fill="#7351ee" fill-opacity=".62"/>
+    <path d="M139 102h29l-9 16h-20z" fill="#613bea" fill-opacity=".72"/>
+  </g>
 </svg>
