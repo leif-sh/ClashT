@@ -15,6 +15,15 @@ pub enum AppError {
     CoreHealthFailed,
     #[error("failed to stop mihomo core")]
     CoreStopFailed,
+    #[error("the TUN service is unavailable")]
+    TunServiceUnavailable,
+    #[error("the TUN service returned an invalid response")]
+    TunServiceProtocolInvalid,
+    #[error("the TUN service rejected the core operation")]
+    TunServiceRejected,
+    #[error("the core owner cannot change while a core is active")]
+    #[allow(dead_code)]
+    CoreOwnerConflict,
     #[error("a valid profile is required")]
     ProfileRequired,
     #[error("the active runtime configuration is invalid")]
@@ -191,6 +200,10 @@ impl From<AppError> for CommandError {
             AppError::CoreLaunchFailed => "core_launch_failed",
             AppError::CoreHealthFailed => "core_health_failed",
             AppError::CoreStopFailed => "core_stop_failed",
+            AppError::TunServiceUnavailable => "tun_service_unavailable",
+            AppError::TunServiceProtocolInvalid => "tun_service_protocol_invalid",
+            AppError::TunServiceRejected => "tun_service_rejected",
+            AppError::CoreOwnerConflict => "core_owner_conflict",
             AppError::ProfileRequired => "profile_required",
             AppError::InvalidRuntimeConfig => "invalid_runtime_config",
             AppError::CoreConfigTestFailed => "core_config_test_failed",

@@ -81,11 +81,46 @@ impl CoreProcess {
     }
 
     pub fn kill(self) -> Result<(), AppError> {
-        self.child.kill().map_err(|_| AppError::CoreStopFailed)
+        #[cfg(target_os = "windows")]
+        let process = open_process_for_exit_wait(self.pid())?;
+        self.child.kill().map_err(|_| AppError::CoreStopFailed)?;
+        #[cfg(target_os = "windows")]
+        wait_for_process_exit(process)?;
+        Ok(())
     }
 
     #[allow(dead_code)]
     pub fn reload_config(&self, path: &Path) -> Result<(), AppError> {
         self.adapter.reload_config(path)
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn open_process_for_exit_wait(
+    pid: u32,
+) -> Result<windows_sys::Win32::Foundation::HANDLE, AppError> {
+    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE};
+
+    let handle = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
+    if handle.is_null() {
+        Err(AppError::CoreStopFailed)
+    } else {
+        Ok(handle)
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn wait_for_process_exit(handle: windows_sys::Win32::Foundation::HANDLE) -> Result<(), AppError> {
+    use windows_sys::Win32::{
+        Foundation::{CloseHandle, WAIT_OBJECT_0},
+        System::Threading::WaitForSingleObject,
+    };
+
+    let result = unsafe { WaitForSingleObject(handle, 5_000) };
+    unsafe { CloseHandle(handle) };
+    if result == WAIT_OBJECT_0 {
+        Ok(())
+    } else {
+        Err(AppError::CoreStopFailed)
     }
 }

@@ -14,6 +14,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+clasht-tun-protocol = { path = "../crates/tun-protocol" }
 getrandom = "0.4.2"
 chrono = { version = "0.4", features = ["serde"] }
 reqwest = { version = "0.13.4", features = ["blocking", "json"] }

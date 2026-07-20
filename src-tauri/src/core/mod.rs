@@ -5,4 +5,4 @@ mod state;
 mod windows_job;
 
 pub(crate) use adapter::MihomoAdapter;
-pub use state::{CoreManager, CorePhase, CoreStatus};
+pub use state::{CoreManager, CoreOwner, CorePhase, CoreStatus};

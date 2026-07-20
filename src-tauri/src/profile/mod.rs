@@ -15,3 +15,5 @@ pub(crate) use model::{
 };
 pub(crate) use scheduler::ProfileScheduler;
 pub use service::ProfileService;
+#[cfg(test)]
+pub(crate) use switcher::{rollback_runtime, ActiveConfigTransaction};

@@ -4,7 +4,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::{
     app_update::ensure_mutations_allowed,
-    core::{CoreManager, CoreStatus},
+    core::{CoreManager, CoreOwner, CoreStatus},
     error::{AppError, CommandError},
     monitoring::MonitoringSupervisor,
     profile::ProfileService,
@@ -94,7 +94,9 @@ pub(crate) fn run_from_app(
                 replay_selections(&manager, &mut selections, profile_id);
             }
         }
-        let proxy_status = if matches!(operation, CoreOperation::Start | CoreOperation::Restart) {
+        let proxy_status = if manager.owner() == CoreOwner::Local
+            && matches!(operation, CoreOperation::Start | CoreOperation::Restart)
+        {
             system_proxy
                 .reenable_if_intended(&network_settings.bypass)
                 .or_else(|_| system_proxy.status())?
