@@ -3,13 +3,16 @@ use std::sync::Mutex;
 use semver::Version;
 use serde::Serialize;
 
-use crate::error::AppError;
+use crate::{core::CoreOwner, error::AppError};
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub(crate) struct PreparedUpdateInstall {
     pub version: String,
+    pub core_owner: CoreOwner,
     pub core_was_running: bool,
     pub proxy_intended: bool,
+    pub tun_was_active: bool,
+    pub tun_recovery_required: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -133,8 +136,11 @@ mod tests {
         guard.begin_prepare("0.1.0-2").unwrap();
         let snapshot = PreparedUpdateInstall {
             version: "0.1.0-2".to_string(),
+            core_owner: crate::core::CoreOwner::Service,
             core_was_running: true,
             proxy_intended: true,
+            tun_was_active: true,
+            tun_recovery_required: false,
         };
         guard.mark_prepared(snapshot.clone()).unwrap();
         assert!(guard.is_prepared());

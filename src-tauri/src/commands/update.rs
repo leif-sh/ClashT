@@ -10,10 +10,11 @@ use crate::{
     error::{AppError, CommandError},
     logging::StructuredLogService,
     monitoring::MonitoringSupervisor,
-    profile::ProfileScheduler,
+    profile::{PauseReason, ProfileScheduler},
     proxy::DelayJobRegistry,
     runtime::{NetworkSettingsRepository, RuntimeCoordinator},
     system_proxy::{emit_status, SystemProxyService},
+    tun::{TunOrchestrator, TunTransitionPhase},
 };
 
 const DIAGNOSTIC_CLEANUP_TIMEOUT: Duration = Duration::from_secs(5);
@@ -34,7 +35,7 @@ fn prepare_from_app(app: &AppHandle, version: String) -> Result<PreparedUpdateIn
     let guard = app.state::<UpdateInstallGuard>();
     guard.begin_prepare(&version)?;
     let scheduler = app.state::<ProfileScheduler>();
-    scheduler.pause();
+    scheduler.pause(PauseReason::Update);
     let mut stopped_snapshot: Option<PreparedUpdateInstall> = None;
 
     let result = (|| {
@@ -55,6 +56,11 @@ fn prepare_from_app(app: &AppHandle, version: String) -> Result<PreparedUpdateIn
             .map_err(|_| AppError::StateUnavailable)?
             .get()
             .bypass;
+        let tun_status = app
+            .state::<Mutex<TunOrchestrator>>()
+            .lock()
+            .map_err(|_| AppError::StateUnavailable)?
+            .status();
         let core = app.state::<Mutex<CoreManager>>();
         let system_proxy = app.state::<Mutex<SystemProxyService>>();
         let mut core = core.lock().map_err(|_| AppError::StateUnavailable)?;
@@ -62,7 +68,14 @@ fn prepare_from_app(app: &AppHandle, version: String) -> Result<PreparedUpdateIn
             .lock()
             .map_err(|_| AppError::StateUnavailable)?;
         let core_was_running = core.is_running();
+        let core_owner = core.owner();
         let proxy_intended = system_proxy.intended_enabled();
+        if tun_status.recovery_required
+            || (tun_status.phase == TunTransitionPhase::Enabled
+                && core_owner != crate::core::CoreOwner::Service)
+        {
+            return Err(AppError::TunRecoveryRequired);
+        }
 
         let proxy_status = system_proxy
             .restore_for_lifecycle(true)
@@ -76,8 +89,11 @@ fn prepare_from_app(app: &AppHandle, version: String) -> Result<PreparedUpdateIn
         let core_status = core.status();
         let prepared = PreparedUpdateInstall {
             version,
+            core_owner,
             core_was_running,
             proxy_intended,
+            tun_was_active: tun_status.phase == TunTransitionPhase::Enabled,
+            tun_recovery_required: tun_status.recovery_required,
         };
         // 从这里开始的任何失败都发生在停机之后，必须持有快照以恢复原运行态。
         stopped_snapshot = Some(prepared.clone());
@@ -107,7 +123,7 @@ fn prepare_from_app(app: &AppHandle, version: String) -> Result<PreparedUpdateIn
             }
             _ => Ok(()),
         };
-        scheduler.resume();
+        scheduler.resume(PauseReason::Update);
         guard.cancel_prepare();
         if recovery.is_err() {
             app.state::<StructuredLogService>().write(
@@ -143,7 +159,7 @@ fn abort_from_app(app: &AppHandle) -> Result<(), AppError> {
     } else {
         Ok(())
     };
-    app.state::<ProfileScheduler>().resume();
+    app.state::<ProfileScheduler>().resume(PauseReason::Update);
     guard.finish_recovery();
     app.state::<StructuredLogService>().write(
         if recovery.is_ok() { "info" } else { "error" },

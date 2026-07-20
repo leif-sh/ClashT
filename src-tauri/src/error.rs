@@ -24,6 +24,10 @@ pub enum AppError {
     #[error("the core owner cannot change while a core is active")]
     #[allow(dead_code)]
     CoreOwnerConflict,
+    #[error("a TUN transition is already active or cannot start from the current state")]
+    TunTransitionInProgress,
+    #[error("TUN recovery is required before another transition")]
+    TunRecoveryRequired,
     #[error("a valid profile is required")]
     ProfileRequired,
     #[error("the active runtime configuration is invalid")]
@@ -204,6 +208,8 @@ impl From<AppError> for CommandError {
             AppError::TunServiceProtocolInvalid => "tun_service_protocol_invalid",
             AppError::TunServiceRejected => "tun_service_rejected",
             AppError::CoreOwnerConflict => "core_owner_conflict",
+            AppError::TunTransitionInProgress => "tun_transition_in_progress",
+            AppError::TunRecoveryRequired => "tun_recovery_required",
             AppError::ProfileRequired => "profile_required",
             AppError::InvalidRuntimeConfig => "invalid_runtime_config",
             AppError::CoreConfigTestFailed => "core_config_test_failed",

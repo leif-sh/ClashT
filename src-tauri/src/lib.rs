@@ -37,7 +37,7 @@ use system_proxy::{
     emit_status, reconcile_from_app, ProxyGuardRepository, RegistryProxyBackend,
     SystemProxyReconciler, SystemProxyService,
 };
-use tun::TunSettingsRepository;
+use tun::{TunOrchestrator, TunSettingsRepository};
 
 pub fn run() {
     let application = tauri::Builder::default()
@@ -89,6 +89,7 @@ pub fn run() {
             app.manage(Mutex::new(profiles));
             app.manage(Mutex::new(network_settings));
             app.manage(Mutex::new(tun_settings));
+            app.manage(Mutex::new(TunOrchestrator::default()));
             app.manage(Mutex::new(selections));
             app.manage(Mutex::new(RuntimeCoordinator));
             app.manage(Mutex::new(system_proxy));
@@ -146,6 +147,7 @@ pub fn run() {
             commands::network::update_proxy_bypass,
             commands::network::enable_system_proxy,
             commands::network::disable_system_proxy,
+            commands::tun::get_tun_transition_status,
             commands::proxy::get_proxy_catalog,
             commands::proxy::select_proxy,
             commands::proxy::test_proxy_delay,

@@ -13,7 +13,7 @@ mod validator;
 pub(crate) use model::{
     ProfileId, ProfileRecord, ProfileSourceKind, ProfileStatus, SubscriptionUsage,
 };
-pub(crate) use scheduler::ProfileScheduler;
+pub(crate) use scheduler::{PauseReason, ProfileScheduler};
 pub use service::ProfileService;
 #[cfg(test)]
 pub(crate) use switcher::{rollback_runtime, ActiveConfigTransaction};

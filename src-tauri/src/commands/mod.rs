@@ -7,5 +7,6 @@ pub mod profile;
 pub mod proxy;
 pub mod recovery;
 pub mod settings;
+pub mod tun;
 pub mod update;
 pub mod window;

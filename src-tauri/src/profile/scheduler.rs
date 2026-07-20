@@ -1,4 +1,5 @@
 use std::{
+    collections::HashSet,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex,
@@ -27,22 +28,29 @@ const JITTER_PERCENT: u64 = 20;
 
 pub(crate) struct ProfileScheduler {
     cancelled: Arc<AtomicBool>,
-    paused: Arc<AtomicBool>,
+    pause_reasons: Arc<Mutex<HashSet<PauseReason>>>,
     cancel_notify: Arc<tokio::sync::Notify>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(crate) enum PauseReason {
+    Update,
+    #[allow(dead_code)] // Consumed by the AppHandle transition adapter after IPC is connected.
+    TunTransition,
 }
 
 impl ProfileScheduler {
     pub(crate) fn start(app: AppHandle) -> Self {
         let cancelled = Arc::new(AtomicBool::new(false));
         let task_cancelled = cancelled.clone();
-        let paused = Arc::new(AtomicBool::new(false));
-        let task_paused = paused.clone();
+        let pause_reasons = Arc::new(Mutex::new(HashSet::new()));
+        let task_pause_reasons = pause_reasons.clone();
         let cancel_notify = Arc::new(tokio::sync::Notify::new());
         let task_notify = cancel_notify.clone();
         tauri::async_runtime::spawn(async move {
             while !task_cancelled.load(Ordering::Acquire) {
-                if !task_paused.load(Ordering::Acquire) {
-                    run_due_batch(app.clone(), task_paused.clone()).await;
+                if !is_paused(&task_pause_reasons) {
+                    run_due_batch(app.clone(), task_pause_reasons.clone()).await;
                 }
                 if tokio::time::timeout(POLL_INTERVAL, task_notify.notified())
                     .await
@@ -54,17 +62,21 @@ impl ProfileScheduler {
         });
         Self {
             cancelled,
-            paused,
+            pause_reasons,
             cancel_notify,
         }
     }
 
-    pub(crate) fn pause(&self) {
-        self.paused.store(true, Ordering::Release);
+    pub(crate) fn pause(&self, reason: PauseReason) {
+        if let Ok(mut reasons) = self.pause_reasons.lock() {
+            reasons.insert(reason);
+        }
     }
 
-    pub(crate) fn resume(&self) {
-        self.paused.store(false, Ordering::Release);
+    pub(crate) fn resume(&self, reason: PauseReason) {
+        if let Ok(mut reasons) = self.pause_reasons.lock() {
+            reasons.remove(&reason);
+        }
     }
 }
 
@@ -75,7 +87,11 @@ impl Drop for ProfileScheduler {
     }
 }
 
-async fn run_due_batch(app: AppHandle, paused: Arc<AtomicBool>) {
+fn is_paused(reasons: &Mutex<HashSet<PauseReason>>) -> bool {
+    reasons.lock().map_or(true, |reasons| !reasons.is_empty())
+}
+
+async fn run_due_batch(app: AppHandle, pause_reasons: Arc<Mutex<HashSet<PauseReason>>>) {
     let ids = {
         let service = app.state::<Mutex<ProfileService>>();
         let result = match service.lock() {
@@ -87,13 +103,13 @@ async fn run_due_batch(app: AppHandle, paused: Arc<AtomicBool>) {
 
     // 每轮串行处理有限批次，避免应用启动时同时下载所有过期订阅。
     for id in due_batch(ids) {
-        if paused.load(Ordering::Acquire) {
+        if is_paused(&pause_reasons) {
             break;
         }
         let worker_app = app.clone();
-        let worker_paused = paused.clone();
+        let worker_pause_reasons = pause_reasons.clone();
         let _ = tauri::async_runtime::spawn_blocking(move || {
-            run_scheduled_update(&worker_app, id, &worker_paused)
+            run_scheduled_update(&worker_app, id, &worker_pause_reasons)
         })
         .await;
     }
@@ -103,7 +119,11 @@ fn due_batch(ids: Vec<ProfileId>) -> Vec<ProfileId> {
     ids.into_iter().take(2).collect()
 }
 
-fn run_scheduled_update(app: &AppHandle, id: ProfileId, paused: &AtomicBool) {
+fn run_scheduled_update(
+    app: &AppHandle,
+    id: ProfileId,
+    pause_reasons: &Mutex<HashSet<PauseReason>>,
+) {
     let _ = app.emit(
         "profile://update-progress",
         ScheduledProgressEvent {
@@ -116,7 +136,7 @@ fn run_scheduled_update(app: &AppHandle, id: ProfileId, paused: &AtomicBool) {
     let result = (|| -> Result<(), AppError> {
         let coordinator = app.state::<Mutex<RuntimeCoordinator>>();
         let _coordinator = coordinator.lock().map_err(|_| AppError::StateUnavailable)?;
-        if paused.load(Ordering::Acquire) {
+        if is_paused(pause_reasons) {
             return Ok(());
         }
         let delay_jobs = app.state::<Mutex<DelayJobRegistry>>();
@@ -282,11 +302,17 @@ pub(crate) fn random_sample() -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{due_batch, is_permanent, retry_at, ProfileScheduler, MAX_DELAY_SECONDS};
+    use super::{
+        due_batch, is_paused, is_permanent, retry_at, PauseReason, ProfileScheduler,
+        MAX_DELAY_SECONDS,
+    };
     use crate::error::AppError;
     use crate::profile::ProfileId;
     use chrono::{TimeZone, Utc};
-    use std::sync::{atomic::Ordering, Arc};
+    use std::{
+        collections::HashSet,
+        sync::{atomic::Ordering, Arc, Mutex},
+    };
 
     #[test]
     fn backoff_is_deterministic_grows_and_caps() {
@@ -327,10 +353,25 @@ mod tests {
         let cancelled = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let scheduler = ProfileScheduler {
             cancelled: cancelled.clone(),
-            paused: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            pause_reasons: Arc::new(Mutex::new(HashSet::new())),
             cancel_notify: Arc::new(tokio::sync::Notify::new()),
         };
         drop(scheduler);
         assert!(cancelled.load(Ordering::Acquire));
+    }
+
+    #[test]
+    fn independent_pause_reasons_cannot_resume_each_other() {
+        let scheduler = ProfileScheduler {
+            cancelled: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            pause_reasons: Arc::new(Mutex::new(HashSet::new())),
+            cancel_notify: Arc::new(tokio::sync::Notify::new()),
+        };
+        scheduler.pause(PauseReason::Update);
+        scheduler.pause(PauseReason::TunTransition);
+        scheduler.resume(PauseReason::Update);
+        assert!(is_paused(&scheduler.pause_reasons));
+        scheduler.resume(PauseReason::TunTransition);
+        assert!(!is_paused(&scheduler.pause_reasons));
     }
 }
