@@ -51,5 +51,8 @@ jobs:
       - name: Test Rust
         run: cargo test --manifest-path src-tauri/Cargo.toml --target x86_64-pc-windows-msvc
 
+      - name: Compile TUN service release
+        run: cargo build --release --locked --manifest-path src-service/Cargo.toml --target x86_64-pc-windows-msvc
+
       - name: Compile Tauri release without signing or bundles
         run: npm run tauri build -- --target x86_64-pc-windows-msvc --no-bundle

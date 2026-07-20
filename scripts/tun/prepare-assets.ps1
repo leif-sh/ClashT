@@ -1,7 +1,8 @@
 param(
     [string]$Target = 'x86_64-pc-windows-msvc',
     [string]$CargoPath = 'cargo',
-    [string]$NodePath = 'node'
+    [string]$NodePath = 'node',
+    [switch]$ValidateLockedAssetsOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -16,14 +17,16 @@ $tauriConfig = Join-Path $repositoryRoot 'src-tauri\tauri.conf.json'
 $nsisHooks = Join-Path $repositoryRoot 'src-tauri\windows\hooks.nsh'
 $wixFragment = Join-Path $repositoryRoot 'src-tauri\windows\fragments\tun-service.wxs'
 
-& $CargoPath build --release --locked --target $Target --manifest-path $serviceManifest
-if ($LASTEXITCODE -ne 0) { throw 'clashTService release build failed' }
+if (-not $ValidateLockedAssetsOnly) {
+    & $CargoPath build --release --locked --target $Target --manifest-path $serviceManifest
+    if ($LASTEXITCODE -ne 0) { throw 'clashTService release build failed' }
 
-# 先比较再复制，避免一次失败的准备命令悄悄覆盖已锁定、已写入清单的发布资产。
-$builtHash = (Get-FileHash -LiteralPath $builtService -Algorithm SHA256).Hash
-$lockedHash = (Get-FileHash -LiteralPath $lockedService -Algorithm SHA256).Hash
-if ($builtHash -ne $lockedHash) {
-    throw "service build differs from the locked asset; review the binary and refresh manifest.json explicitly"
+    # 发布验证仍要求当前构建与已审核资产逐字节一致；普通 CI 会分开编译源码和校验锁定资产。
+    $builtHash = (Get-FileHash -LiteralPath $builtService -Algorithm SHA256).Hash
+    $lockedHash = (Get-FileHash -LiteralPath $lockedService -Algorithm SHA256).Hash
+    if ($builtHash -ne $lockedHash) {
+        throw "service build differs from the locked asset; review the binary and refresh manifest.json explicitly"
+    }
 }
 
 & $NodePath $validator $manifestPath $assetsDirectory $Target $tauriConfig $nsisHooks $wixFragment
