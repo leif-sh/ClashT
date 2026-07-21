@@ -1,6 +1,7 @@
 use std::sync::Mutex;
 
 use tauri::{
+    image::Image,
     menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu},
     tray::TrayIconBuilder,
     App, AppHandle, Listener, Manager,
@@ -34,6 +35,7 @@ const MODE_GLOBAL: &str = "mode_global";
 const MODE_DIRECT: &str = "mode_direct";
 const RECENT_PREFIX: &str = "recent_";
 const QUIT: &str = "quit";
+const PROXY_ENABLED_ICON_RGBA: &[u8] = include_bytes!("../../icons/tray-proxy-enabled.rgba");
 
 #[derive(Clone, Debug)]
 struct RecentAction {
@@ -58,13 +60,16 @@ struct TraySnapshot {
 pub fn setup_tray(app: &App) -> Result<(), AppError> {
     app.manage(Mutex::new(TrayActionRegistry::default()));
     let menu = build_menu(app.handle())?;
+    let proxy_managed = system_proxy_is_managed(app.handle())?;
     let mut builder = TrayIconBuilder::with_id("main")
         .menu(&menu)
         .tooltip("clashT")
         .show_menu_on_left_click(true)
         .on_menu_event(handle_menu_event);
 
-    if let Some(icon) = app.default_window_icon() {
+    if proxy_managed {
+        builder = builder.icon(proxy_enabled_icon());
+    } else if let Some(icon) = app.default_window_icon() {
         builder = builder.icon(icon.clone());
     }
     builder
@@ -84,7 +89,7 @@ pub fn setup_tray(app: &App) -> Result<(), AppError> {
         app.listen(event, move |_| {
             let handle = handle.clone();
             tauri::async_runtime::spawn_blocking(move || {
-                let _ = refresh_tray_menu(&handle);
+                let _ = refresh_tray(&handle);
             });
         });
     }
@@ -170,12 +175,32 @@ fn run_mode(app: AppHandle, mode: &'static str) {
     });
 }
 
-fn refresh_tray_menu(app: &AppHandle) -> Result<(), AppError> {
+fn refresh_tray(app: &AppHandle) -> Result<(), AppError> {
     let menu = build_menu(app)?;
-    app.tray_by_id("main")
-        .ok_or(AppError::DesktopIntegration)?
-        .set_menu(Some(menu))
+    let tray = app.tray_by_id("main").ok_or(AppError::DesktopIntegration)?;
+    tray.set_menu(Some(menu))
+        .map_err(|_| AppError::DesktopIntegration)?;
+    let icon = if system_proxy_is_managed(app)? {
+        Some(proxy_enabled_icon())
+    } else {
+        app.default_window_icon().cloned()
+    };
+    tray.set_icon(icon)
         .map_err(|_| AppError::DesktopIntegration)
+}
+
+fn system_proxy_is_managed(app: &AppHandle) -> Result<bool, AppError> {
+    Ok(app
+        .state::<Mutex<SystemProxyService>>()
+        .lock()
+        .map_err(|_| AppError::StateUnavailable)?
+        .status()?
+        .state
+        == SystemProxyState::Managed)
+}
+
+fn proxy_enabled_icon() -> Image<'static> {
+    Image::new(PROXY_ENABLED_ICON_RGBA, 64, 64)
 }
 
 fn build_menu(app: &AppHandle) -> Result<Menu<tauri::Wry>, AppError> {
