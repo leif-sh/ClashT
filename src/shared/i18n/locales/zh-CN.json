@@ -61,7 +61,8 @@
       "importing": "正在复制本地配置",
       "downloading": "正在下载订阅",
       "validating": "正在生成并校验配置",
-      "saved": "配置已保存",
+      "retrying_validation": "首次检查较慢，正在自动重试",
+      "saved": "Profile 已导入并校验通过",
       "switched": "运行配置已切换"
     }
   },
@@ -384,7 +385,10 @@
     "system_proxy_core_unavailable": "mihomo 核心健康后才能启用系统代理。",
     "profile_required": "请先添加订阅或导入有效的本地 Profile。",
     "invalid_runtime_config": "当前活动 Profile 不符合安全运行要求。",
-    "core_config_test_failed": "mihomo 未通过候选 Profile 的配置检查。",
+    "core_config_test_failed": "订阅内容包含 mihomo 不支持或格式错误的配置，因此尚未启用。",
+    "core_config_test_launch_failed": "无法启动 mihomo 配置检查程序，请稍后重试。现有配置不会受到影响。",
+    "core_config_test_timeout": "mihomo 配置检查未能及时完成，请稍后重试。现有配置不会受到影响。",
+    "core_config_test_process_failed": "mihomo 配置检查异常结束，请稍后重试。现有配置不会受到影响。",
     "core_reload_failed": "运行配置切换失败，已恢复此前的活动 Profile。",
     "profile_rollback_failed": "切换失败，且此前运行配置无法恢复。核心已进入错误状态。",
     "profile_index_corrupt": "Profile 索引已损坏并完成备份。",

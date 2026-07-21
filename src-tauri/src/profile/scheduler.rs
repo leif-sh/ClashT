@@ -157,16 +157,23 @@ fn run_scheduled_update(
         if !profiles.is_due(id, now) {
             return Ok(());
         }
-        profiles.refresh_and_prepare(app, id, &paths.runtime, secret.value(), now, || {
-            let _ = app.emit(
-                "profile://update-progress",
-                ScheduledProgressEvent {
-                    profile_id: id.to_string(),
-                    stage: "validating",
-                    percent: 60,
-                },
-            );
-        })?;
+        profiles.refresh_and_prepare(
+            app,
+            id,
+            &paths.runtime,
+            secret.value(),
+            now,
+            |stage, percent| {
+                let _ = app.emit(
+                    "profile://update-progress",
+                    ScheduledProgressEvent {
+                        profile_id: id.to_string(),
+                        stage,
+                        percent,
+                    },
+                );
+            },
+        )?;
 
         if profiles.active_profile_id() == Some(id) {
             let core = app.state::<Mutex<CoreManager>>();
@@ -283,6 +290,9 @@ pub(crate) fn public_error_code(error: &AppError) -> &'static str {
         AppError::SubscriptionEmpty => "subscription_empty",
         AppError::InvalidProfileYaml => "invalid_profile_yaml",
         AppError::CoreConfigTestFailed => "core_config_test_failed",
+        AppError::CoreConfigTestLaunchFailed => "core_config_test_launch_failed",
+        AppError::CoreConfigTestTimeout => "core_config_test_timeout",
+        AppError::CoreConfigTestProcessFailed => "core_config_test_process_failed",
         _ => "subscription_temporary",
     }
 }
@@ -338,6 +348,10 @@ mod tests {
     fn permanent_failures_are_paused() {
         assert!(is_permanent(&AppError::SubscriptionAuthentication));
         assert!(is_permanent(&AppError::InvalidProfileYaml));
+        assert!(is_permanent(&AppError::CoreConfigTestFailed));
+        assert!(!is_permanent(&AppError::CoreConfigTestTimeout));
+        assert!(!is_permanent(&AppError::CoreConfigTestLaunchFailed));
+        assert!(!is_permanent(&AppError::CoreConfigTestProcessFailed));
         assert!(!is_permanent(&AppError::SubscriptionTemporary));
     }
 

@@ -194,8 +194,8 @@ fn create_subscription_from_app(
                 &paths.runtime,
                 secret.value(),
                 Utc::now(),
-                || {
-                    let _ = emit_progress(app, Some(id), "validating", 60);
+                |stage, percent| {
+                    let _ = emit_progress(app, Some(id), stage, percent);
                 },
             )?;
         }
@@ -309,7 +309,9 @@ pub async fn import_local_profile(
         let record = service.import_local(&input.name, &path, Utc::now())?;
         let id = record.id;
         emit_progress(app, Some(id), "validating", 60)?;
-        prepare(app, service, id)?;
+        prepare(app, service, id, || {
+            let _ = emit_progress(app, Some(id), "retrying_validation", 70);
+        })?;
         emit_progress(app, Some(id), "saved", 100)?;
         Ok(id)
     })
@@ -361,9 +363,16 @@ pub async fn refresh_profile(app: AppHandle, id: String) -> Result<ProfileDto, C
         emit_progress(app, Some(id), "downloading", 15)?;
         let paths = app.state::<AppPaths>();
         let secret = app.state::<ControllerSecret>();
-        service.refresh_and_prepare(app, id, &paths.runtime, secret.value(), Utc::now(), || {
-            let _ = emit_progress(app, Some(id), "validating", 60);
-        })?;
+        service.refresh_and_prepare(
+            app,
+            id,
+            &paths.runtime,
+            secret.value(),
+            Utc::now(),
+            |stage, percent| {
+                let _ = emit_progress(app, Some(id), stage, percent);
+            },
+        )?;
         emit_progress(app, Some(id), "saved", 100)?;
         Ok(id)
     })
@@ -485,10 +494,25 @@ fn emit_operation_failed(app: &AppHandle, id: Option<ProfileId>, error: AppError
     command_error
 }
 
-fn prepare(app: &AppHandle, service: &mut ProfileService, id: ProfileId) -> Result<(), AppError> {
+fn prepare<F>(
+    app: &AppHandle,
+    service: &mut ProfileService,
+    id: ProfileId,
+    on_validation_retry: F,
+) -> Result<(), AppError>
+where
+    F: FnOnce(),
+{
     let paths = app.state::<AppPaths>();
     let secret = app.state::<ControllerSecret>();
-    service.prepare_candidate(app, id, &paths.runtime, secret.value(), Utc::now())?;
+    service.prepare_candidate(
+        app,
+        id,
+        &paths.runtime,
+        secret.value(),
+        Utc::now(),
+        on_validation_retry,
+    )?;
     Ok(())
 }
 

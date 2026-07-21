@@ -205,14 +205,16 @@ impl ProfileService {
         runtime_dir: &Path,
         controller_secret: &str,
         now: DateTime<Utc>,
-        on_downloaded: F,
+        on_progress: F,
     ) -> Result<ProfileRecord, AppError>
     where
-        F: FnOnce(),
+        F: Fn(&'static str, u8),
     {
         let result = self.refresh_source(id, now).and_then(|_| {
-            on_downloaded();
-            self.prepare_candidate(app, id, runtime_dir, controller_secret, now)
+            on_progress("validating", 60);
+            self.prepare_candidate(app, id, runtime_dir, controller_secret, now, || {
+                on_progress("retrying_validation", 70)
+            })
         });
         match result {
             Ok(profile) => Ok(profile),
@@ -251,20 +253,24 @@ impl ProfileService {
 
     // 生成、真实校验和提交保持串行；任何一步失败都不会改动当前 generated.yaml。
     #[allow(dead_code)]
-    pub(crate) fn prepare_candidate(
+    pub(crate) fn prepare_candidate<F>(
         &mut self,
         app: &AppHandle,
         id: ProfileId,
         runtime_dir: &Path,
         controller_secret: &str,
         now: DateTime<Utc>,
-    ) -> Result<ProfileRecord, AppError> {
+        on_validation_retry: F,
+    ) -> Result<ProfileRecord, AppError>
+    where
+        F: FnOnce(),
+    {
         let source = self.repository.candidate_source(id)?;
         let generated = ConfigGenerator::generate(&source, controller_secret)?;
         let candidate_path = self
             .repository
             .stage_generated_config(id, &generated.bytes)?;
-        ConfigValidator::validate(app, runtime_dir, &candidate_path)?;
+        ConfigValidator::validate(app, runtime_dir, &candidate_path, on_validation_retry)?;
         self.repository
             .commit_validated_config(id, generated.hash, now)
     }

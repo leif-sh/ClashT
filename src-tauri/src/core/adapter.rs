@@ -3,7 +3,7 @@ use std::{
     fs,
     net::{IpAddr, SocketAddr},
     path::Path,
-    sync::mpsc,
+    sync::mpsc::{self, RecvTimeoutError},
     thread,
     time::Duration,
 };
@@ -20,7 +20,9 @@ use crate::{
 };
 
 const CONTROLLER_TIMEOUT: Duration = Duration::from_secs(3);
-const CONFIG_TEST_TIMEOUT: Duration = Duration::from_secs(10);
+const INITIAL_CONFIG_TEST_TIMEOUT: Duration = Duration::from_secs(20);
+const RETRY_CONFIG_TEST_TIMEOUT: Duration = Duration::from_secs(10);
+const CONFIG_TEST_RETRY_DELAY: Duration = Duration::from_millis(500);
 #[allow(dead_code)]
 const DELAY_TEST_URL: &str = "https://www.gstatic.com/generate_204";
 #[allow(dead_code)]
@@ -181,6 +183,34 @@ impl MihomoAdapter {
         runtime_dir: &Path,
         config_path: &Path,
     ) -> Result<(), AppError> {
+        Self::test_config_with_retry(app, runtime_dir, config_path, || {})
+    }
+
+    pub(crate) fn test_config_with_retry<F>(
+        app: &AppHandle,
+        runtime_dir: &Path,
+        config_path: &Path,
+        on_retry: F,
+    ) -> Result<(), AppError>
+    where
+        F: FnOnce(),
+    {
+        match Self::test_config_once(app, runtime_dir, config_path, INITIAL_CONFIG_TEST_TIMEOUT) {
+            Err(error) if is_transient_config_test_error(&error) => {
+                on_retry();
+                thread::sleep(CONFIG_TEST_RETRY_DELAY);
+                Self::test_config_once(app, runtime_dir, config_path, RETRY_CONFIG_TEST_TIMEOUT)
+            }
+            result => result,
+        }
+    }
+
+    fn test_config_once(
+        app: &AppHandle,
+        runtime_dir: &Path,
+        config_path: &Path,
+        timeout: Duration,
+    ) -> Result<(), AppError> {
         if !config_path.is_file() {
             return Err(AppError::ProfileRequired);
         }
@@ -188,7 +218,7 @@ impl MihomoAdapter {
         let (mut receiver, child) = app
             .shell()
             .sidecar("mihomo")
-            .map_err(|_| AppError::CoreConfigTestFailed)?
+            .map_err(|_| AppError::CoreConfigTestLaunchFailed)?
             .args([
                 "-t".to_string(),
                 "-d".to_string(),
@@ -197,7 +227,7 @@ impl MihomoAdapter {
                 config_path.display().to_string(),
             ])
             .spawn()
-            .map_err(|_| AppError::CoreConfigTestFailed)?;
+            .map_err(|_| AppError::CoreConfigTestLaunchFailed)?;
 
         let (sender, termination) = mpsc::sync_channel(1);
         thread::spawn(move || {
@@ -210,12 +240,21 @@ impl MihomoAdapter {
             let _ = sender.send(None);
         });
 
-        match termination.recv_timeout(CONFIG_TEST_TIMEOUT) {
-            Ok(Some(0)) => Ok(()),
-            Ok(_) => Err(AppError::CoreConfigTestFailed),
-            Err(_) => {
+        match termination.recv_timeout(timeout) {
+            Ok(code) => {
+                let result = classify_config_test_exit(code);
+                if matches!(result, Err(AppError::CoreConfigTestProcessFailed)) {
+                    let _ = child.kill();
+                }
+                result
+            }
+            Err(RecvTimeoutError::Disconnected) => {
                 let _ = child.kill();
-                Err(AppError::CoreConfigTestFailed)
+                Err(AppError::CoreConfigTestProcessFailed)
+            }
+            Err(RecvTimeoutError::Timeout) => {
+                let _ = child.kill();
+                Err(AppError::CoreConfigTestTimeout)
             }
         }
     }
@@ -280,6 +319,23 @@ impl MihomoAdapter {
             .find(|group| group.name == name)
             .ok_or(AppError::ProxyGroupNotFound)
     }
+}
+
+fn classify_config_test_exit(code: Option<i32>) -> Result<(), AppError> {
+    match code {
+        Some(0) => Ok(()),
+        Some(_) => Err(AppError::CoreConfigTestFailed),
+        None => Err(AppError::CoreConfigTestProcessFailed),
+    }
+}
+
+fn is_transient_config_test_error(error: &AppError) -> bool {
+    matches!(
+        error,
+        AppError::CoreConfigTestLaunchFailed
+            | AppError::CoreConfigTestTimeout
+            | AppError::CoreConfigTestProcessFailed
+    )
 }
 
 impl RuntimeCoreAdapter for MihomoAdapter {
@@ -473,7 +529,10 @@ fn is_loopback(address: IpAddr) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{MihomoAdapter, RuntimeCoreAdapter};
+    use super::{
+        classify_config_test_exit, is_transient_config_test_error, MihomoAdapter,
+        RuntimeCoreAdapter,
+    };
     use crate::{
         error::{AppError, CommandError},
         proxy::{ProxyAvailability, ProxyGroupKind, RuntimeMode},
@@ -511,6 +570,35 @@ mod tests {
             "GLOBAL": {"type": "Selector", "all": ["Node A"], "now": "Node A"}
         }
     }"#;
+
+    #[test]
+    fn classifies_configuration_check_outcomes() {
+        assert!(classify_config_test_exit(Some(0)).is_ok());
+        assert!(matches!(
+            classify_config_test_exit(Some(1)),
+            Err(AppError::CoreConfigTestFailed)
+        ));
+        assert!(matches!(
+            classify_config_test_exit(None),
+            Err(AppError::CoreConfigTestProcessFailed)
+        ));
+    }
+
+    #[test]
+    fn retries_only_transient_configuration_check_failures() {
+        assert!(is_transient_config_test_error(
+            &AppError::CoreConfigTestLaunchFailed
+        ));
+        assert!(is_transient_config_test_error(
+            &AppError::CoreConfigTestTimeout
+        ));
+        assert!(is_transient_config_test_error(
+            &AppError::CoreConfigTestProcessFailed
+        ));
+        assert!(!is_transient_config_test_error(
+            &AppError::CoreConfigTestFailed
+        ));
+    }
 
     fn config_path() -> PathBuf {
         std::env::temp_dir()

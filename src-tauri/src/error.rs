@@ -35,6 +35,12 @@ pub enum AppError {
     #[error("mihomo rejected the candidate configuration")]
     #[allow(dead_code)]
     CoreConfigTestFailed,
+    #[error("mihomo configuration check could not be launched")]
+    CoreConfigTestLaunchFailed,
+    #[error("mihomo configuration check timed out")]
+    CoreConfigTestTimeout,
+    #[error("mihomo configuration check exited unexpectedly")]
+    CoreConfigTestProcessFailed,
     #[error("mihomo could not reload the active configuration")]
     #[allow(dead_code)]
     CoreReloadFailed,
@@ -213,6 +219,9 @@ impl From<AppError> for CommandError {
             AppError::ProfileRequired => "profile_required",
             AppError::InvalidRuntimeConfig => "invalid_runtime_config",
             AppError::CoreConfigTestFailed => "core_config_test_failed",
+            AppError::CoreConfigTestLaunchFailed => "core_config_test_launch_failed",
+            AppError::CoreConfigTestTimeout => "core_config_test_timeout",
+            AppError::CoreConfigTestProcessFailed => "core_config_test_process_failed",
             AppError::CoreReloadFailed => "core_reload_failed",
             AppError::ProfileRollbackFailed => "profile_rollback_failed",
             AppError::PathUnavailable(_) => "path_unavailable",
@@ -294,6 +303,15 @@ impl From<AppError> for CommandError {
             }
             AppError::InvalidRuntimeConfig => "the active profile is not safe to run".to_string(),
             AppError::CoreConfigTestFailed => "mihomo rejected the candidate profile".to_string(),
+            AppError::CoreConfigTestLaunchFailed => {
+                "mihomo could not start the profile configuration check".to_string()
+            }
+            AppError::CoreConfigTestTimeout => {
+                "mihomo did not finish the profile configuration check in time".to_string()
+            }
+            AppError::CoreConfigTestProcessFailed => {
+                "mihomo exited unexpectedly during the profile configuration check".to_string()
+            }
             AppError::CoreReloadFailed => "mihomo could not reload the active profile".to_string(),
             AppError::ProfileRollbackFailed => {
                 "the previous active profile could not be restored".to_string()
@@ -420,6 +438,26 @@ mod tests {
         assert_eq!(
             error.message,
             "add or import a valid profile before starting mihomo"
+        );
+    }
+
+    #[test]
+    fn exposes_distinct_configuration_check_error_codes() {
+        assert_eq!(
+            CommandError::from(AppError::CoreConfigTestFailed).code,
+            "core_config_test_failed"
+        );
+        assert_eq!(
+            CommandError::from(AppError::CoreConfigTestLaunchFailed).code,
+            "core_config_test_launch_failed"
+        );
+        assert_eq!(
+            CommandError::from(AppError::CoreConfigTestTimeout).code,
+            "core_config_test_timeout"
+        );
+        assert_eq!(
+            CommandError::from(AppError::CoreConfigTestProcessFailed).code,
+            "core_config_test_process_failed"
         );
     }
 

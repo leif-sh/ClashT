@@ -41,7 +41,13 @@ export interface Profile {
 
 export interface ProfileProgress {
   profile_id: string;
-  stage: "importing" | "downloading" | "validating" | "saved" | "switched";
+  stage:
+    | "importing"
+    | "downloading"
+    | "validating"
+    | "retrying_validation"
+    | "saved"
+    | "switched";
   percent: number;
 }
 

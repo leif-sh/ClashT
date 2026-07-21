@@ -61,7 +61,8 @@
       "importing": "Copying local configuration",
       "downloading": "Downloading subscription",
       "validating": "Generating and validating configuration",
-      "saved": "Configuration saved",
+      "retrying_validation": "The first check is taking longer; retrying automatically",
+      "saved": "Profile imported and validated",
       "switched": "Runtime configuration switched"
     }
   },
@@ -384,7 +385,10 @@
     "system_proxy_core_unavailable": "The mihomo core must be healthy before enabling the system proxy.",
     "profile_required": "Add a subscription or import a valid local profile first.",
     "invalid_runtime_config": "The active profile is not safe to run.",
-    "core_config_test_failed": "Mihomo rejected the candidate profile.",
+    "core_config_test_failed": "The subscription contains configuration that mihomo does not support or cannot parse, so it has not been enabled.",
+    "core_config_test_launch_failed": "The mihomo configuration checker could not start. Try again later; the current configuration is unchanged.",
+    "core_config_test_timeout": "The mihomo configuration check did not finish in time. Try again later; the current configuration is unchanged.",
+    "core_config_test_process_failed": "The mihomo configuration check ended unexpectedly. Try again later; the current configuration is unchanged.",
     "core_reload_failed": "The runtime switch failed and the previous active profile was restored.",
     "profile_rollback_failed": "The switch failed and the previous runtime configuration could not be restored. The core is now in an error state.",
     "profile_index_corrupt": "The profile index is damaged and has been backed up.",

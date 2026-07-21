@@ -68,6 +68,27 @@ describe("ProfileList", () => {
     ).toBeEnabled();
     await i18n.changeLanguage("zh-CN");
   });
+
+  it("explains when a slow configuration check is retried", () => {
+    render(
+      <ProfileList
+        profiles={[profile]}
+        progress={{
+          [profile.id]: {
+            profile_id: profile.id,
+            stage: "retrying_validation",
+            percent: 70,
+          },
+        }}
+        {...handlers}
+      />,
+    );
+
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "首次检查较慢，正在自动重试",
+    );
+    expect(screen.getByRole("button", { name: "更新并校验" })).toBeDisabled();
+  });
 });
 
 describe("ProfileForm", () => {
