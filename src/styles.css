@@ -64,6 +64,11 @@ html {
   min-width: 320px;
   min-height: 100%;
   background: var(--canvas);
+  scrollbar-width: none;
+}
+
+html::-webkit-scrollbar {
+  display: none;
 }
 
 body {
