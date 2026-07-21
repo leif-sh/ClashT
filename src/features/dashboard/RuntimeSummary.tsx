@@ -1,5 +1,9 @@
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
+import {
+  systemProxyDescriptionKey,
+  systemProxyStateKey,
+} from "../network/systemProxyPresentation";
 import { useNetworkStatus } from "../network/useNetworkStatus";
 import { useProfiles } from "../profiles/useProfiles";
 
@@ -8,7 +12,8 @@ export function RuntimeSummary() {
   const network = useNetworkStatus();
   const profiles = useProfiles();
   const activeProfile = profiles.profiles.find((profile) => profile.is_active);
-  const proxyState = network.status.system_proxy.state;
+  const proxyStatus = network.status.system_proxy;
+  const proxyState = proxyStatus.state;
 
   return (
     <section
@@ -22,12 +27,10 @@ export function RuntimeSummary() {
           <span className="summary-icon proxy-icon" aria-hidden="true" />
           <span>{t("dashboard.systemProxy")}</span>
         </div>
-        <strong>{t(`network.systemProxyState.${proxyState}`)}</strong>
-        <p>
-          {proxyState === "managed"
-            ? t("dashboard.systemProxyManaged")
-            : t("dashboard.systemProxyIdle")}
-        </p>
+        <strong>
+          {t(`network.systemProxyState.${systemProxyStateKey(proxyStatus)}`)}
+        </strong>
+        <p>{t(`dashboard.${systemProxyDescriptionKey(proxyStatus)}`)}</p>
         <Link to="/proxies">{t("dashboard.openProxies")}</Link>
       </article>
 

@@ -424,8 +424,8 @@ fn proxy_label(state: SystemProxyState, en: bool) -> &'static str {
     match (state, en) {
         (SystemProxyState::Managed, true) => "Restore system proxy",
         (SystemProxyState::Managed, false) => "恢复系统代理",
-        (SystemProxyState::OwnershipLost, true) => "System proxy: Ownership lost",
-        (SystemProxyState::OwnershipLost, false) => "系统代理：所有权已丢失",
+        (SystemProxyState::OwnershipLost, true) => "System proxy: Changed externally",
+        (SystemProxyState::OwnershipLost, false) => "系统代理：配置被外部修改",
         (SystemProxyState::RecoveryRequired | SystemProxyState::GuardCorrupt, true) => {
             "System proxy: Recovery required"
         }
@@ -458,7 +458,7 @@ mod tests {
         );
         assert_eq!(
             proxy_label(SystemProxyState::OwnershipLost, true),
-            "System proxy: Ownership lost"
+            "System proxy: Changed externally"
         );
     }
 }

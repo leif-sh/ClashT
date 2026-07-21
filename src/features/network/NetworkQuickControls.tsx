@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import type { RuntimeMode } from "../../shared/api/network";
+import { systemProxyStateKey } from "./systemProxyPresentation";
 import { useNetworkStatus } from "./useNetworkStatus";
 
 const modes: RuntimeMode[] = ["rule", "global", "direct"];
@@ -7,7 +8,8 @@ const modes: RuntimeMode[] = ["rule", "global", "direct"];
 export function NetworkQuickControls() {
   const { t } = useTranslation();
   const network = useNetworkStatus();
-  const proxyState = network.status.system_proxy.state;
+  const proxyStatus = network.status.system_proxy;
+  const proxyState = proxyStatus.state;
   const busy = network.loading || network.operation !== null;
 
   return (
@@ -22,7 +24,7 @@ export function NetworkQuickControls() {
         </div>
         <span className={`status-pill status-${proxyState}`}>
           <span aria-hidden="true" />
-          {t(`network.systemProxyState.${proxyState}`)}
+          {t(`network.systemProxyState.${systemProxyStateKey(proxyStatus)}`)}
         </span>
       </div>
 

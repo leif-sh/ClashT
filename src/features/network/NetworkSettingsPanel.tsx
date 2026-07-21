@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { systemProxyStateKey } from "./systemProxyPresentation";
 import { useNetworkStatus } from "./useNetworkStatus";
 
 export function NetworkSettingsPanel() {
@@ -30,7 +31,9 @@ export function NetworkSettingsPanel() {
           className={`status-pill status-${network.status.system_proxy.state}`}
         >
           <span aria-hidden="true" />
-          {t(`network.systemProxyState.${network.status.system_proxy.state}`)}
+          {t(
+            `network.systemProxyState.${systemProxyStateKey(network.status.system_proxy)}`,
+          )}
         </span>
       </div>
 

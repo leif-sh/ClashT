@@ -1,15 +1,11 @@
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { systemProxyStateKey } from "../network/systemProxyPresentation";
 import { useNetworkStatus } from "../network/useNetworkStatus";
 import { useUpdates } from "../updates/UpdateProvider";
 
 type NavigationIcon =
-  | "dashboard"
-  | "profiles"
-  | "proxies"
-  | "connections"
-  | "logs"
-  | "settings";
+  "dashboard" | "profiles" | "proxies" | "connections" | "logs" | "settings";
 type PageKey =
   | "dashboard"
   | "profiles"
@@ -137,7 +133,7 @@ export function AppShell() {
             <small>{t("dashboard.systemProxy")}</small>
             <strong>
               {t(
-                `network.systemProxyState.${network.status.system_proxy.state}`,
+                `network.systemProxyState.${systemProxyStateKey(network.status.system_proxy)}`,
               )}
             </strong>
           </div>
