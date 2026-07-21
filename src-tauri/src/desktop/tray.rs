@@ -3,7 +3,7 @@ use std::sync::Mutex;
 use tauri::{
     image::Image,
     menu::{CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu},
-    tray::TrayIconBuilder,
+    tray::{MouseButton, TrayIconBuilder, TrayIconEvent},
     App, AppHandle, Listener, Manager,
 };
 
@@ -64,7 +64,8 @@ pub fn setup_tray(app: &App) -> Result<(), AppError> {
     let mut builder = TrayIconBuilder::with_id("main")
         .menu(&menu)
         .tooltip("clashT")
-        .show_menu_on_left_click(true)
+        .show_menu_on_left_click(false)
+        .on_tray_icon_event(handle_tray_icon_event)
         .on_menu_event(handle_menu_event);
 
     if proxy_managed {
@@ -94,6 +95,18 @@ pub fn setup_tray(app: &App) -> Result<(), AppError> {
         });
     }
     Ok(())
+}
+
+fn handle_tray_icon_event(tray: &tauri::tray::TrayIcon, event: TrayIconEvent) {
+    if matches!(
+        event,
+        TrayIconEvent::DoubleClick {
+            button: MouseButton::Left,
+            ..
+        }
+    ) {
+        let _ = show_main_window(tray.app_handle());
+    }
 }
 
 fn handle_menu_event(app: &AppHandle, event: tauri::menu::MenuEvent) {
