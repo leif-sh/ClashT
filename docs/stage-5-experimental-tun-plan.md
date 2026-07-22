@@ -748,6 +748,8 @@ tun_uninstall_blocked
 - Produces: lease-scoped inventory、PowerEvent/network reconcile、`RepairNetworkState`
 - Consumes: IP Helper/Firewall/adapter APIs and SCM controls
 
+> 当前进度：已实现固定上限的稳定网络对象身份、before/after 差集与精确 cleanup 交集，以及带 schema、SHA-256、同目录 flush/原子替换、reparse/硬链接拒绝和 lease ID 门禁的账本基础；Windows 网络枚举/删除适配器、服务启动恢复和有界重试尚未接入。
+
 - [ ] 写账本损坏、重复停止、未知对象、外部路由变化和崩溃恢复测试。
 - [ ] 实现前后快照 diff、稳定对象 ID、原子账本和仅受管对象修复。
 - [ ] 实现 2 秒去抖、1/3/10 秒三次恢复和 `recovery_required`。
