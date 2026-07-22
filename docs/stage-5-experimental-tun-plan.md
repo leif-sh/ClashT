@@ -724,7 +724,7 @@ tun_uninstall_blocked
 - Produces: TUN commands/events/errors、atomic transition snapshot、update-safe shutdown
 - Consumes: RuntimeCoordinator、CoreManager、SystemProxyService、scheduler、monitoring、diagnostics
 
-> 当前进度：故障注入事务核心、更新安装门禁、认证服务分派，以及系统代理启用的固定协调锁序和 TUN owner/phase 冲突门禁已提交；真实启用/关闭命令、服务 IPC 运行循环、网络恢复协调器与前端接线尚未完成，因此 Task 5 仍为实施中。
+> 当前进度：故障注入事务核心、更新安装门禁、认证服务分派，以及系统代理启用的固定协调锁序和 TUN owner/phase 冲突门禁已提交；Windows 服务现已加载受保护身份与 Secret、持续监听本机命名管道，Tauri 客户端也已接入真实认证传输和状态查询。特权 mihomo 启停、真实启用/关闭命令、网络恢复协调器与前端接线尚未完成，因此 Task 5 仍为实施中。
 
 - [x] 用 fake backends 覆盖每一个启用/关闭步骤的故障注入与回滚结果。
 - [ ] 实现固定锁顺序和三段事务，禁止系统代理/TUN 冲突。

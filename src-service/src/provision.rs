@@ -4,7 +4,9 @@ use clasht_tun_protocol::MAC_BYTES;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::security::{service_data_sddl, SecurityError, TUN_SERVICE_NAME};
+use crate::security::{
+    service_data_sddl, validate_registered_user_sid, SecurityError, TUN_SERVICE_NAME,
+};
 
 const DATA_DIRECTORY_NAME: &str = "clashT";
 const IDENTITY_FILE_NAME: &str = "service.json";
@@ -159,6 +161,31 @@ pub fn rollback_installer_receipt_current_machine() -> Result<(), ProvisionError
     let paths = ServiceDataPaths::from_program_data(&program_data_path()?)?;
     let mut storage = WindowsProvisionStorage;
     rollback_persisted_with_storage(&mut storage, &paths)
+}
+
+#[cfg(windows)]
+pub fn load_current_machine_identity() -> Result<(ServiceDataPaths, String), ProvisionError> {
+    let paths = ServiceDataPaths::from_program_data(&program_data_path()?)?;
+    let storage = WindowsProvisionStorage;
+    if !preflight_file(&storage, &paths.identity)? || !preflight_file(&storage, &paths.secret)? {
+        return Err(ProvisionError::IdentityMismatch);
+    }
+    let bytes = storage.read_file(&paths.identity)?;
+    if bytes.len() > MAX_IDENTITY_BYTES {
+        return Err(ProvisionError::IdentityMismatch);
+    }
+    let identity: ServiceIdentity =
+        serde_json::from_slice(&bytes).map_err(|_| ProvisionError::IdentityMismatch)?;
+    if identity.schema_version != IDENTITY_SCHEMA_VERSION
+        || identity.service_name != TUN_SERVICE_NAME
+    {
+        return Err(ProvisionError::IdentityMismatch);
+    }
+    validate_registered_user_sid(&identity.registered_user_sid)?;
+    if storage.read_file(&paths.secret)?.len() != MAC_BYTES {
+        return Err(ProvisionError::InvalidSecret);
+    }
+    Ok((paths, identity.registered_user_sid))
 }
 
 #[cfg(windows)]

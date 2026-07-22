@@ -1,5 +1,8 @@
 use std::path::Path;
 
+#[cfg(windows)]
+use std::path::PathBuf;
+
 use clasht_tun_protocol::{
     decode_frame, encode_frame, sign_request, verify_response, AuthenticatedResponse,
     ServiceStatus, StopReason, TunRequest, TunResponse, PROTOCOL_VERSION,
@@ -27,13 +30,28 @@ pub(crate) struct TunServiceClient {
 }
 
 impl TunServiceClient {
-    // The installer-owned secret and timeout-safe Windows pipe transport are wired by the
-    // transition task. Until then, local mode receives an explicitly unavailable client.
     pub(crate) fn unavailable() -> Self {
         Self {
             secret: [0; 32],
             transport: Box::new(UnavailableTransport),
         }
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn current_machine() -> Result<Self, AppError> {
+        let secret_path = program_data_path()?
+            .join(clasht_tun_protocol::SERVICE_DATA_DIRECTORY)
+            .join(clasht_tun_protocol::IPC_SECRET_FILE);
+        let secret = read_secret(&secret_path)?;
+        Ok(Self {
+            secret,
+            transport: Box::new(WindowsPipeTransport),
+        })
+    }
+
+    #[cfg(not(windows))]
+    pub(crate) fn current_machine() -> Result<Self, AppError> {
+        Err(AppError::TunServiceUnavailable)
     }
 
     #[cfg(test)]
@@ -146,6 +164,124 @@ impl TunTransport for UnavailableTransport {
     fn exchange(&mut self, _request: &[u8]) -> Result<Vec<u8>, AppError> {
         Err(AppError::TunServiceUnavailable)
     }
+}
+
+#[cfg(windows)]
+struct WindowsPipeTransport;
+
+#[cfg(windows)]
+impl TunTransport for WindowsPipeTransport {
+    fn exchange(&mut self, request: &[u8]) -> Result<Vec<u8>, AppError> {
+        use std::{
+            fs::File,
+            io::Write,
+            os::windows::io::{FromRawHandle, RawHandle},
+        };
+        use windows_sys::Win32::{
+            Foundation::INVALID_HANDLE_VALUE,
+            Storage::FileSystem::{
+                CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_GENERIC_READ, FILE_GENERIC_WRITE,
+                OPEN_EXISTING,
+            },
+            System::Pipes::WaitNamedPipeW,
+        };
+
+        let pipe_name = wide(clasht_tun_protocol::PIPE_NAME);
+        if unsafe { WaitNamedPipeW(pipe_name.as_ptr(), 5_000) } == 0 {
+            return Err(AppError::TunServiceUnavailable);
+        }
+        let handle = unsafe {
+            CreateFileW(
+                pipe_name.as_ptr(),
+                FILE_GENERIC_READ | FILE_GENERIC_WRITE,
+                0,
+                std::ptr::null(),
+                OPEN_EXISTING,
+                FILE_ATTRIBUTE_NORMAL,
+                std::ptr::null_mut(),
+            )
+        };
+        if handle == INVALID_HANDLE_VALUE {
+            return Err(AppError::TunServiceUnavailable);
+        }
+        let mut pipe = unsafe { File::from_raw_handle(handle as RawHandle) };
+        pipe.write_all(request)
+            .map_err(|_| AppError::TunServiceUnavailable)?;
+        pipe.flush().map_err(|_| AppError::TunServiceUnavailable)?;
+        read_frame(&mut pipe)
+    }
+}
+
+#[cfg(windows)]
+fn read_frame(reader: &mut impl std::io::Read) -> Result<Vec<u8>, AppError> {
+    use clasht_tun_protocol::MAX_FRAME_BYTES;
+
+    let mut prefix = [0_u8; 4];
+    reader
+        .read_exact(&mut prefix)
+        .map_err(|_| AppError::TunServiceProtocolInvalid)?;
+    let length = u32::from_le_bytes(prefix) as usize;
+    if length > MAX_FRAME_BYTES {
+        return Err(AppError::TunServiceProtocolInvalid);
+    }
+    let mut frame = vec![0_u8; 4 + length];
+    frame[..4].copy_from_slice(&prefix);
+    reader
+        .read_exact(&mut frame[4..])
+        .map_err(|_| AppError::TunServiceProtocolInvalid)?;
+    Ok(frame)
+}
+
+#[cfg(windows)]
+fn program_data_path() -> Result<PathBuf, AppError> {
+    use windows_sys::Win32::{System::Com::CoTaskMemFree, UI::Shell};
+
+    let mut raw = std::ptr::null_mut();
+    let result = unsafe {
+        Shell::SHGetKnownFolderPath(
+            &Shell::FOLDERID_ProgramData,
+            0,
+            std::ptr::null_mut(),
+            &mut raw,
+        )
+    };
+    if result < 0 || raw.is_null() {
+        return Err(AppError::TunServiceUnavailable);
+    }
+    let mut length = 0;
+    while unsafe { *raw.add(length) } != 0 {
+        length += 1;
+    }
+    let path = PathBuf::from(String::from_utf16_lossy(unsafe {
+        std::slice::from_raw_parts(raw, length)
+    }));
+    unsafe { CoTaskMemFree(raw.cast()) };
+    if !path.is_absolute() {
+        return Err(AppError::TunServiceUnavailable);
+    }
+    Ok(path)
+}
+
+#[cfg(windows)]
+fn read_secret(path: &Path) -> Result<[u8; 32], AppError> {
+    use std::{fs::File, io::Read};
+
+    let mut file = File::open(path).map_err(|_| AppError::TunServiceUnavailable)?;
+    let metadata = file
+        .metadata()
+        .map_err(|_| AppError::TunServiceUnavailable)?;
+    if !metadata.is_file() || metadata.len() != 32 {
+        return Err(AppError::TunServiceProtocolInvalid);
+    }
+    let mut secret = [0_u8; 32];
+    file.read_exact(&mut secret)
+        .map_err(|_| AppError::TunServiceProtocolInvalid)?;
+    Ok(secret)
+}
+
+#[cfg(windows)]
+fn wide(value: &str) -> Vec<u16> {
+    value.encode_utf16().chain(Some(0)).collect()
 }
 
 #[cfg(test)]

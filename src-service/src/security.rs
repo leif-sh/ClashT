@@ -226,7 +226,7 @@ pub fn create_server_pipe(
         Security::{Authorization, SECURITY_ATTRIBUTES},
         Storage::FileSystem::PIPE_ACCESS_DUPLEX,
         System::Pipes::{
-            CreateNamedPipeW, PIPE_READMODE_MESSAGE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_MESSAGE,
+            CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_MESSAGE,
             PIPE_WAIT,
         },
     };
@@ -257,7 +257,7 @@ pub fn create_server_pipe(
         CreateNamedPipeW(
             pipe_name.as_ptr(),
             PIPE_ACCESS_DUPLEX,
-            PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+            PIPE_TYPE_MESSAGE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
             1,
             64 * 1024,
             64 * 1024,

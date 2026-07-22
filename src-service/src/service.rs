@@ -1,7 +1,12 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use clasht_tun_protocol::ServicePhase;
+use clasht_tun_protocol::{
+    NonceWindow, ServiceErrorCode, ServicePhase, ServiceStatus, TunResponse, NONCE_CAPACITY,
+    NONCE_TTL, PROTOCOL_VERSION,
+};
 use thiserror::Error;
+
+use crate::ipc::{TunRequestHandler, ValidatedTunRequest};
 
 #[derive(Debug, Eq, Error, PartialEq)]
 pub enum LifecycleError {
@@ -107,6 +112,7 @@ fn run_service() -> windows_service::Result<()> {
         ServiceControl::Stop | ServiceControl::Preshutdown | ServiceControl::Shutdown => {
             if !handler_stop.swap(true, Ordering::AcqRel) {
                 let _ = shutdown_tx.send(());
+                wake_server_pipe();
             }
             ServiceControlHandlerResult::NoError
         }
@@ -124,6 +130,11 @@ fn run_service() -> windows_service::Result<()> {
         Duration::from_secs(10),
     ))?;
 
+    let (data_paths, registered_user_sid) =
+        crate::provision::load_current_machine_identity().map_err(service_runtime_error)?;
+    let ipc_secret = crate::secret::load(&data_paths.secret).map_err(service_runtime_error)?;
+    let mut request_handler = ServiceRequestHandler::default();
+
     lifecycle
         .transition(ServicePhase::Running)
         .expect("starting service must enter running");
@@ -136,7 +147,13 @@ fn run_service() -> windows_service::Result<()> {
         Duration::ZERO,
     ))?;
 
-    let _ = shutdown_rx.recv();
+    run_ipc_loop(
+        &stop_requested,
+        &registered_user_sid,
+        ipc_secret.as_bytes(),
+        &mut request_handler,
+    )?;
+    let _ = shutdown_rx.try_recv();
     lifecycle
         .transition(ServicePhase::Stopping)
         .expect("running service must enter stopping");
@@ -160,6 +177,150 @@ fn run_service() -> windows_service::Result<()> {
 }
 
 #[cfg(windows)]
+fn service_runtime_error(error: impl std::fmt::Display) -> windows_service::Error {
+    windows_service::Error::Winapi(std::io::Error::other(error.to_string()))
+}
+
+struct ServiceRequestHandler {
+    phase: ServicePhase,
+}
+
+impl Default for ServiceRequestHandler {
+    fn default() -> Self {
+        Self {
+            phase: ServicePhase::Stopped,
+        }
+    }
+}
+
+impl ServiceRequestHandler {
+    fn status(&self) -> ServiceStatus {
+        ServiceStatus {
+            protocol_version: PROTOCOL_VERSION,
+            service_version: env!("CARGO_PKG_VERSION").to_owned(),
+            core_version: "1.19.27".to_owned(),
+            phase: self.phase.clone(),
+            active_lease: None,
+            recovery_attempts: 0,
+        }
+    }
+}
+
+impl TunRequestHandler for ServiceRequestHandler {
+    fn handle(&mut self, request: ValidatedTunRequest) -> TunResponse {
+        match request {
+            ValidatedTunRequest::GetStatus => TunResponse::Status(self.status()),
+            ValidatedTunRequest::StopTun { .. }
+            | ValidatedTunRequest::RepairNetworkState
+            | ValidatedTunRequest::PrepareServiceUpgrade
+                if self.phase == ServicePhase::Stopped =>
+            {
+                TunResponse::Completed(self.status())
+            }
+            ValidatedTunRequest::StartTun(_) | ValidatedTunRequest::ReloadTun(_) => {
+                TunResponse::Rejected {
+                    code: ServiceErrorCode::CoreStartFailed,
+                }
+            }
+            ValidatedTunRequest::StopTun { .. }
+            | ValidatedTunRequest::RepairNetworkState
+            | ValidatedTunRequest::PrepareServiceUpgrade => TunResponse::Rejected {
+                code: ServiceErrorCode::RecoveryRequired,
+            },
+        }
+    }
+}
+
+#[cfg(windows)]
+fn run_ipc_loop(
+    stop_requested: &AtomicBool,
+    registered_user_sid: &str,
+    secret: &[u8; 32],
+    handler: &mut ServiceRequestHandler,
+) -> windows_service::Result<()> {
+    use std::{io::Write, os::windows::io::AsRawHandle, time::Instant};
+    use windows_sys::Win32::{
+        Foundation::{GetLastError, ERROR_PIPE_CONNECTED},
+        System::Pipes::{ConnectNamedPipe, DisconnectNamedPipe},
+    };
+
+    let mut nonces = NonceWindow::new(NONCE_TTL, NONCE_CAPACITY);
+    while !stop_requested.load(Ordering::Acquire) {
+        let pipe = crate::security::create_server_pipe(registered_user_sid)
+            .map_err(service_runtime_error)?;
+        let raw = pipe.as_raw_handle();
+        let connected = unsafe { ConnectNamedPipe(raw, std::ptr::null_mut()) };
+        if connected == 0 && unsafe { GetLastError() } != ERROR_PIPE_CONNECTED {
+            return Err(service_runtime_error("named pipe connection failed"));
+        }
+        if stop_requested.load(Ordering::Acquire) {
+            unsafe { DisconnectNamedPipe(raw) };
+            break;
+        }
+
+        let mut pipe = std::fs::File::from(pipe);
+        if let Ok(request) = read_frame(&mut pipe) {
+            if let Ok(response) = crate::ipc::dispatch_authenticated_frame(
+                secret,
+                &mut nonces,
+                &request,
+                Instant::now(),
+                handler,
+            ) {
+                let _ = pipe.write_all(&response).and_then(|()| pipe.flush());
+            }
+        }
+        unsafe { DisconnectNamedPipe(raw) };
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn read_frame(reader: &mut impl std::io::Read) -> Result<Vec<u8>, std::io::Error> {
+    use clasht_tun_protocol::MAX_FRAME_BYTES;
+
+    let mut prefix = [0_u8; 4];
+    reader.read_exact(&mut prefix)?;
+    let length = u32::from_le_bytes(prefix) as usize;
+    if length > MAX_FRAME_BYTES {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "named pipe frame exceeds the protocol limit",
+        ));
+    }
+    let mut frame = vec![0_u8; 4 + length];
+    frame[..4].copy_from_slice(&prefix);
+    reader.read_exact(&mut frame[4..])?;
+    Ok(frame)
+}
+
+#[cfg(windows)]
+fn wake_server_pipe() {
+    use windows_sys::Win32::Storage::FileSystem::{
+        CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_GENERIC_READ, FILE_GENERIC_WRITE, OPEN_EXISTING,
+    };
+
+    let name: Vec<u16> = clasht_tun_protocol::PIPE_NAME
+        .encode_utf16()
+        .chain(Some(0))
+        .collect();
+    let handle = unsafe {
+        CreateFileW(
+            name.as_ptr(),
+            FILE_GENERIC_READ | FILE_GENERIC_WRITE,
+            0,
+            std::ptr::null(),
+            OPEN_EXISTING,
+            FILE_ATTRIBUTE_NORMAL,
+            std::ptr::null_mut(),
+        )
+    };
+    if handle != windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE {
+        unsafe { windows_sys::Win32::Foundation::CloseHandle(handle) };
+    }
+}
+
+#[cfg(windows)]
 fn service_status(
     state: windows_service::service::ServiceState,
     accepted: windows_service::service::ServiceControlAccept,
@@ -179,8 +340,12 @@ fn service_status(
 
 #[cfg(test)]
 mod tests {
-    use super::{LifecycleError, ServiceLifecycle};
-    use clasht_tun_protocol::ServicePhase;
+    use super::{
+        LifecycleError, ServiceLifecycle, ServiceRequestHandler, TunRequestHandler,
+        ValidatedTunRequest,
+    };
+    use clasht_tun_protocol::{ServiceErrorCode, ServicePhase, TunResponse};
+    use sha2::Digest;
 
     #[test]
     fn service_lifecycle_accepts_only_forward_or_recovery_transitions() {
@@ -207,5 +372,28 @@ mod tests {
         assert!(lifecycle.request_stop());
         assert!(!lifecycle.request_stop());
         assert!(lifecycle.stop_requested());
+    }
+
+    #[test]
+    fn service_handler_reports_real_idle_status_without_claiming_tun_started() {
+        let mut handler = ServiceRequestHandler::default();
+        let response = handler.handle(ValidatedTunRequest::GetStatus);
+        assert!(matches!(
+            response,
+            TunResponse::Status(status)
+                if status.phase == ServicePhase::Stopped && status.active_lease.is_none()
+        ));
+
+        let config = crate::core::harden_tun_config(
+            b"secret: controller\nrules: [MATCH,DIRECT]\n",
+            sha2::Sha256::digest(b"secret: controller\nrules: [MATCH,DIRECT]\n").into(),
+        )
+        .unwrap();
+        assert_eq!(
+            handler.handle(ValidatedTunRequest::StartTun(config)),
+            TunResponse::Rejected {
+                code: ServiceErrorCode::CoreStartFailed,
+            }
+        );
     }
 }

@@ -94,7 +94,10 @@ impl CoreManager {
             log_path,
             secret,
             process: None,
-            service: Box::new(TunServiceClient::unavailable()),
+            service: Box::new(
+                TunServiceClient::current_machine()
+                    .unwrap_or_else(|_| TunServiceClient::unavailable()),
+            ),
             service_lease: None,
         }
     }
