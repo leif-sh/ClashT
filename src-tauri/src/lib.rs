@@ -148,6 +148,8 @@ pub fn run() {
             commands::network::enable_system_proxy,
             commands::network::disable_system_proxy,
             commands::tun::get_tun_transition_status,
+            commands::tun::enable_tun,
+            commands::tun::disable_tun,
             commands::proxy::get_proxy_catalog,
             commands::proxy::select_proxy,
             commands::proxy::test_proxy_delay,

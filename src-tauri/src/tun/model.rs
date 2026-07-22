@@ -16,6 +16,12 @@ pub(crate) struct TunSettings {
     pub(crate) schema_version: u16,
     pub(crate) capture_mode: CaptureMode,
     pub(crate) strict_route: bool,
+    #[serde(default = "default_fallback_to_system_proxy")]
+    pub(crate) fallback_to_system_proxy: bool,
+}
+
+const fn default_fallback_to_system_proxy() -> bool {
+    true
 }
 
 impl Default for TunSettings {
@@ -24,6 +30,7 @@ impl Default for TunSettings {
             schema_version: TUN_SETTINGS_SCHEMA_VERSION,
             capture_mode: CaptureMode::SystemProxy,
             strict_route: false,
+            fallback_to_system_proxy: true,
         }
     }
 }
@@ -43,6 +50,7 @@ mod tests {
         let settings = TunSettings::default();
         assert_eq!(settings.capture_mode, CaptureMode::SystemProxy);
         assert!(!settings.strict_route);
+        assert!(settings.fallback_to_system_proxy);
         assert!(settings.validate());
     }
 

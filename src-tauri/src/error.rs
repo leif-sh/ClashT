@@ -121,6 +121,8 @@ pub enum AppError {
     InvalidTunSettings,
     #[error("enabling LAN access requires explicit confirmation")]
     LanConfirmationRequired,
+    #[error("enabling experimental TUN requires explicit confirmation")]
+    TunConfirmationRequired,
     #[error("mihomo core is not running")]
     CoreNotRunning,
     #[error("the delay test job was not found")]
@@ -260,6 +262,7 @@ impl From<AppError> for CommandError {
             AppError::InvalidNetworkSettings => "invalid_network_settings",
             AppError::InvalidTunSettings => "invalid_tun_settings",
             AppError::LanConfirmationRequired => "lan_confirmation_required",
+            AppError::TunConfirmationRequired => "tun_confirmation_required",
             AppError::CoreNotRunning => "core_not_running",
             AppError::DelayJobNotFound => "delay_job_not_found",
             AppError::InvalidProxyBypass => "invalid_proxy_bypass",
@@ -390,6 +393,9 @@ impl From<AppError> for CommandError {
             AppError::InvalidTunSettings => "TUN settings are invalid or unsupported".to_string(),
             AppError::LanConfirmationRequired => {
                 "confirm the LAN exposure warning before enabling access".to_string()
+            }
+            AppError::TunConfirmationRequired => {
+                "confirm the experimental TUN network warning before enabling it".to_string()
             }
             AppError::CoreNotRunning => "start the mihomo core and try again".to_string(),
             AppError::DelayJobNotFound => "the delay test job is no longer active".to_string(),

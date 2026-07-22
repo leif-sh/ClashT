@@ -724,10 +724,10 @@ tun_uninstall_blocked
 - Produces: TUN commands/events/errors、atomic transition snapshot、update-safe shutdown
 - Consumes: RuntimeCoordinator、CoreManager、SystemProxyService、scheduler、monitoring、diagnostics
 
-> 当前进度：故障注入事务核心、更新安装门禁、认证服务分派，以及系统代理启用的固定协调锁序和 TUN owner/phase 冲突门禁已提交；Windows 服务现已加载受保护身份与 Secret、持续监听本机命名管道，Tauri 客户端也已接入真实认证传输、按需启动 SCM 服务和状态查询。安装器仅向登记用户授予查询/启动/停止服务权限，不授予改配置、删除或改 DACL。服务端已用固定 Program Files 资产、Job Object、Controller 鉴权健康检查和 lease 路由差集接通特权 mihomo 的启停/重载；Tauri 真实启用/关闭编排、完整网络恢复协调器与前端接线尚未完成，因此 Task 5 仍为实施中。
+> 当前进度：故障注入事务核心、更新安装门禁、认证服务分派，以及系统代理启用的固定协调锁序和 TUN owner/phase 冲突门禁已提交；Windows 服务现已加载受保护身份与 Secret、持续监听本机命名管道，Tauri 客户端也已接入真实认证传输、按需启动 SCM 服务和状态查询。安装器仅向登记用户授予查询/启动/停止服务权限，不授予改配置、删除或改 DACL。服务端已用固定 Program Files 资产、Job Object、Controller 鉴权健康检查和 lease 路由差集接通特权 mihomo 的启停/重载；Tauri 启用/关闭命令现已在同一 RuntimeCoordinator 下完成双候选配置、系统代理意图保留、Core Owner 切换、服务核心启停、监控/选择重放及失败回滚。应用启动恢复、完整网络恢复协调器与前端接线尚未完成，因此 Task 5 仍为实施中。
 
 - [x] 用 fake backends 覆盖每一个启用/关闭步骤的故障注入与回滚结果。
-- [ ] 实现固定锁顺序和三段事务，禁止系统代理/TUN 冲突。
+- [x] 实现固定锁顺序和三段事务，禁止系统代理/TUN 冲突。
 - [x] 扩展 updater 快照，验证 TUN 清理失败时安装不发生。
 - [x] 运行 Rust 全量测试和 `git diff --check`。
 - [x] 提交事务核心：`feat(tun): add safe transition transaction core`

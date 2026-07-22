@@ -27,7 +27,6 @@ pub(crate) struct RuntimeSnapshot {
     pub(crate) fallback_to_system_proxy: bool,
 }
 
-#[allow(dead_code)] // The AppHandle adapter is added after the service IPC prerequisite is live.
 pub(crate) trait TunTransitionBackend {
     fn preflight_enable(&mut self) -> Result<RuntimeSnapshot, AppError>;
     fn preflight_disable(&mut self) -> Result<(), AppError>;
@@ -80,7 +79,6 @@ impl TunOrchestrator {
         self.status.clone()
     }
 
-    #[allow(dead_code)]
     pub(crate) fn enable(
         &mut self,
         backend: &mut impl TunTransitionBackend,
@@ -139,7 +137,6 @@ impl TunOrchestrator {
         Ok(self.status())
     }
 
-    #[allow(dead_code)]
     pub(crate) fn disable(
         &mut self,
         backend: &mut impl TunTransitionBackend,

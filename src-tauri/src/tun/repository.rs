@@ -34,7 +34,6 @@ impl TunSettingsRepository {
         self.settings.clone()
     }
 
-    #[allow(dead_code)]
     pub(crate) fn update(&mut self, settings: TunSettings) -> Result<TunSettings, AppError> {
         if !settings.validate() {
             return Err(AppError::InvalidTunSettings);
