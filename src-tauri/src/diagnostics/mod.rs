@@ -16,7 +16,9 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use zip::{write::SimpleFileOptions, CompressionMethod, ZipArchive, ZipWriter};
 
-use crate::{core::CoreStatus, error::AppError, recovery::RecoveryRecordDto};
+use crate::{
+    commands::tun::TunStatusDto, core::CoreStatus, error::AppError, recovery::RecoveryRecordDto,
+};
 
 const MAX_BUNDLE_BYTES: usize = 5 * 1024 * 1024;
 
@@ -113,6 +115,9 @@ pub fn preview() -> DiagnosticPreviewDto {
             "runtime-status.json",
             "recovery-history.json",
             "client-log-tail.ndjson",
+            "tun/status.json",
+            "tun/component.json",
+            "tun/recovery-summary.json",
             "manifest.json",
         ],
         excluded: vec![
@@ -121,6 +126,8 @@ pub fn preview() -> DiagnosticPreviewDto {
             "connection targets",
             "mihomo raw logs",
             "Controller secret and system proxy values",
+            "TUN IPC HMAC, SID, network object values, and service logs",
+            "ProgramData ledger, service.secret, and active.yaml",
         ],
         maximum_size_bytes: MAX_BUNDLE_BYTES,
     }
@@ -129,13 +136,14 @@ pub fn preview() -> DiagnosticPreviewDto {
 pub fn export_bundle(
     destination: &Path,
     status: CoreStatus,
+    tun_status: TunStatusDto,
     recovery: Vec<RecoveryRecordDto>,
     client_log: Vec<u8>,
     known_secret: &str,
     cancel: &AtomicBool,
 ) -> Result<(), AppError> {
     validate_destination(destination)?;
-    let entries = build_entries(status, recovery, client_log)?;
+    let entries = build_entries(status, tun_status, recovery, client_log)?;
     let total = entries.iter().map(|(_, bytes)| bytes.len()).sum::<usize>();
     if total > MAX_BUNDLE_BYTES {
         return Err(AppError::DiagnosticSizeLimit);
@@ -178,6 +186,7 @@ pub fn export_bundle(
 
 fn build_entries(
     status: CoreStatus,
+    tun_status: TunStatusDto,
     recovery: Vec<RecoveryRecordDto>,
     mut client_log: Vec<u8>,
 ) -> Result<Vec<(String, Vec<u8>)>, AppError> {
@@ -189,6 +198,35 @@ fn build_entries(
         ("runtime-status.json".to_string(), serde_json::to_vec_pretty(&status).map_err(|_| AppError::DiagnosticDestinationInvalid)?),
         ("recovery-history.json".to_string(), serde_json::to_vec_pretty(&recovery).map_err(|_| AppError::DiagnosticDestinationInvalid)?),
         ("client-log-tail.ndjson".to_string(), client_log),
+        (
+            "tun/status.json".to_string(),
+            serde_json::to_vec_pretty(&serde_json::json!({
+                "phase": tun_status.phase,
+                "core_owner": tun_status.core_owner,
+                "strict_route": tun_status.strict_route,
+                "fallback_to_system_proxy": tun_status.fallback_to_system_proxy,
+                "last_healthy_at": tun_status.last_healthy_at,
+            }))
+            .map_err(|_| AppError::DiagnosticDestinationInvalid)?,
+        ),
+        (
+            "tun/component.json".to_string(),
+            serde_json::to_vec_pretty(&serde_json::json!({
+                "state": tun_status.component,
+                "service_version": tun_status.service_version,
+                "protocol_version": tun_status.protocol_version,
+            }))
+            .map_err(|_| AppError::DiagnosticDestinationInvalid)?,
+        ),
+        (
+            "tun/recovery-summary.json".to_string(),
+            serde_json::to_vec_pretty(&serde_json::json!({
+                "phase": tun_status.phase,
+                "attempt_count": tun_status.recovery_attempts,
+                "generated_at": Utc::now(),
+            }))
+            .map_err(|_| AppError::DiagnosticDestinationInvalid)?,
+        ),
     ];
     let manifest_entries = entries.iter().map(|(name, bytes)| serde_json::json!({ "path": name, "size": bytes.len(), "sha256": format!("{:x}", Sha256::digest(bytes)) })).collect::<Vec<_>>();
     entries.push((
@@ -216,18 +254,58 @@ fn scan(bytes: &[u8], known_secret: &str) -> Result<(), AppError> {
     let lower = String::from_utf8_lossy(bytes).to_ascii_lowercase();
     let forbidden = [
         "subscription-url",
+        "subscription_url",
+        "proxy-providers:",
+        "\"proxy-providers\":",
+        "proxies:",
+        "\"proxies\":",
         "proxy-authorization",
+        "username:",
+        "\"username\":",
         "password:",
+        "\"password\":",
         "uuid:",
+        "\"uuid\":",
         "token=",
+        "token:",
+        "\"token\":",
         "secret:",
+        "\"secret\":",
+        "service.secret",
+        "hmac",
+        "s-1-5-",
+        "\\program files\\",
+        "/program files/",
+        "\\users\\",
+        "/users/",
+        "programdata\\clasht",
+        "active.yaml",
+        "dns:",
+        "\"dns\":",
+        "interface:",
+        "\"interface\":",
+        "firewall",
+        "http://",
+        "https://",
     ];
     if (!known_secret.is_empty() && String::from_utf8_lossy(bytes).contains(known_secret))
         || forbidden.iter().any(|pattern| lower.contains(pattern))
+        || contains_ipv4_address(&lower)
     {
         return Err(AppError::DiagnosticSensitiveContent);
     }
     Ok(())
+}
+
+fn contains_ipv4_address(value: &str) -> bool {
+    value
+        .split(|character: char| !character.is_ascii_digit() && character != '.')
+        .filter(|candidate| candidate.matches('.').count() == 3)
+        .any(|candidate| {
+            candidate
+                .split('.')
+                .all(|octet| !octet.is_empty() && octet.parse::<u8>().is_ok())
+        })
 }
 
 fn rescan_archive(path: &Path, known_secret: &str) -> Result<(), AppError> {
@@ -251,12 +329,56 @@ fn rescan_archive(path: &Path, known_secret: &str) -> Result<(), AppError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{
+        commands::tun::{TunComponentAvailability, TunUiPhase},
+        core::CoreOwner,
+    };
+
+    fn tun_status() -> TunStatusDto {
+        TunStatusDto {
+            component: TunComponentAvailability::Ready,
+            phase: TunUiPhase::Disabled,
+            service_version: Some(env!("CARGO_PKG_VERSION").to_string()),
+            protocol_version: Some(1),
+            strict_route: false,
+            fallback_to_system_proxy: true,
+            core_owner: CoreOwner::Local,
+            last_healthy_at: None,
+            recovery_attempts: 0,
+        }
+    }
+
     #[test]
     fn rejects_sensitive_content() {
+        let cases = [
+            "password: private",
+            "HMAC=abcdef",
+            "S-1-5-21-1000-1001-1002-1003",
+            r"C:\Program Files\clashT\service.exe",
+            r"C:\Users\alice\profile.yaml",
+            r"C:\ProgramData\clashT\state\network-ledger.json",
+            "subscription_url: https://example.test/private",
+            "service.secret",
+            "active.yaml",
+            "dns: [1.1.1.1]",
+            "interface: Ethernet",
+            "firewall rule body",
+            "target=192.0.2.10",
+        ];
+        for case in cases {
+            assert!(
+                matches!(
+                    scan(case.as_bytes(), ""),
+                    Err(AppError::DiagnosticSensitiveContent)
+                ),
+                "sensitive case was accepted: {case}"
+            );
+        }
         assert!(matches!(
-            scan(b"password: private", ""),
+            scan(b"known-secret-value", "known-secret-value"),
             Err(AppError::DiagnosticSensitiveContent)
         ));
+        assert!(scan(b"service_version=0.1.0 attempt_count=3", "").is_ok());
     }
     #[test]
     fn refuses_to_overwrite_destination() {
@@ -272,6 +394,7 @@ mod tests {
         export_bundle(
             &path,
             CoreStatus::default(),
+            tun_status(),
             Vec::new(),
             b"{\"event\":\"startup\"}\n".to_vec(),
             "known-secret",
@@ -291,6 +414,46 @@ mod tests {
         expected.sort();
         assert_eq!(names, expected);
     }
+
+    #[test]
+    fn tun_entries_contain_only_sanitized_schema_fields() {
+        let entries =
+            build_entries(CoreStatus::default(), tun_status(), Vec::new(), Vec::new()).unwrap();
+        let expected = [
+            (
+                "tun/status.json",
+                [
+                    "core_owner",
+                    "fallback_to_system_proxy",
+                    "last_healthy_at",
+                    "phase",
+                    "strict_route",
+                ]
+                .as_slice(),
+            ),
+            (
+                "tun/component.json",
+                ["protocol_version", "service_version", "state"].as_slice(),
+            ),
+            (
+                "tun/recovery-summary.json",
+                ["attempt_count", "generated_at", "phase"].as_slice(),
+            ),
+        ];
+        for (path, expected_keys) in expected {
+            let bytes = &entries.iter().find(|(name, _)| name == path).unwrap().1;
+            let value: serde_json::Value = serde_json::from_slice(bytes).unwrap();
+            let mut keys = value
+                .as_object()
+                .unwrap()
+                .keys()
+                .map(String::as_str)
+                .collect::<Vec<_>>();
+            keys.sort_unstable();
+            assert_eq!(keys, expected_keys);
+            scan(bytes, "known-secret").unwrap();
+        }
+    }
     #[test]
     fn cancellation_does_not_leave_a_destination_or_partial_file() {
         let dir = tempfile::tempdir().unwrap();
@@ -298,6 +461,7 @@ mod tests {
         let error = export_bundle(
             &path,
             CoreStatus::default(),
+            tun_status(),
             Vec::new(),
             Vec::new(),
             "secret",

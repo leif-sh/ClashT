@@ -5,6 +5,7 @@ use uuid::Uuid;
 
 use crate::{
     app_update::ensure_mutations_allowed,
+    commands::tun::TunStatusDto,
     core::CoreManager,
     diagnostics::{
         self, DiagnosticExportRegistry, DiagnosticExportTaskDto, DiagnosticPreviewDto,
@@ -14,6 +15,7 @@ use crate::{
     logging::StructuredLogService,
     recovery::RecoveryHistoryRepository,
     security::ControllerSecret,
+    tun::{TunOrchestrator, TunSettingsRepository},
 };
 
 const PROGRESS_EVENT: &str = "diagnostics://export-progress";
@@ -33,11 +35,26 @@ pub fn export_diagnostic_bundle(
         return Err(AppError::DiagnosticDestinationInvalid.into());
     }
     let path = PathBuf::from(destination);
-    let status = app
-        .state::<Mutex<CoreManager>>()
+    let settings = app
+        .state::<Mutex<TunSettingsRepository>>()
+        .lock()
+        .map_err(|_| AppError::StateUnavailable)?
+        .get();
+    let transition = app
+        .state::<Mutex<TunOrchestrator>>()
         .lock()
         .map_err(|_| AppError::StateUnavailable)?
         .status();
+    let core_state = app.state::<Mutex<CoreManager>>();
+    let mut core = core_state.lock().map_err(|_| AppError::StateUnavailable)?;
+    let status = core.status();
+    let tun_status: TunStatusDto = super::tun::tun_status_dto(
+        settings,
+        transition,
+        core.owner(),
+        core.tun_service_status(),
+    );
+    drop(core);
     let recovery = app
         .state::<Mutex<RecoveryHistoryRepository>>()
         .lock()
@@ -58,8 +75,9 @@ pub fn export_diagnostic_bundle(
                 error_code: None,
             },
         );
-        let result =
-            diagnostics::export_bundle(&path, status, recovery, client_log, &secret, &cancel);
+        let result = diagnostics::export_bundle(
+            &path, status, tun_status, recovery, client_log, &secret, &cancel,
+        );
         let progress = match result {
             Ok(()) => DiagnosticProgressDto {
                 task_id,

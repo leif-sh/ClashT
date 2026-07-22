@@ -49,15 +49,15 @@ pub enum TunUiPhase {
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 pub struct TunStatusDto {
-    component: TunComponentAvailability,
-    phase: TunUiPhase,
-    service_version: Option<String>,
-    protocol_version: Option<u16>,
-    strict_route: bool,
-    fallback_to_system_proxy: bool,
-    core_owner: CoreOwner,
-    last_healthy_at: Option<String>,
-    recovery_attempts: u8,
+    pub(crate) component: TunComponentAvailability,
+    pub(crate) phase: TunUiPhase,
+    pub(crate) service_version: Option<String>,
+    pub(crate) protocol_version: Option<u16>,
+    pub(crate) strict_route: bool,
+    pub(crate) fallback_to_system_proxy: bool,
+    pub(crate) core_owner: CoreOwner,
+    pub(crate) last_healthy_at: Option<String>,
+    pub(crate) recovery_attempts: u8,
 }
 
 #[derive(Debug, Deserialize)]
@@ -87,7 +87,7 @@ pub fn get_tun_status(
     Ok(tun_status_dto(settings, transition, owner, service))
 }
 
-fn tun_status_dto(
+pub(crate) fn tun_status_dto(
     settings: TunSettings,
     transition: TunTransitionStatus,
     owner: CoreOwner,
