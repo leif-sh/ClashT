@@ -28,6 +28,8 @@ pub enum AppError {
     TunTransitionInProgress,
     #[error("TUN recovery is required before another transition")]
     TunRecoveryRequired,
+    #[error("system proxy cannot be enabled while TUN capture is active")]
+    TunSystemProxyConflict,
     #[error("a valid profile is required")]
     ProfileRequired,
     #[error("the active runtime configuration is invalid")]
@@ -216,6 +218,7 @@ impl From<AppError> for CommandError {
             AppError::CoreOwnerConflict => "core_owner_conflict",
             AppError::TunTransitionInProgress => "tun_transition_in_progress",
             AppError::TunRecoveryRequired => "tun_recovery_required",
+            AppError::TunSystemProxyConflict => "tun_system_proxy_conflict",
             AppError::ProfileRequired => "profile_required",
             AppError::InvalidRuntimeConfig => "invalid_runtime_config",
             AppError::CoreConfigTestFailed => "core_config_test_failed",
@@ -428,6 +431,9 @@ mod tests {
 
         let recovery = CommandError::from(AppError::UpdateRecoveryFailed);
         assert_eq!(recovery.code, "update_recovery_failed");
+
+        let conflict = CommandError::from(AppError::TunSystemProxyConflict);
+        assert_eq!(conflict.code, "tun_system_proxy_conflict");
     }
 
     #[test]

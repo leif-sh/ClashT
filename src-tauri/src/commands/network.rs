@@ -5,8 +5,8 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::{
     app_update::ensure_mutations_allowed,
-    commands::core::{run_from_app, CoreOperation},
-    core::{CoreManager, CorePhase},
+    commands::core::{run_with_coordinator_held, CoreOperation},
+    core::{CoreManager, CoreOwner, CorePhase},
     error::{AppError, CommandError},
     paths::AppPaths,
     profile::ProfileService,
@@ -16,6 +16,7 @@ use crate::{
     },
     security::ControllerSecret,
     system_proxy::{emit_status, SystemProxyService, SystemProxyStatus},
+    tun::{TunOrchestrator, TunTransitionPhase, TunTransitionStatus},
 };
 
 const SETTINGS_CHANGED: &str = "network://settings-changed";
@@ -77,18 +78,21 @@ pub(crate) fn enable_system_proxy_from_app(app: &AppHandle) -> Result<SystemProx
     let settings = app.state::<Mutex<NetworkSettingsRepository>>();
     let service = app.state::<Mutex<SystemProxyService>>();
     let coordinator = app.state::<Mutex<RuntimeCoordinator>>();
-    let phase = core
+    let tun = app.state::<Mutex<TunOrchestrator>>();
+    let _coordinator = coordinator.lock().map_err(|_| AppError::StateUnavailable)?;
+    let tun_status = tun.lock().map_err(|_| AppError::StateUnavailable)?.status();
+    let core_status = core
         .lock()
         .map_err(|_| AppError::StateUnavailable)?
-        .status()
-        .phase;
+        .status();
+    ensure_system_proxy_compatible(&tun_status, core_status.owner)?;
+    let phase = core_status.phase;
     if phase == CorePhase::Stopped {
-        run_from_app(app, CoreOperation::Start)?;
+        run_with_coordinator_held(app, CoreOperation::Start)?;
     } else if phase != CorePhase::Running {
         return Err(AppError::SystemProxyCoreUnavailable);
     }
     let status = {
-        let _coordinator = coordinator.lock().map_err(|_| AppError::StateUnavailable)?;
         let bypass = settings
             .lock()
             .map_err(|_| AppError::StateUnavailable)?
@@ -109,6 +113,16 @@ pub(crate) fn enable_system_proxy_from_app(app: &AppHandle) -> Result<SystemProx
     };
     emit_status(app, &status)?;
     Ok(status)
+}
+
+fn ensure_system_proxy_compatible(
+    tun_status: &TunTransitionStatus,
+    core_owner: CoreOwner,
+) -> Result<(), AppError> {
+    if tun_status.phase != TunTransitionPhase::Disabled || core_owner != CoreOwner::Local {
+        return Err(AppError::TunSystemProxyConflict);
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -308,11 +322,14 @@ fn dto(settings: &NetworkSettings, system_proxy: SystemProxyStatus) -> NetworkSe
 
 #[cfg(test)]
 mod tests {
-    use super::dto;
+    use super::{dto, ensure_system_proxy_compatible};
     use crate::{
+        core::CoreOwner,
+        error::AppError,
         proxy::RuntimeMode,
         runtime::NetworkSettings,
         system_proxy::{SystemProxyState, SystemProxyStatus},
+        tun::{TunTransitionPhase, TunTransitionStatus},
     };
 
     #[test]
@@ -331,5 +348,32 @@ mod tests {
         .unwrap();
         assert_eq!(value["mode"], "direct");
         assert_eq!(value["allow_lan"], false);
+    }
+
+    #[test]
+    fn system_proxy_is_rejected_for_every_tun_owned_or_transitioning_state() {
+        let disabled = TunTransitionStatus::default();
+        assert!(ensure_system_proxy_compatible(&disabled, CoreOwner::Local).is_ok());
+        assert!(matches!(
+            ensure_system_proxy_compatible(&disabled, CoreOwner::Service),
+            Err(AppError::TunSystemProxyConflict)
+        ));
+
+        for phase in [
+            TunTransitionPhase::Enabling,
+            TunTransitionPhase::Enabled,
+            TunTransitionPhase::Disabling,
+            TunTransitionPhase::RecoveryRequired,
+        ] {
+            let status = TunTransitionStatus {
+                phase,
+                enabled_intent: phase == TunTransitionPhase::Enabled,
+                recovery_required: phase == TunTransitionPhase::RecoveryRequired,
+            };
+            assert!(matches!(
+                ensure_system_proxy_compatible(&status, CoreOwner::Local),
+                Err(AppError::TunSystemProxyConflict)
+            ));
+        }
     }
 }

@@ -70,15 +70,24 @@ pub(crate) fn run_from_app(
     app: &AppHandle,
     operation: CoreOperation,
 ) -> Result<CoreStatus, AppError> {
-    let delay_jobs = app.state::<Mutex<DelayJobRegistry>>();
     let coordinator = app.state::<Mutex<RuntimeCoordinator>>();
+    let _coordinator = coordinator.lock().map_err(|_| AppError::StateUnavailable)?;
+    run_with_coordinator_held(app, operation)
+}
+
+// Callers must hold RuntimeCoordinator for the whole operation. Keeping the lock acquisition in
+// one outer layer lets compound network/TUN transactions use the same global mutation boundary.
+pub(crate) fn run_with_coordinator_held(
+    app: &AppHandle,
+    operation: CoreOperation,
+) -> Result<CoreStatus, AppError> {
+    let delay_jobs = app.state::<Mutex<DelayJobRegistry>>();
     let network_settings = app.state::<Mutex<NetworkSettingsRepository>>();
     let selections = app.state::<Mutex<SelectionRepository>>();
     let profiles = app.state::<Mutex<ProfileService>>();
     let manager = app.state::<Mutex<CoreManager>>();
     let system_proxy = app.state::<Mutex<SystemProxyService>>();
     let (status, proxy_status, monitoring_adapter) = {
-        let _coordinator = coordinator.lock().map_err(|_| AppError::StateUnavailable)?;
         let mut delay_jobs = delay_jobs.lock().map_err(|_| AppError::StateUnavailable)?;
         if matches!(operation, CoreOperation::Stop | CoreOperation::Restart) {
             delay_jobs.cancel_all();
