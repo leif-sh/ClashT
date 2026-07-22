@@ -434,7 +434,7 @@ trait CoreAdapter {
 
 详细计划：`docs/stage-5-experimental-tun-plan.md`
 
-状态：**计划完成，尚未开始实现（2026-07-19）**
+状态：**实施中；Task 1-4 已完成，Task 5 部分完成（更新于 2026-07-22）**
 
 目标：提供可控、可恢复的 Windows TUN 功能。
 
@@ -447,6 +447,12 @@ trait CoreAdapter {
 - TUN 配置生成和状态检测。
 - DNS 劫持、路由恢复、休眠恢复和网络切换。
 - 启动失败时自动回退系统代理模式。
+
+当前进展：
+
+- 已完成共享认证协议、per-machine 服务安装与供应链清单、受控 TUN 配置物化，以及普通/服务核心唯一 owner。
+- 已提交启用/关闭故障注入事务核心、更新安装门禁和认证服务分派。
+- 真实服务 IPC 运行循环、特权 mihomo 与网络 lease、恢复协调器、Settings 实验面板及 Windows 人工矩阵仍待完成。
 
 验收标准：
 

@@ -28,7 +28,7 @@
 
 > 文档版本：0.1
 >
-> 更新日期：2026-07-19
+> 更新日期：2026-07-22
 >
 > 上级规划：`docs/clasht-development-plan.md`
 >
@@ -38,7 +38,7 @@
 >
 > 前端规范：`design/FRONTEND_DESIGN_PROMPT.md`
 >
-> 阶段状态：实施中（Task 1-3 已完成）
+> 阶段状态：实施中（Task 1-4 已完成；Task 5 事务核心、更新门禁与认证分派已实现，产品接线待完成）
 
 ## 0. 设计结论
 
@@ -693,10 +693,10 @@ tun_uninstall_blocked
 - Produces: `CoreOwner::Local|Service`、owner-aware start/stop/restart/test/reload/status
 - Consumes: `TunServiceClient`、现有 Controller Adapter 与 MonitoringSupervisor
 
-- [ ] 写任意时刻只允许一个 owner、服务断开、热加载和 Profile 更新分派测试。
-- [ ] 扩展 `CoreManager` 而不改变 Controller 公共 DTO 的安全边界。
-- [ ] 回归本地核心 50 轮压力、强制终止与 Profile switching 测试。
-- [ ] 提交：`refactor(core): support privileged tun owner`
+- [x] 写任意时刻只允许一个 owner、服务断开、热加载和 Profile 更新分派测试。
+- [x] 扩展 `CoreManager` 而不改变 Controller 公共 DTO 的安全边界。
+- [x] 回归本地核心 50 轮压力、强制终止与 Profile switching 测试。
+- [x] 提交：`refactor(core): support privileged tun owner`
 
 ### Task 5: 实现启用、关闭、回退与恢复事务
 
@@ -716,11 +716,14 @@ tun_uninstall_blocked
 - Produces: TUN commands/events/errors、atomic transition snapshot、update-safe shutdown
 - Consumes: RuntimeCoordinator、CoreManager、SystemProxyService、scheduler、monitoring、diagnostics
 
-- [ ] 用 fake backends 覆盖每一个启用/关闭步骤的故障注入与回滚结果。
+> 当前进度：故障注入事务核心、更新安装门禁和认证服务分派已提交；真实启用/关闭命令、服务 IPC 运行循环、网络恢复协调器与前端接线尚未完成，因此 Task 5 仍为实施中。
+
+- [x] 用 fake backends 覆盖每一个启用/关闭步骤的故障注入与回滚结果。
 - [ ] 实现固定锁顺序和三段事务，禁止系统代理/TUN 冲突。
-- [ ] 扩展 updater 快照，验证 TUN 清理失败时安装不发生。
-- [ ] 运行 Rust 全量测试和 `git diff --check`。
-- [ ] 提交：`feat(tun): orchestrate safe mode transitions`
+- [x] 扩展 updater 快照，验证 TUN 清理失败时安装不发生。
+- [x] 运行 Rust 全量测试和 `git diff --check`。
+- [x] 提交事务核心：`feat(tun): add safe transition transaction core`
+- [x] 补充认证服务分派：`feat(tun): authenticate service dispatch`
 
 ### Task 6: 实现 lease 账本与 Windows 恢复
 
