@@ -3,7 +3,8 @@ use std::{
     sync::Mutex,
 };
 
-use serde::Deserialize;
+use clasht_tun_protocol::{ServicePhase, ServiceStatus, PROTOCOL_VERSION};
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::{
@@ -25,11 +26,149 @@ use crate::{
 
 const STATUS_CHANGED: &str = "tun://status-changed";
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TunComponentAvailability {
+    Ready,
+    Running,
+    Recovering,
+    InstallCorrupt,
+    VersionMismatch,
+    RepairRequired,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TunUiPhase {
+    Disabled,
+    Preparing,
+    Running,
+    Recovering,
+    RecoveryRequired,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct TunStatusDto {
+    component: TunComponentAvailability,
+    phase: TunUiPhase,
+    service_version: Option<String>,
+    protocol_version: Option<u16>,
+    strict_route: bool,
+    fallback_to_system_proxy: bool,
+    core_owner: CoreOwner,
+    last_healthy_at: Option<String>,
+    recovery_attempts: u8,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct EnableTunInput {
     confirmed: bool,
     fallback_to_system_proxy: bool,
     strict_route: bool,
+}
+
+#[tauri::command]
+pub fn get_tun_status(
+    settings: State<'_, Mutex<TunSettingsRepository>>,
+    orchestrator: State<'_, Mutex<TunOrchestrator>>,
+    core: State<'_, Mutex<CoreManager>>,
+) -> Result<TunStatusDto, CommandError> {
+    let settings = settings
+        .lock()
+        .map_err(|_| AppError::StateUnavailable)?
+        .get();
+    let transition = orchestrator
+        .lock()
+        .map_err(|_| AppError::StateUnavailable)?
+        .status();
+    let mut core = core.lock().map_err(|_| AppError::StateUnavailable)?;
+    let owner = core.owner();
+    let service = core.tun_service_status();
+    Ok(tun_status_dto(settings, transition, owner, service))
+}
+
+fn tun_status_dto(
+    settings: TunSettings,
+    transition: TunTransitionStatus,
+    owner: CoreOwner,
+    service: Result<ServiceStatus, AppError>,
+) -> TunStatusDto {
+    let (component, service_version, protocol_version, recovery_attempts, service_phase) =
+        match service {
+            Ok(status) if status.protocol_version != PROTOCOL_VERSION => (
+                TunComponentAvailability::VersionMismatch,
+                Some(status.service_version),
+                Some(status.protocol_version),
+                status.recovery_attempts,
+                Some(status.phase),
+            ),
+            Ok(status) if status.service_version != env!("CARGO_PKG_VERSION") => (
+                TunComponentAvailability::VersionMismatch,
+                Some(status.service_version),
+                Some(status.protocol_version),
+                status.recovery_attempts,
+                Some(status.phase),
+            ),
+            Ok(status) => {
+                let component = match &status.phase {
+                    ServicePhase::Running | ServicePhase::Reloading => {
+                        TunComponentAvailability::Running
+                    }
+                    ServicePhase::Recovering => TunComponentAvailability::Recovering,
+                    ServicePhase::RecoveryRequired => TunComponentAvailability::RepairRequired,
+                    ServicePhase::VersionMismatch => TunComponentAvailability::VersionMismatch,
+                    _ => TunComponentAvailability::Ready,
+                };
+                (
+                    component,
+                    Some(status.service_version),
+                    Some(status.protocol_version),
+                    status.recovery_attempts,
+                    Some(status.phase),
+                )
+            }
+            Err(AppError::TunServiceProtocolInvalid) => (
+                TunComponentAvailability::VersionMismatch,
+                None,
+                None,
+                0,
+                None,
+            ),
+            Err(_) => (
+                TunComponentAvailability::InstallCorrupt,
+                None,
+                None,
+                0,
+                None,
+            ),
+        };
+    let phase =
+        if transition.recovery_required || service_phase == Some(ServicePhase::RecoveryRequired) {
+            TunUiPhase::RecoveryRequired
+        } else {
+            match transition.phase {
+                crate::tun::TunTransitionPhase::Enabling
+                | crate::tun::TunTransitionPhase::Disabling => TunUiPhase::Preparing,
+                crate::tun::TunTransitionPhase::Enabled => match service_phase {
+                    Some(ServicePhase::Recovering) => TunUiPhase::Recovering,
+                    Some(ServicePhase::Running | ServicePhase::Reloading) => TunUiPhase::Running,
+                    _ => TunUiPhase::RecoveryRequired,
+                },
+                crate::tun::TunTransitionPhase::RecoveryRequired => TunUiPhase::RecoveryRequired,
+                crate::tun::TunTransitionPhase::Disabled => TunUiPhase::Disabled,
+            }
+        };
+    TunStatusDto {
+        component,
+        phase,
+        service_version,
+        protocol_version,
+        strict_route: settings.strict_route,
+        fallback_to_system_proxy: settings.fallback_to_system_proxy,
+        core_owner: owner,
+        last_healthy_at: None,
+        recovery_attempts,
+    }
 }
 
 #[tauri::command]
@@ -64,6 +203,30 @@ pub async fn disable_tun(app: AppHandle) -> Result<TunTransitionStatus, CommandE
         .await
         .map_err(|_| CommandError::from(AppError::StateUnavailable))?
         .map_err(Into::into)
+}
+
+#[tauri::command]
+pub async fn repair_tun(app: AppHandle) -> Result<TunTransitionStatus, CommandError> {
+    ensure_mutations_allowed(&app)?;
+    tauri::async_runtime::spawn_blocking(move || repair_from_app(&app))
+        .await
+        .map_err(|_| CommandError::from(AppError::StateUnavailable))?
+        .map_err(Into::into)
+}
+
+fn repair_from_app(app: &AppHandle) -> Result<TunTransitionStatus, AppError> {
+    let coordinator = app.state::<Mutex<RuntimeCoordinator>>();
+    let _coordinator = coordinator.lock().map_err(|_| AppError::StateUnavailable)?;
+    let mut backend = AppTunBackend::new(app, None)?;
+    let orchestrator = app.state::<Mutex<TunOrchestrator>>();
+    let mut orchestrator = orchestrator
+        .lock()
+        .map_err(|_| AppError::StateUnavailable)?;
+    let result = orchestrator.repair(&mut backend);
+    let status = orchestrator.status();
+    drop(orchestrator);
+    let _ = app.emit(STATUS_CHANGED, &status);
+    result
 }
 
 fn transition_from_app(
@@ -122,7 +285,7 @@ pub(crate) fn restore_persisted_tun_from_app(
     if result.is_ok() {
         orchestrator.restore_enabled(snapshot);
     } else {
-        orchestrator.mark_startup_recovery_required();
+        orchestrator.mark_startup_recovery_required(snapshot);
     }
     let status = orchestrator.status();
     drop(orchestrator);
@@ -353,6 +516,18 @@ impl TunTransitionBackend for AppTunBackend<'_> {
         self.stop_core_preserving_proxy_intent()
     }
 
+    fn repair_network_state(&mut self) -> Result<(), AppError> {
+        let status = self
+            .app
+            .state::<Mutex<CoreManager>>()
+            .lock()
+            .map_err(|_| AppError::StateUnavailable)?
+            .repair_tun_network_state()?;
+        self.app
+            .emit("core://status-changed", &status)
+            .map_err(|_| AppError::StateUnavailable)
+    }
+
     fn start_local_core(&mut self) -> Result<(), AppError> {
         self.start_core_without_proxy()
     }
@@ -412,5 +587,80 @@ impl Drop for AppTunBackend<'_> {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.tun_candidate);
         let _ = std::fs::remove_file(&self.local_candidate);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use clasht_tun_protocol::{ServicePhase, ServiceStatus, PROTOCOL_VERSION};
+
+    use super::{tun_status_dto, TunComponentAvailability, TunUiPhase};
+    use crate::{
+        core::CoreOwner,
+        error::AppError,
+        tun::{TunOrchestrator, TunSettings},
+    };
+
+    fn service(phase: ServicePhase, attempts: u8) -> ServiceStatus {
+        ServiceStatus {
+            protocol_version: PROTOCOL_VERSION,
+            service_version: env!("CARGO_PKG_VERSION").into(),
+            core_version: "1.19.27".into(),
+            phase,
+            active_lease: None,
+            recovery_attempts: attempts,
+        }
+    }
+
+    #[test]
+    fn unavailable_component_is_reported_without_hiding_safe_settings() {
+        let settings = TunSettings {
+            strict_route: true,
+            fallback_to_system_proxy: false,
+            ..TunSettings::default()
+        };
+        let status = tun_status_dto(
+            settings,
+            TunOrchestrator::default().status(),
+            CoreOwner::Local,
+            Err(AppError::TunServiceUnavailable),
+        );
+        assert_eq!(status.component, TunComponentAvailability::InstallCorrupt);
+        assert_eq!(status.phase, TunUiPhase::Disabled);
+        assert!(status.strict_route);
+        assert!(!status.fallback_to_system_proxy);
+    }
+
+    #[test]
+    fn service_recovery_is_exposed_with_attempt_count() {
+        let mut transition = TunOrchestrator::default();
+        transition.restore_enabled(crate::tun::RuntimeSnapshot {
+            local_core_was_running: true,
+            system_proxy_was_intended: true,
+            fallback_to_system_proxy: true,
+        });
+        let status = tun_status_dto(
+            TunSettings::default(),
+            transition.status(),
+            CoreOwner::Service,
+            Ok(service(ServicePhase::Recovering, 2)),
+        );
+        assert_eq!(status.component, TunComponentAvailability::Recovering);
+        assert_eq!(status.phase, TunUiPhase::Recovering);
+        assert_eq!(status.recovery_attempts, 2);
+        assert_eq!(status.core_owner, CoreOwner::Service);
+    }
+
+    #[test]
+    fn mismatched_service_version_never_looks_ready() {
+        let mut service = service(ServicePhase::Stopped, 0);
+        service.service_version = "0.0.0".into();
+        let status = tun_status_dto(
+            TunSettings::default(),
+            TunOrchestrator::default().status(),
+            CoreOwner::Local,
+            Ok(service),
+        );
+        assert_eq!(status.component, TunComponentAvailability::VersionMismatch);
     }
 }

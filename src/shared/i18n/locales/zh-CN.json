@@ -161,6 +161,80 @@
     "bypass": "系统代理绕过列表",
     "bypassDescription": "每行一个主机或模式。支持 localhost、127.* 与 <local>，不支持分号或控制字符。"
   },
+  "tun": {
+    "title": "实验性 TUN",
+    "description": "通过 clashT 特权服务捕获 Windows 流量，桌面应用本身不会以管理员身份运行。",
+    "serviceVersion": "服务 {{version}}",
+    "status": {
+      "loading": "检查中",
+      "ready": "可用",
+      "running": "运行中",
+      "recovering": "恢复中",
+      "install_corrupt": "安装损坏",
+      "version_mismatch": "版本不匹配",
+      "repair_required": "需要修复"
+    },
+    "unavailable": {
+      "install_corrupt": {
+        "title": "特权组件不可用",
+        "description": "clashT 无法验证或连接已安装的 TUN 服务，实验性捕获保持关闭。"
+      },
+      "version_mismatch": {
+        "title": "客户端与服务版本不匹配",
+        "description": "为避免不兼容的恢复行为，TUN 操作已锁止。"
+      }
+    },
+    "repairInstaller": "请使用原始安装器修复或重新安装完整 clashT 客户端。本页面不会下载或替换特权文件。",
+    "captureStack": "捕获栈",
+    "captureStackDescription": "自动路由与受控 DNS 劫持",
+    "coreOwner": "核心所有者",
+    "owner": {
+      "local": "桌面进程",
+      "service": "Windows 服务"
+    },
+    "adapterManaged": "TUN 适配器身份由服务管理",
+    "health": "服务健康",
+    "healthUnavailable": "尚无时间记录",
+    "recoveryAttempts": "恢复尝试：{{count}} 次",
+    "policy": {
+      "autoRoute": "自动路由",
+      "dnsHijack": "受控 DNS 捕获",
+      "fallbackEnabled": "系统代理回退已开启",
+      "fallbackDisabled": "系统代理回退已关闭"
+    },
+    "advanced": "高级兼容性",
+    "strictRoute": "严格路由",
+    "strictRouteWarning": "可能与 VPN、企业终端或虚拟化网络软件冲突；只能在 TUN 关闭时修改。",
+    "control": {
+      "active": "实验性捕获正在运行",
+      "inactive": "实验性捕获已关闭",
+      "recovering": "服务正在检查网络健康，最多执行三次有界重试。",
+      "description": "系统代理与 TUN 互斥；切换过程使用带回滚保护的事务。",
+      "enable": "启用 TUN",
+      "disable": "关闭 TUN"
+    },
+    "recovery": {
+      "title": "受管网络状态需要修复",
+      "description": "clashT 只会移除活动 lease 记录的对象，然后恢复本地核心与此前的系统代理意图。",
+      "repair": "修复并恢复",
+      "turnOff": "关闭实验功能",
+      "diagnostics": "查看诊断"
+    },
+    "installerManaged": "服务升级与卸载只由完整 clashT 安装器管理。",
+    "confirm": {
+      "step": "第 {{current}} / {{total}} 步",
+      "impactTitle": "启用特权流量捕获？",
+      "impactDescription": "TUN 运行期间会改变所有应用的 Windows 网络路径。",
+      "impactAdmin": "按需启动的 LocalSystem 服务运行固定 mihomo",
+      "impactNetwork": "服务为其网卡、路由和 DNS 状态创建 lease",
+      "impactProxy": "TUN 接管前会先恢复 clashT 管理的系统代理",
+      "fallbackTitle": "确认恢复策略",
+      "fallbackLabel": "TUN 启用失败时恢复系统代理",
+      "fallbackDescription": "推荐开启。clashT 会重启此前的本地核心，并且只恢复原有代理意图。",
+      "continue": "继续",
+      "enable": "确认并启用"
+    }
+  },
   "core": {
     "eyebrow": "CORE LIFECYCLE",
     "title": "mihomo 核心",
@@ -362,6 +436,14 @@
     "cancel": "取消"
   },
   "errors": {
+    "tun_service_unavailable": "特权 TUN 服务不可用，请修复完整 clashT 安装。",
+    "tun_service_protocol_invalid": "已安装的 TUN 服务不兼容或认证失败。",
+    "tun_service_rejected": "TUN 服务拒绝了此操作。",
+    "tun_transition_in_progress": "另一个 TUN 切换正在执行，或当前状态需要先修复。",
+    "tun_recovery_required": "TUN 网络状态需要修复，完成前无法继续正常操作。",
+    "tun_system_proxy_conflict": "系统代理与 TUN 捕获不能同时启用。",
+    "tun_confirmation_required": "启用前必须确认实验性 TUN 的影响。",
+    "invalid_tun_settings": "保存的 TUN 设置无效或不受支持。",
     "core_already_stopped": "核心已经停止。",
     "invalid_transition": "当前状态不允许执行该操作。",
     "state_unavailable": "核心状态暂时不可用。",

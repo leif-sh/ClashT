@@ -43,6 +43,7 @@ pub(crate) trait TunTransitionBackend {
     fn release_service_owner(&mut self) -> Result<(), AppError>;
     fn start_service_core(&mut self) -> Result<(), AppError>;
     fn stop_service_core(&mut self) -> Result<(), AppError>;
+    fn repair_network_state(&mut self) -> Result<(), AppError>;
     fn start_local_core(&mut self) -> Result<(), AppError>;
     fn replay_runtime(&mut self) -> Result<(), AppError>;
     fn restore_system_proxy_intent(&mut self) -> Result<(), AppError>;
@@ -88,9 +89,46 @@ impl TunOrchestrator {
         };
     }
 
-    pub(crate) fn mark_startup_recovery_required(&mut self) {
-        self.enabled_snapshot = None;
+    pub(crate) fn mark_startup_recovery_required(&mut self, snapshot: RuntimeSnapshot) {
+        self.enabled_snapshot = Some(snapshot);
         self.require_recovery(true);
+    }
+
+    pub(crate) fn repair(
+        &mut self,
+        backend: &mut impl TunTransitionBackend,
+    ) -> Result<TunTransitionStatus, AppError> {
+        if self.status.phase != TunTransitionPhase::RecoveryRequired {
+            return Err(AppError::TunTransitionInProgress);
+        }
+        let snapshot = self.enabled_snapshot.ok_or(AppError::TunRecoveryRequired)?;
+        self.status.phase = TunTransitionPhase::Disabling;
+        if backend.prepare_local_candidate().is_err()
+            || backend.pause_background().is_err()
+            || backend.cancel_conflicting_work().is_err()
+            || backend.repair_network_state().is_err()
+        {
+            self.require_recovery(true);
+            let _ = backend.resume_background();
+            return Err(AppError::TunRecoveryRequired);
+        }
+        let mut progress = DisableProgress::default();
+        if let Err(error) = self.finish_local_recovery(backend, snapshot, &mut progress) {
+            if self
+                .finish_local_recovery(backend, snapshot, &mut progress)
+                .is_err()
+            {
+                self.require_recovery(true);
+                let _ = backend.resume_background();
+                return Err(AppError::TunRecoveryRequired);
+            }
+            self.enabled_snapshot = None;
+            self.status = TunTransitionStatus::default();
+            return Err(error);
+        }
+        self.enabled_snapshot = None;
+        self.status = TunTransitionStatus::default();
+        Ok(self.status())
     }
 
     pub(crate) fn enable(
@@ -362,6 +400,7 @@ mod tests {
         step!(release_service_owner, "release_service_owner");
         step!(start_service_core, "start_service_core");
         step!(stop_service_core, "stop_service_core");
+        step!(repair_network_state, "repair_network_state");
         step!(start_local_core, "start_local_core");
         step!(replay_runtime, "replay_runtime");
         step!(restore_system_proxy_intent, "restore_system_proxy_intent");
@@ -460,13 +499,65 @@ mod tests {
         assert_eq!(orchestrator.status().phase, TunTransitionPhase::Enabled);
         assert!(orchestrator.status().enabled_intent);
 
-        orchestrator.mark_startup_recovery_required();
+        orchestrator.mark_startup_recovery_required(snapshot);
         assert_eq!(
             orchestrator.status().phase,
             TunTransitionPhase::RecoveryRequired
         );
         assert!(orchestrator.status().enabled_intent);
         assert!(orchestrator.status().recovery_required);
+    }
+
+    #[test]
+    fn repair_cleans_service_state_before_restoring_local_runtime() {
+        let snapshot = RuntimeSnapshot {
+            local_core_was_running: true,
+            system_proxy_was_intended: true,
+            fallback_to_system_proxy: true,
+        };
+        let mut orchestrator = TunOrchestrator::default();
+        orchestrator.mark_startup_recovery_required(snapshot);
+        let mut backend = FakeBackend::with_snapshot();
+
+        assert_eq!(
+            orchestrator.repair(&mut backend).unwrap().phase,
+            TunTransitionPhase::Disabled
+        );
+        let repair = backend
+            .actions
+            .iter()
+            .position(|action| *action == "repair_network_state")
+            .unwrap();
+        let release = backend
+            .actions
+            .iter()
+            .position(|action| *action == "release_service_owner")
+            .unwrap();
+        assert!(repair < release);
+        assert_eq!(backend.actions.last(), Some(&"resume_background"));
+    }
+
+    #[test]
+    fn repair_failure_never_claims_disabled() {
+        let snapshot = RuntimeSnapshot {
+            local_core_was_running: true,
+            system_proxy_was_intended: true,
+            fallback_to_system_proxy: true,
+        };
+        let mut orchestrator = TunOrchestrator::default();
+        orchestrator.mark_startup_recovery_required(snapshot);
+        let mut backend = FakeBackend::with_snapshot();
+        backend.fail_once.insert("repair_network_state");
+
+        assert!(matches!(
+            orchestrator.repair(&mut backend),
+            Err(AppError::TunRecoveryRequired)
+        ));
+        assert_eq!(
+            orchestrator.status().phase,
+            TunTransitionPhase::RecoveryRequired
+        );
+        assert!(!backend.actions.contains(&"release_service_owner"));
     }
 
     #[test]

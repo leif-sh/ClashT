@@ -775,9 +775,11 @@ tun_uninstall_blocked
 - Produces: install/enable/disable/repair/upgrade/uninstall UI and typed Tauri API
 - Consumes: TUN commands/events and stable error codes
 
-- [ ] 写确认取消、运行、服务安装损坏、版本不匹配、恢复中、需修复和窄窗口测试。
-- [ ] 实现面板与 hook，所有危险动作有清晰确认且可键盘完成。
-- [ ] 运行 Vitest、ESLint、Prettier、TypeScript build。
+> 当前进度：设置页已接入聚合 TUN 状态、服务版本、owner、恢复次数、严格路由与回退策略；安装损坏/版本错配失败关闭，启用使用两段确认，运行、恢复中和需修复均有独立动作。已完成 ESLint、32 项 Vitest、TypeScript/Vite build 及 1440/960/720 浏览器布局检查；200% 缩放、reduced motion 与浅色主题打包态人工验证仍待完成。
+
+- [x] 写确认取消、运行、服务安装损坏、版本不匹配、恢复中、需修复和窄窗口测试。
+- [x] 实现面板与 hook，所有危险动作有清晰确认且可键盘完成。
+- [x] 运行 Vitest、ESLint、Prettier、TypeScript build。
 - [ ] 按前端规范检查深浅主题、720/960/1440 宽度、200% 缩放与 reduced motion。
 - [ ] 提交：`feat(tun): add experimental settings controls`
 

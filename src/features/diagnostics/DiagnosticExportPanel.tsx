@@ -64,7 +64,7 @@ export function DiagnosticExportPanel() {
     }
   };
   return (
-    <section className="panel diagnostics-panel">
+    <section className="panel diagnostics-panel" id="diagnostic-export">
       <div className="panel-heading">
         <div>
           <span className="eyebrow">SAFE DIAGNOSTICS</span>

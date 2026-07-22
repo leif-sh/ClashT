@@ -191,6 +191,28 @@ impl CoreManager {
         }
     }
 
+    pub(crate) fn tun_service_status(&mut self) -> Result<ServiceStatus, AppError> {
+        self.service.get_status()
+    }
+
+    pub(crate) fn repair_tun_network_state(&mut self) -> Result<CoreStatus, AppError> {
+        if self.status.owner == CoreOwner::Local && self.status.phase == CorePhase::Stopped {
+            return Ok(self.status());
+        }
+        if self.status.owner != CoreOwner::Service {
+            return Err(AppError::CoreOwnerConflict);
+        }
+        let status = self.service.repair_network_state()?;
+        if status.phase != ServicePhase::Stopped || status.active_lease.is_some() {
+            return Err(AppError::TunRecoveryRequired);
+        }
+        self.process = None;
+        self.service_lease = None;
+        self.status.phase = CorePhase::Stopped;
+        self.status.last_error = None;
+        Ok(self.status())
+    }
+
     pub(crate) fn proxy_groups(&self) -> Result<Vec<ProxyGroup>, AppError> {
         if !self.is_running() {
             return Err(AppError::CoreNotRunning);
@@ -746,6 +768,11 @@ mod tests {
             }
             Ok(status)
         }
+
+        fn repair_network_state(&mut self) -> Result<ServiceStatus, AppError> {
+            self.actions.lock().unwrap().push("repair");
+            Ok(Self::status(ServicePhase::Stopped))
+        }
     }
 
     fn service_manager(
@@ -906,6 +933,22 @@ mod tests {
         assert_eq!(manager.owner(), CoreOwner::Service);
         assert!(manager.is_running());
         assert_eq!(*actions.lock().unwrap(), ["status"]);
+    }
+
+    #[test]
+    fn network_repair_is_idempotent_and_leaves_owner_release_to_the_orchestrator() {
+        let actions = Arc::new(Mutex::new(Vec::new()));
+        let mut manager = service_manager(actions.clone(), false, 0);
+        manager.set_owner(CoreOwner::Service).unwrap();
+
+        let status = manager.repair_tun_network_state().unwrap();
+        assert_eq!(status.owner, CoreOwner::Service);
+        assert_eq!(status.phase, CorePhase::Stopped);
+        assert_eq!(*actions.lock().unwrap(), ["status", "repair"]);
+
+        manager.set_owner(CoreOwner::Local).unwrap();
+        manager.repair_tun_network_state().unwrap();
+        assert_eq!(*actions.lock().unwrap(), ["status", "repair"]);
     }
 
     #[test]

@@ -161,6 +161,80 @@
     "bypass": "System proxy bypass list",
     "bypassDescription": "Enter one host or pattern per line. localhost, 127.*, and <local> are supported; semicolons and control characters are not."
   },
+  "tun": {
+    "title": "Experimental TUN",
+    "description": "Capture Windows traffic through the privileged clashT service without elevating the desktop app.",
+    "serviceVersion": "Service {{version}}",
+    "status": {
+      "loading": "Checking",
+      "ready": "Available",
+      "running": "Running",
+      "recovering": "Recovering",
+      "install_corrupt": "Install damaged",
+      "version_mismatch": "Version mismatch",
+      "repair_required": "Repair required"
+    },
+    "unavailable": {
+      "install_corrupt": {
+        "title": "The privileged component is unavailable",
+        "description": "clashT could not verify or contact the installed TUN service. Experimental capture remains off."
+      },
+      "version_mismatch": {
+        "title": "Client and service versions do not match",
+        "description": "TUN operations are locked to prevent incompatible recovery behavior."
+      }
+    },
+    "repairInstaller": "Repair or reinstall the complete clashT client from the original installer. This page never downloads or replaces privileged files.",
+    "captureStack": "Capture stack",
+    "captureStackDescription": "Automatic route and controlled DNS interception",
+    "coreOwner": "Core owner",
+    "owner": {
+      "local": "Desktop process",
+      "service": "Windows service"
+    },
+    "adapterManaged": "TUN adapter identity is managed by the service",
+    "health": "Service health",
+    "healthUnavailable": "No timestamp recorded",
+    "recoveryAttempts": "Recovery attempts: {{count}}",
+    "policy": {
+      "autoRoute": "Automatic route",
+      "dnsHijack": "Controlled DNS capture",
+      "fallbackEnabled": "System proxy fallback on",
+      "fallbackDisabled": "System proxy fallback off"
+    },
+    "advanced": "Advanced compatibility",
+    "strictRoute": "Strict route",
+    "strictRouteWarning": "May conflict with VPN, enterprise endpoint, or virtualization network software. Change only while TUN is off.",
+    "control": {
+      "active": "Experimental capture is active",
+      "inactive": "Experimental capture is off",
+      "recovering": "The service is checking network health and will retry at most three times.",
+      "description": "System proxy and TUN are mutually exclusive. Switching uses a rollback-protected transaction.",
+      "enable": "Enable TUN",
+      "disable": "Disable TUN"
+    },
+    "recovery": {
+      "title": "Managed network state needs repair",
+      "description": "clashT will only remove objects recorded by the active lease, then restore the local core and previous system proxy intent.",
+      "repair": "Repair and restore",
+      "turnOff": "Turn off experimental mode",
+      "diagnostics": "View diagnostics"
+    },
+    "installerManaged": "Service upgrade and removal are managed only by the complete clashT installer.",
+    "confirm": {
+      "step": "STEP {{current}} OF {{total}}",
+      "impactTitle": "Enable privileged traffic capture?",
+      "impactDescription": "This changes the Windows network path for all applications while TUN is active.",
+      "impactAdmin": "A demand-start LocalSystem service runs the fixed mihomo binary",
+      "impactNetwork": "The service creates a lease for its adapter, routes, and DNS state",
+      "impactProxy": "clashT restores its managed system proxy before TUN takes ownership",
+      "fallbackTitle": "Confirm the recovery policy",
+      "fallbackLabel": "Restore system proxy if TUN enable fails",
+      "fallbackDescription": "Recommended. clashT restarts the previous local core and re-enables only its earlier proxy intent.",
+      "continue": "Continue",
+      "enable": "Confirm and enable"
+    }
+  },
   "core": {
     "eyebrow": "CORE LIFECYCLE",
     "title": "mihomo core",
@@ -362,6 +436,14 @@
     "cancel": "Cancel"
   },
   "errors": {
+    "tun_service_unavailable": "The privileged TUN service is unavailable. Repair the complete clashT installation.",
+    "tun_service_protocol_invalid": "The installed TUN service is incompatible or failed authentication.",
+    "tun_service_rejected": "The TUN service rejected this operation.",
+    "tun_transition_in_progress": "Another TUN transition is active or the current state must be repaired first.",
+    "tun_recovery_required": "TUN network state requires repair before normal operation can continue.",
+    "tun_system_proxy_conflict": "System proxy and TUN capture cannot be enabled at the same time.",
+    "tun_confirmation_required": "Confirm the experimental TUN impact before enabling it.",
+    "invalid_tun_settings": "The stored TUN settings are invalid or unsupported.",
     "core_already_stopped": "The core is already stopped.",
     "invalid_transition": "This action is not allowed in the current state.",
     "state_unavailable": "Core state is temporarily unavailable.",

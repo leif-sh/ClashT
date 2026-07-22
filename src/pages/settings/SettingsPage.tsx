@@ -5,6 +5,7 @@ import { useTheme } from "../../shared/theme/ThemeProvider";
 import { NetworkSettingsPanel } from "../../features/network/NetworkSettingsPanel";
 import { DiagnosticExportPanel } from "../../features/diagnostics/DiagnosticExportPanel";
 import { UpdatePanel } from "../../features/updates/UpdatePanel";
+import { TunSettingsPanel } from "../../features/tun/TunSettingsPanel";
 
 const themeModes: ThemeMode[] = ["system", "light", "dark"];
 
@@ -102,6 +103,7 @@ export function SettingsPage() {
       </section>
       <UpdatePanel />
       <NetworkSettingsPanel />
+      <TunSettingsPanel />
       <DiagnosticExportPanel />
     </div>
   );

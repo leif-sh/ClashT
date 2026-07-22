@@ -18,6 +18,7 @@ pub(crate) trait TunServiceControl: Send {
     fn start(&mut self, config_path: &Path) -> Result<ServiceStatus, AppError>;
     fn reload(&mut self, config_path: &Path) -> Result<ServiceStatus, AppError>;
     fn stop(&mut self, reason: StopReason) -> Result<ServiceStatus, AppError>;
+    fn repair_network_state(&mut self) -> Result<ServiceStatus, AppError>;
 }
 
 trait TunTransport: Send {
@@ -139,6 +140,10 @@ impl TunServiceControl for TunServiceClient {
 
     fn stop(&mut self, reason: StopReason) -> Result<ServiceStatus, AppError> {
         self.operation_status(TunRequest::StopTun { reason })
+    }
+
+    fn repair_network_state(&mut self) -> Result<ServiceStatus, AppError> {
+        self.operation_status(TunRequest::RepairNetworkState)
     }
 }
 

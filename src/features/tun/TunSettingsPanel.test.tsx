@@ -1,0 +1,210 @@
+// @vitest-environment jsdom
+
+import "@testing-library/jest-dom/vitest";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import "../../shared/i18n";
+import type { TunStatus } from "../../shared/api/tun";
+import { TunSettingsPanel } from "./TunSettingsPanel";
+
+const { invokeMock, listenMock } = vi.hoisted(() => ({
+  invokeMock: vi.fn(),
+  listenMock: vi.fn().mockResolvedValue(vi.fn()),
+}));
+
+vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeMock }));
+vi.mock("@tauri-apps/api/event", () => ({ listen: listenMock }));
+
+const ready: TunStatus = {
+  component: "ready",
+  phase: "disabled",
+  service_version: "0.1.0-1",
+  protocol_version: 1,
+  strict_route: false,
+  fallback_to_system_proxy: true,
+  core_owner: "local",
+  last_healthy_at: null,
+  recovery_attempts: 0,
+};
+
+beforeEach(() => {
+  invokeMock.mockReset();
+  listenMock.mockClear();
+  invokeMock.mockImplementation((command: string) => {
+    if (command === "get_tun_status") return Promise.resolve(ready);
+    return Promise.resolve();
+  });
+  HTMLDialogElement.prototype.showModal = function showModal() {
+    this.setAttribute("open", "");
+  };
+  HTMLDialogElement.prototype.close = function close() {
+    this.removeAttribute("open");
+    this.dispatchEvent(new Event("close"));
+  };
+});
+
+afterEach(cleanup);
+
+describe("TunSettingsPanel", () => {
+  it("cancels confirmation without invoking the privileged operation", async () => {
+    render(<TunSettingsPanel />);
+    fireEvent.click(await screen.findByRole("button", { name: "Enable TUN" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(invokeMock).not.toHaveBeenCalledWith(
+      "enable_tun",
+      expect.anything(),
+    );
+  });
+
+  it("discards an unconfirmed fallback policy change", async () => {
+    render(<TunSettingsPanel />);
+    fireEvent.click(await screen.findByRole("button", { name: "Enable TUN" }));
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    fireEvent.click(
+      screen.getByRole("checkbox", {
+        name: /Restore system proxy if TUN enable fails/,
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    expect(screen.getByText("System proxy fallback on")).toBeInTheDocument();
+    expect(invokeMock).not.toHaveBeenCalledWith(
+      "enable_tun",
+      expect.anything(),
+    );
+  });
+
+  it("requires both confirmation steps before invoking enable", async () => {
+    render(<TunSettingsPanel />);
+    fireEvent.click(await screen.findByRole("button", { name: "Enable TUN" }));
+    expect(
+      screen.getByRole("heading", {
+        name: "Enable privileged traffic capture?",
+      }),
+    ).toBeInTheDocument();
+    expect(invokeMock).not.toHaveBeenCalledWith(
+      "enable_tun",
+      expect.anything(),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm and enable" }));
+
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("enable_tun", {
+        input: {
+          confirmed: true,
+          fallback_to_system_proxy: true,
+          strict_route: false,
+        },
+      }),
+    );
+  });
+
+  it("locks controls and gives installer repair guidance for damaged components", async () => {
+    invokeMock.mockImplementation((command: string) => {
+      if (command === "get_tun_status") {
+        return Promise.resolve({ ...ready, component: "install_corrupt" });
+      }
+      return Promise.resolve();
+    });
+    render(<TunSettingsPanel />);
+
+    expect(
+      await screen.findByText("The privileged component is unavailable"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Enable TUN" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText(/original installer/)).toBeInTheDocument();
+  });
+
+  it("exposes bounded recovery actions and invokes authenticated repair", async () => {
+    invokeMock.mockImplementation((command: string) => {
+      if (command === "get_tun_status") {
+        return Promise.resolve({
+          ...ready,
+          component: "repair_required",
+          phase: "recovery_required",
+          core_owner: "service",
+          recovery_attempts: 3,
+        });
+      }
+      return Promise.resolve();
+    });
+    render(<TunSettingsPanel />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Repair and restore" }),
+    );
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("repair_tun"));
+    expect(screen.getByText("Recovery attempts: 3")).toBeInTheDocument();
+  });
+
+  it("shows real owner state and locks disable while recovering", async () => {
+    invokeMock.mockImplementation((command: string) => {
+      if (command === "get_tun_status") {
+        return Promise.resolve({
+          ...ready,
+          component: "recovering",
+          phase: "recovering",
+          core_owner: "service",
+          recovery_attempts: 2,
+        });
+      }
+      return Promise.resolve();
+    });
+    render(<TunSettingsPanel />);
+
+    expect(await screen.findByText("Windows service")).toBeInTheDocument();
+    expect(screen.getByText(/retry at most three times/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Disable TUN" })).toBeDisabled();
+  });
+
+  it("allows an explicit disable only after the service reports running", async () => {
+    invokeMock.mockImplementation((command: string) => {
+      if (command === "get_tun_status") {
+        return Promise.resolve({
+          ...ready,
+          component: "running",
+          phase: "running",
+          core_owner: "service",
+        });
+      }
+      return Promise.resolve();
+    });
+    render(<TunSettingsPanel />);
+
+    const disable = await screen.findByRole("button", { name: "Disable TUN" });
+    expect(disable).toBeEnabled();
+    fireEvent.click(disable);
+    await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("disable_tun"));
+  });
+
+  it("shows a version repair path without offering enable", async () => {
+    invokeMock.mockImplementation((command: string) => {
+      if (command === "get_tun_status") {
+        return Promise.resolve({
+          ...ready,
+          component: "version_mismatch",
+          service_version: "0.0.0",
+        });
+      }
+      return Promise.resolve();
+    });
+    render(<TunSettingsPanel />);
+
+    expect(
+      await screen.findByText("Client and service versions do not match"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Enable TUN" }),
+    ).not.toBeInTheDocument();
+  });
+});
