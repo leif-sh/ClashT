@@ -12,14 +12,14 @@ Date: 2026-07-22
 - Windows-only tests round-trip IPv4/IPv6 route identities, enumerate bounded route state, and verify non-zero adapter GUID/LUID identities.
 - SCM resume and IP interface notifications are cancellable and feed the same independent recovery worker.
 
-`cargo test --manifest-path src-service/Cargo.toml` passed 63 tests on Windows x64.
+`cargo test --manifest-path src-service/Cargo.toml` passed 65 tests on Windows x64 after the ordered uninstall and fixed-data cleanup cases were added.
 
 ## Locked service asset
 
 The release service was rebuilt with `cargo build --release --locked --target x86_64-pc-windows-msvc --manifest-path src-service/Cargo.toml`.
 
-- Size: 1,136,640 bytes
-- SHA-256: `289727CD8C2B1D1DA9CE654FF3F640A81BEFCC9E5C5C925763D69D4CDAA99AB1`
+- Size: 1,144,832 bytes
+- SHA-256: `A1716C0E57AE47F129CA7600F6174936EBFFFAE19E66A848A53F989F10568C7B`
 
 The hash and size are locked in `src-tauri/binaries/manifest.json` and checked by `scripts/tun/prepare-assets.ps1`.
 

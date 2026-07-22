@@ -114,6 +114,7 @@ test("requires per-machine NSIS and rollback-aware MSI service hooks", () => {
       windows: {
         nsis: {
           installMode: "perMachine",
+          template: "./windows/installer.nsi",
           installerHooks: "./windows/hooks.nsh",
         },
         wix: {
@@ -125,7 +126,7 @@ test("requires per-machine NSIS and rollback-aware MSI service hooks", () => {
   };
   const hookSource = `
     !macro NSIS_HOOK_POSTINSTALL
-      ExecWait '"$INSTDIR\\clasht-service.exe" repair' $0
+      ExecWait '"$INSTDIR\\clasht-service.exe" repair --registered-user-sid "$RegisteredUserSid"' $0
       ExecWait '"$INSTDIR\\uninstall.exe" /S _?=$INSTDIR' $1
       SetErrorLevel 1603
       Abort "service installation failed"
@@ -133,6 +134,18 @@ test("requires per-machine NSIS and rollback-aware MSI service hooks", () => {
     !macro NSIS_HOOK_PREUNINSTALL
       ExecWait '"$INSTDIR\\clasht-service.exe" uninstall' $0
     !macroend
+    !macro CLASHT_BOOTSTRAP_INSTALLER SOURCE
+      --installer-current-user-sid
+      --installer-token-is-elevated
+      ExecShellWait "runas"
+    !macroend
+    !macro CLASHT_BOOTSTRAP_UNINSTALLER
+    !macroend
+  `;
+  const templateSource = `
+    RequestExecutionLevel user
+    !insertmacro CLASHT_BOOTSTRAP_INSTALLER "\${MAINBINARYSRCPATH}"
+    !insertmacro CLASHT_BOOTSTRAP_UNINSTALLER
   `;
   const wixSource = `
     <CustomAction Id="ClashTInstallTunService" Return="check" Execute="deferred"
@@ -145,13 +158,20 @@ test("requires per-machine NSIS and rollback-aware MSI service hooks", () => {
     <CustomAction Id="ClashTUninstallTunService" Return="check" />
   `;
   assert.doesNotThrow(() =>
-    validateTunInstallerConfig({ config, manifest, hookSource, wixSource }),
+    validateTunInstallerConfig({
+      config,
+      manifest,
+      hookSource,
+      wixSource,
+      templateSource,
+    }),
   );
 
   for (const mutate of [
     ({ config: copy }) =>
       (copy.bundle.windows.nsis.installMode = "currentUser"),
     ({ config: copy }) => copy.bundle.externalBin.pop(),
+    ({ config: copy }) => delete copy.bundle.windows.nsis.template,
     ({ hookSource: source }) => ({ hookSource: source.replace("Abort", "") }),
     ({ wixSource: source }) => ({
       wixSource: source.replace('Execute="rollback"', ""),
@@ -163,7 +183,13 @@ test("requires per-machine NSIS and rollback-aware MSI service hooks", () => {
       wixSource: source.replace("[UserSID]", "S-1-5-18"),
     }),
     ({ hookSource: source }) => ({
-      hookSource: `${source}\n--registered-user-sid $USERNAME`,
+      hookSource: source.replace("$RegisteredUserSid", "$USERNAME"),
+    }),
+    ({ templateSource: source }) => ({
+      templateSource: source.replace(
+        "RequestExecutionLevel user",
+        "RequestExecutionLevel admin",
+      ),
     }),
   ]) {
     const candidate = {
@@ -171,6 +197,7 @@ test("requires per-machine NSIS and rollback-aware MSI service hooks", () => {
       manifest,
       hookSource,
       wixSource,
+      templateSource,
     };
     Object.assign(candidate, mutate(candidate));
     assert.throws(() => validateTunInstallerConfig(candidate));
@@ -186,6 +213,7 @@ test("rejects a service built for a different client version", () => {
         manifest,
         hookSource: "",
         wixSource: "",
+        templateSource: "",
       }),
     /version/,
   );

@@ -16,6 +16,7 @@ $validator = Join-Path $repositoryRoot 'scripts\release\validate-tun-assets.mjs'
 $tauriConfig = Join-Path $repositoryRoot 'src-tauri\tauri.conf.json'
 $nsisHooks = Join-Path $repositoryRoot 'src-tauri\windows\hooks.nsh'
 $wixFragment = Join-Path $repositoryRoot 'src-tauri\windows\fragments\tun-service.wxs'
+$nsisTemplate = Join-Path $repositoryRoot 'src-tauri\windows\installer.nsi'
 
 if (-not $ValidateLockedAssetsOnly) {
     & $CargoPath build --release --locked --target $Target --manifest-path $serviceManifest
@@ -29,5 +30,5 @@ if (-not $ValidateLockedAssetsOnly) {
     }
 }
 
-& $NodePath $validator $manifestPath $assetsDirectory $Target $tauriConfig $nsisHooks $wixFragment
+& $NodePath $validator $manifestPath $assetsDirectory $Target $tauriConfig $nsisHooks $wixFragment $nsisTemplate
 if ($LASTEXITCODE -ne 0) { throw 'TUN release asset validation failed' }

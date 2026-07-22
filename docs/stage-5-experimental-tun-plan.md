@@ -659,7 +659,7 @@ tun_uninstall_blocked
 - [x] 固定登记用户、Restricted service SID、目录、私有文件和 Secret 的受保护 DACL 契约，并拒绝服务、内置组和 well-known SID 冒充登记用户。
 - [x] 实现固定 KnownFolder 布局、`service.json`/32 字节 Secret、reparse/硬链接拒绝、幂等 repair 和仅回滚本次新建对象的 ProgramData 配置事务。
 - [x] helper 在 SCM Restricted SID 配置后解析固定 service SID；MSI 通过 `UserSID` 显式配置 ProgramData，repair 版本提交失败时回滚本次新建对象。
-- [ ] NSIS 通过提权前 bootstrap 显式传入登记 SID；在此之前裸 helper 命令必须失败并触发安装回滚，不得从提权令牌猜测身份。
+- [x] NSIS 通过提权前 bootstrap 显式传入登记 SID；裸 helper 命令稳定失败并触发安装回滚，不从提权令牌猜测身份。
 - [x] MSI 使用受保护、固定 schema 的 commit/rollback receipt；后续步骤失败时只清理首次安装本次创建的数据和 SCM 服务，拒绝路径注入、未知字段、硬链接与 reparse point。
 
 ### Task 3: 实现配置物化与服务端二次验证
@@ -797,6 +797,8 @@ tun_uninstall_blocked
 
 - Produces: MSI/NSIS cleanup hooks、sanitized diagnostics、stage evidence and final decision
 - Consumes: component uninstaller、release asset validator、Windows manual matrix
+
+> 当前进度：NSIS 已使用 Tauri CLI 2.11.4 固定模板实现 `asInvoker` 外层、当前 token SID 采集、`runas` 等待与显式 SID 传递；MSI/NSIS 均已成功构建并检查自定义动作。卸载 helper 已按“停止服务 → lease 精确修复 → 删除 SCM → 删除固定 ProgramData 对象”执行，任一步失败都会返回非零并阻止安装器继续。真实安装/卸载成功与故障注入返回值仍需在隔离 Windows VM 验证。
 
 - [ ] 写诊断允许清单和敏感模式失败测试。
 - [ ] 实现 NSIS/WiX 卸载前清理，并在真实安装包验证成功/失败返回值。

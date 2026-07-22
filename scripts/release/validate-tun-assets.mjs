@@ -82,6 +82,7 @@ export function validateTunInstallerConfig({
   manifest,
   hookSource,
   wixSource,
+  templateSource,
 }) {
   if (
     typeof config?.version !== "string" ||
@@ -105,9 +106,12 @@ export function validateTunInstallerConfig({
   const windows = bundle.windows;
   if (
     windows?.nsis?.installMode !== "perMachine" ||
-    windows.nsis.installerHooks !== "./windows/hooks.nsh"
+    windows.nsis.installerHooks !== "./windows/hooks.nsh" ||
+    windows.nsis.template !== "./windows/installer.nsi"
   ) {
-    throw new Error("NSIS must use the fixed per-machine service hook");
+    throw new Error(
+      "NSIS must use the fixed per-machine bootstrap template and service hook",
+    );
   }
   if (
     !windows?.wix?.fragmentPaths?.includes(
@@ -124,14 +128,36 @@ export function validateTunInstallerConfig({
     "uninstall.exe",
     "SetErrorLevel 1603",
     "Abort",
+    "CLASHT_BOOTSTRAP_INSTALLER",
+    "CLASHT_BOOTSTRAP_UNINSTALLER",
+    "--installer-current-user-sid",
+    "--installer-token-is-elevated",
+    '--registered-user-sid "$RegisteredUserSid"',
+    'ExecShellWait "runas"',
   ]) {
     if (!hookSource.includes(required)) {
       throw new Error(`NSIS failure contract is missing: ${required}`);
     }
   }
-  if (hookSource.includes("--registered-user-sid")) {
+  for (const forbidden of ["$USERNAME", "UserInfo::GetName", "repair' $0"]) {
+    if (hookSource.includes(forbidden)) {
+      throw new Error(
+        "NSIS hooks must use only the SID captured before elevation",
+      );
+    }
+  }
+  for (const required of [
+    "RequestExecutionLevel user",
+    'CLASHT_BOOTSTRAP_INSTALLER "${MAINBINARYSRCPATH}"',
+    "CLASHT_BOOTSTRAP_UNINSTALLER",
+  ]) {
+    if (!templateSource?.includes(required)) {
+      throw new Error(`NSIS bootstrap template is missing: ${required}`);
+    }
+  }
+  if (templateSource.includes("RequestExecutionLevel admin")) {
     throw new Error(
-      "NSIS hooks must not derive a registered SID after elevation",
+      "NSIS must not elevate before the registered user SID bootstrap",
     );
   }
   for (const required of [
@@ -164,26 +190,35 @@ async function inspectFile(path) {
 }
 
 async function main() {
-  const [manifestPath, assetsDirectory, target, configPath, hookPath, wixPath] =
-    process.argv.slice(2);
+  const [
+    manifestPath,
+    assetsDirectory,
+    target,
+    configPath,
+    hookPath,
+    wixPath,
+    templatePath,
+  ] = process.argv.slice(2);
   if (
     !manifestPath ||
     !assetsDirectory ||
     !target ||
     !configPath ||
     !hookPath ||
-    !wixPath
+    !wixPath ||
+    !templatePath
   ) {
     throw new Error(
-      "usage: validate-tun-assets.mjs <manifest.json> <assets-directory> <target> <tauri.conf.json> <hooks.nsh> <tun-service.wxs>",
+      "usage: validate-tun-assets.mjs <manifest.json> <assets-directory> <target> <tauri.conf.json> <hooks.nsh> <tun-service.wxs> <installer.nsi>",
     );
   }
-  const [manifestSource, configSource, hookSource, wixSource] =
+  const [manifestSource, configSource, hookSource, wixSource, templateSource] =
     await Promise.all([
       readFile(manifestPath, "utf8"),
       readFile(configPath, "utf8"),
       readFile(hookPath, "utf8"),
       readFile(wixPath, "utf8"),
+      readFile(templatePath, "utf8"),
     ]);
   const manifest = JSON.parse(manifestSource);
   const service = requireAsset(manifest.tun?.assets?.[target], "service");
@@ -201,6 +236,7 @@ async function main() {
     manifest,
     hookSource,
     wixSource,
+    templateSource,
   });
   process.stdout.write(
     `${JSON.stringify(validateTunAssets({ manifest, target, files }))}\n`,

@@ -93,6 +93,13 @@ pub trait RepairBackend {
     fn commit_version(&mut self) -> Result<(), InstallerError>;
 }
 
+pub trait UninstallBackend {
+    fn stop_service(&mut self) -> Result<(), InstallerError>;
+    fn repair_network_state(&mut self) -> Result<(), InstallerError>;
+    fn delete_service(&mut self) -> Result<(), InstallerError>;
+    fn remove_managed_data(&mut self) -> Result<(), InstallerError>;
+}
+
 pub fn install_transaction(backend: &mut impl InstallBackend) -> Result<(), InstallerError> {
     backend.create_service()?;
     if let Err(error) = backend
@@ -123,6 +130,13 @@ pub fn repair_transaction(backend: &mut impl RepairBackend) -> Result<(), Instal
         };
     }
     Ok(())
+}
+
+pub fn uninstall_transaction(backend: &mut impl UninstallBackend) -> Result<(), InstallerError> {
+    backend.stop_service()?;
+    backend.repair_network_state()?;
+    backend.delete_service()?;
+    backend.remove_managed_data()
 }
 
 pub fn validate_install_layout(
@@ -285,10 +299,80 @@ pub fn uninstall_current() -> Result<(), InstallerError> {
 
     let manager = ServiceManager::local_computer(None::<&str>, ServiceManagerAccess::CONNECT)
         .map_err(backend_error)?;
-    match manager.open_service(SERVICE_NAME, ServiceAccess::DELETE) {
-        Ok(service) => service.delete().map_err(backend_error),
-        Err(error) if service_is_missing(&error) => Ok(()),
+    let service = match manager.open_service(
+        SERVICE_NAME,
+        ServiceAccess::DELETE | ServiceAccess::QUERY_STATUS | ServiceAccess::STOP,
+    ) {
+        Ok(service) => Ok(Some(service)),
+        Err(error) if service_is_missing(&error) => Ok(None),
         Err(error) => Err(backend_error(error)),
+    }?;
+    let paths =
+        crate::provision::current_machine_paths().map_err(|_| InstallerError::Provisioning)?;
+    uninstall_transaction(&mut WindowsUninstallBackend { service, paths })
+}
+
+#[cfg(windows)]
+struct WindowsUninstallBackend {
+    service: Option<windows_service::service::Service>,
+    paths: crate::provision::ServiceDataPaths,
+}
+
+#[cfg(windows)]
+impl UninstallBackend for WindowsUninstallBackend {
+    fn stop_service(&mut self) -> Result<(), InstallerError> {
+        use std::{
+            thread,
+            time::{Duration, Instant},
+        };
+        use windows_service::service::ServiceState;
+
+        let Some(service) = self.service.as_ref() else {
+            return Ok(());
+        };
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let mut stop_sent = false;
+        loop {
+            let state = service.query_status().map_err(backend_error)?.current_state;
+            match state {
+                ServiceState::Stopped => return Ok(()),
+                ServiceState::Running | ServiceState::Paused if !stop_sent => {
+                    service.stop().map_err(backend_error)?;
+                    stop_sent = true;
+                }
+                _ => {}
+            }
+            if Instant::now() >= deadline {
+                return Err(InstallerError::Backend(
+                    "service did not stop within the fixed uninstall timeout".into(),
+                ));
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    fn repair_network_state(&mut self) -> Result<(), InstallerError> {
+        let ledger = crate::ledger::LeaseLedger::new(self.paths.state.join("network-lease.json"));
+        let Some(lease) = ledger.load().map_err(|_| InstallerError::Provisioning)? else {
+            return Ok(());
+        };
+        crate::network::cleanup_windows_managed_objects(&lease.managed_objects)
+            .map_err(|_| InstallerError::Provisioning)?;
+        ledger
+            .clear(lease.lease_id)
+            .map_err(|_| InstallerError::Provisioning)
+    }
+
+    fn delete_service(&mut self) -> Result<(), InstallerError> {
+        match self.service.take() {
+            Some(service) => service.delete().map_err(backend_error),
+            None => Ok(()),
+        }
+    }
+
+    fn remove_managed_data(&mut self) -> Result<(), InstallerError> {
+        crate::provision::remove_current_machine_managed_data()
+            .map_err(|_| InstallerError::Provisioning)
     }
 }
 
@@ -471,8 +555,9 @@ mod tests {
     use std::{fs, path::Path};
 
     use super::{
-        install_transaction, repair_transaction, validate_install_layout, verify_asset,
-        InstallAction, InstallBackend, InstallerError, RepairBackend,
+        install_transaction, repair_transaction, uninstall_transaction, validate_install_layout,
+        verify_asset, InstallAction, InstallBackend, InstallerError, RepairBackend,
+        UninstallBackend,
     };
 
     #[derive(Default)]
@@ -547,6 +632,66 @@ mod tests {
                 self.active_version = "new";
                 Ok(())
             }
+        }
+    }
+
+    #[derive(Default)]
+    struct FakeUninstallBackend {
+        actions: Vec<&'static str>,
+        fail_at: Option<&'static str>,
+    }
+
+    impl FakeUninstallBackend {
+        fn step(&mut self, action: &'static str) -> Result<(), InstallerError> {
+            self.actions.push(action);
+            if self.fail_at == Some(action) {
+                Err(InstallerError::Provisioning)
+            } else {
+                Ok(())
+            }
+        }
+    }
+
+    impl UninstallBackend for FakeUninstallBackend {
+        fn stop_service(&mut self) -> Result<(), InstallerError> {
+            self.step("stop_service")
+        }
+
+        fn repair_network_state(&mut self) -> Result<(), InstallerError> {
+            self.step("repair_network_state")
+        }
+
+        fn delete_service(&mut self) -> Result<(), InstallerError> {
+            self.step("delete_service")
+        }
+
+        fn remove_managed_data(&mut self) -> Result<(), InstallerError> {
+            self.step("remove_managed_data")
+        }
+    }
+
+    #[test]
+    fn uninstall_is_ordered_and_never_claims_success_after_cleanup_failure() {
+        let expected = [
+            "stop_service",
+            "repair_network_state",
+            "delete_service",
+            "remove_managed_data",
+        ];
+        let mut backend = FakeUninstallBackend::default();
+        uninstall_transaction(&mut backend).unwrap();
+        assert_eq!(backend.actions, expected);
+
+        for (index, action) in expected.into_iter().enumerate() {
+            let mut backend = FakeUninstallBackend {
+                fail_at: Some(action),
+                ..FakeUninstallBackend::default()
+            };
+            assert_eq!(
+                uninstall_transaction(&mut backend),
+                Err(InstallerError::Provisioning)
+            );
+            assert_eq!(backend.actions, expected[..=index]);
         }
     }
 
