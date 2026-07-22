@@ -5,6 +5,7 @@ mod windows_runtime {
         fs::OpenOptions,
         io::{Read, Write},
         net::{SocketAddr, TcpStream},
+        os::windows::process::CommandExt,
         path::{Path, PathBuf},
         process::{Child, Command, Stdio},
         thread,
@@ -26,6 +27,7 @@ mod windows_runtime {
 
     const HEALTH_TIMEOUT: Duration = Duration::from_secs(10);
     const STOP_TIMEOUT: Duration = Duration::from_secs(5);
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
     #[derive(Debug, Error)]
     pub enum PrivilegedCoreError {
@@ -123,6 +125,7 @@ mod windows_runtime {
                 .map_err(|_| PrivilegedCoreError::Start)?;
             let error_log = log.try_clone().map_err(|_| PrivilegedCoreError::Start)?;
             let mut child = Command::new(&self.mihomo)
+                .creation_flags(CREATE_NO_WINDOW)
                 .args(["-d"])
                 .arg(&self.runtime_dir)
                 .args(["-f"])
