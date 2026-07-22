@@ -657,6 +657,7 @@ tun_uninstall_blocked
 > 安全复核：既有提交完成了 SCM、per-machine 和资源校验骨架，但尚未原子配置 ProgramData、登记用户 SID 与 IPC Secret；Restricted service SID 也必须显式进入数据目录 ACL。NSIS 的现有 `RequestExecutionLevel admin` 模板在 hooks 运行前已经提权，不能用当前令牌恢复 over-the-shoulder UAC 前的标准用户身份，因此 Task 2 重新打开。
 
 - [x] 固定登记用户、Restricted service SID、目录、私有文件和 Secret 的受保护 DACL 契约，并拒绝服务、内置组和 well-known SID 冒充登记用户。
+- [x] 实现固定 KnownFolder 布局、`service.json`/32 字节 Secret、reparse/硬链接拒绝、幂等 repair 和仅回滚本次新建对象的 ProgramData 配置事务。
 - [ ] MSI 通过 `UserSID`、NSIS 通过提权前 bootstrap 显式传入登记 SID；helper 原子配置 ProgramData/Secret，失败只回滚本次创建对象。
 
 ### Task 3: 实现配置物化与服务端二次验证
