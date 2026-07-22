@@ -5,11 +5,22 @@
   ${StrTrimNewLines} ${OUTPUT} ${OUTPUT}
   ${If} $0 != 0
     SetErrorLevel 1603
+    MessageBox MB_OK|MB_ICONSTOP "clashT could not verify the Windows account used to start the installer.$\r$\n$\r$\nRestart Windows and run the installer normally."
     Abort "clashT installer identity bootstrap failed"
   ${EndIf}
 !macroend
 
 !macro CLASHT_BOOTSTRAP_INSTALLER MAIN_BINARY_SOURCE
+  ClearErrors
+  ReadRegDWORD $0 HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System" "EnableLUA"
+  ${IfNot} ${Errors}
+    ${If} $0 = 0
+      SetErrorLevel 1603
+      MessageBox MB_OK|MB_ICONSTOP "clashT requires Windows User Account Control (UAC) for secure installation.$\r$\n$\r$\nEnable UAC, restart Windows, and then run the installer normally."
+      Quit
+    ${EndIf}
+  ${EndIf}
+
   ${GetParameters} $BootstrapArguments
   ClearErrors
   ${GetOptions} $BootstrapArguments "/CLASHT-ELEVATED" $0
@@ -19,6 +30,7 @@
     ${If} ${Errors}
     ${OrIf} $RegisteredUserSid == ""
       SetErrorLevel 1603
+      MessageBox MB_OK|MB_ICONSTOP "clashT could not read the Windows account captured before administrator elevation.$\r$\n$\r$\nRun the installer normally instead of starting it as administrator."
       Abort "clashT installer bootstrap SID is missing"
     ${EndIf}
     InitPluginsDir
@@ -27,6 +39,7 @@
     !insertmacro CLASHT_CAPTURE_BOOTSTRAP_VALUE "$PLUGINSDIR\clasht-installer-bootstrap.exe" "--installer-token-is-elevated" $1
     ${If} $1 != "1"
       SetErrorLevel 740
+      MessageBox MB_OK|MB_ICONSTOP "clashT did not receive administrator permission.$\r$\n$\r$\nRun the installer again and approve the Windows UAC prompt."
       Abort "clashT installer elevation bootstrap was bypassed"
     ${EndIf}
     Goto clasht_installer_bootstrap_done
@@ -38,6 +51,7 @@
   !insertmacro CLASHT_CAPTURE_BOOTSTRAP_VALUE "$PLUGINSDIR\clasht-installer-bootstrap.exe" "--installer-token-is-elevated" $1
   ${If} $1 != "0"
     SetErrorLevel 1603
+    MessageBox MB_OK|MB_ICONSTOP "clashT was started with administrator privileges before it could identify the requesting Windows account.$\r$\n$\r$\nClose this installer and run it normally instead of using Run as administrator."
     Abort "Run the clashT installer normally so it can capture the requesting user before UAC"
   ${EndIf}
   !insertmacro CLASHT_CAPTURE_BOOTSTRAP_VALUE "$PLUGINSDIR\clasht-installer-bootstrap.exe" "--installer-current-user-sid" $RegisteredUserSid
@@ -46,8 +60,12 @@
   ExecShellWait "runas" "$EXEPATH" "$0" SW_SHOWNORMAL $1
   ${If} ${Errors}
     SetErrorLevel 1223
-  ${Else}
+    MessageBox MB_OK|MB_ICONSTOP "clashT could not request administrator permission.$\r$\n$\r$\nThe Windows UAC prompt may have been canceled or blocked."
+  ${ElseIf} $1 != 0
     SetErrorLevel $1
+    MessageBox MB_OK|MB_ICONSTOP "The elevated clashT installer failed with exit code $1.$\r$\n$\r$\nNo installation was completed."
+  ${Else}
+    SetErrorLevel 0
   ${EndIf}
   Quit
 
@@ -66,8 +84,12 @@
   ExecShellWait "runas" "$EXEPATH" "$0" SW_SHOWNORMAL $1
   ${If} ${Errors}
     SetErrorLevel 1223
-  ${Else}
+    MessageBox MB_OK|MB_ICONSTOP "clashT could not request administrator permission to uninstall.$\r$\n$\r$\nThe Windows UAC prompt may have been canceled or blocked."
+  ${ElseIf} $1 != 0
     SetErrorLevel $1
+    MessageBox MB_OK|MB_ICONSTOP "The elevated clashT uninstaller failed with exit code $1.$\r$\n$\r$\nclashT was not completely removed."
+  ${Else}
+    SetErrorLevel 0
   ${EndIf}
   Quit
 

@@ -134,6 +134,8 @@ export function validateTunInstallerConfig({
     "--installer-token-is-elevated",
     '--registered-user-sid "$RegisteredUserSid"',
     'ExecShellWait "runas"',
+    'ReadRegDWORD $0 HKLM "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System" "EnableLUA"',
+    "MessageBox MB_OK|MB_ICONSTOP",
   ]) {
     if (!hookSource.includes(required)) {
       throw new Error(`NSIS failure contract is missing: ${required}`);

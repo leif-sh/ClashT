@@ -135,6 +135,8 @@ test("requires per-machine NSIS and rollback-aware MSI service hooks", () => {
       ExecWait '"$INSTDIR\\clasht-service.exe" uninstall' $0
     !macroend
     !macro CLASHT_BOOTSTRAP_INSTALLER SOURCE
+      ReadRegDWORD $0 HKLM "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System" "EnableLUA"
+      MessageBox MB_OK|MB_ICONSTOP "UAC is required"
       --installer-current-user-sid
       --installer-token-is-elevated
       ExecShellWait "runas"
@@ -173,6 +175,12 @@ test("requires per-machine NSIS and rollback-aware MSI service hooks", () => {
     ({ config: copy }) => copy.bundle.externalBin.pop(),
     ({ config: copy }) => delete copy.bundle.windows.nsis.template,
     ({ hookSource: source }) => ({ hookSource: source.replace("Abort", "") }),
+    ({ hookSource: source }) => ({
+      hookSource: source.replace('"EnableLUA"', '"ConsentPromptBehaviorAdmin"'),
+    }),
+    ({ hookSource: source }) => ({
+      hookSource: source.replace("MessageBox MB_OK|MB_ICONSTOP", "DetailPrint"),
+    }),
     ({ wixSource: source }) => ({
       wixSource: source.replace('Execute="rollback"', ""),
     }),
