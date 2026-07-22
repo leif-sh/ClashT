@@ -79,6 +79,20 @@ impl TunOrchestrator {
         self.status.clone()
     }
 
+    pub(crate) fn restore_enabled(&mut self, snapshot: RuntimeSnapshot) {
+        self.enabled_snapshot = Some(snapshot);
+        self.status = TunTransitionStatus {
+            phase: TunTransitionPhase::Enabled,
+            enabled_intent: true,
+            recovery_required: false,
+        };
+    }
+
+    pub(crate) fn mark_startup_recovery_required(&mut self) {
+        self.enabled_snapshot = None;
+        self.require_recovery(true);
+    }
+
     pub(crate) fn enable(
         &mut self,
         backend: &mut impl TunTransitionBackend,
@@ -432,6 +446,27 @@ mod tests {
             TunTransitionPhase::RecoveryRequired
         );
         assert!(!backend.actions.contains(&"start_local_core"));
+    }
+
+    #[test]
+    fn persisted_runtime_snapshot_restores_enabled_state_or_fails_closed() {
+        let snapshot = RuntimeSnapshot {
+            local_core_was_running: true,
+            system_proxy_was_intended: true,
+            fallback_to_system_proxy: false,
+        };
+        let mut orchestrator = TunOrchestrator::default();
+        orchestrator.restore_enabled(snapshot);
+        assert_eq!(orchestrator.status().phase, TunTransitionPhase::Enabled);
+        assert!(orchestrator.status().enabled_intent);
+
+        orchestrator.mark_startup_recovery_required();
+        assert_eq!(
+            orchestrator.status().phase,
+            TunTransitionPhase::RecoveryRequired
+        );
+        assert!(orchestrator.status().enabled_intent);
+        assert!(orchestrator.status().recovery_required);
     }
 
     #[test]

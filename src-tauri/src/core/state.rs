@@ -6,7 +6,7 @@ use std::{
     time::Duration,
 };
 
-use clasht_tun_protocol::{ServicePhase, StopReason};
+use clasht_tun_protocol::{ServicePhase, ServiceStatus, StopReason};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_shell::process::CommandEvent;
@@ -156,6 +156,39 @@ impl CoreManager {
         }
         self.status.owner = owner;
         Ok(self.status())
+    }
+
+    pub(crate) fn adopt_or_prepare_service_owner(&mut self) -> Result<bool, AppError> {
+        if self.status.owner != CoreOwner::Local
+            || self.status.phase != CorePhase::Stopped
+            || self.process.is_some()
+            || self.service_lease.is_some()
+        {
+            return Err(AppError::CoreOwnerConflict);
+        }
+        let status = self.service.get_status()?;
+        match status {
+            ServiceStatus {
+                phase: ServicePhase::Running,
+                active_lease: Some(lease),
+                ..
+            } => {
+                self.status.owner = CoreOwner::Service;
+                self.status.phase = CorePhase::Running;
+                self.status.last_error = None;
+                self.service_lease = Some(lease);
+                Ok(true)
+            }
+            ServiceStatus {
+                phase: ServicePhase::Stopped,
+                active_lease: None,
+                ..
+            } => {
+                self.status.owner = CoreOwner::Service;
+                Ok(false)
+            }
+            _ => Err(AppError::TunRecoveryRequired),
+        }
     }
 
     pub(crate) fn proxy_groups(&self) -> Result<Vec<ProxyGroup>, AppError> {
@@ -654,6 +687,7 @@ mod tests {
         reload_failures: usize,
         omit_start_lease: bool,
         retain_stop_lease: bool,
+        initial_running: bool,
     }
 
     impl FakeService {
@@ -674,7 +708,11 @@ mod tests {
     impl TunServiceControl for FakeService {
         fn get_status(&mut self) -> Result<ServiceStatus, AppError> {
             self.actions.lock().unwrap().push("status");
-            Ok(Self::status(ServicePhase::Stopped))
+            Ok(Self::status(if self.initial_running {
+                ServicePhase::Running
+            } else {
+                ServicePhase::Stopped
+            }))
         }
 
         fn start(&mut self, _config_path: &std::path::Path) -> Result<ServiceStatus, AppError> {
@@ -751,6 +789,7 @@ mod tests {
                 reload_failures,
                 omit_start_lease,
                 retain_stop_lease,
+                initial_running: false,
             }),
         )
     }
@@ -847,6 +886,26 @@ mod tests {
             *actions.lock().unwrap(),
             ["status", "start", "reload", "stop"]
         );
+    }
+
+    #[test]
+    fn startup_adopts_an_existing_service_lease_without_starting_a_second_core() {
+        let actions = Arc::new(Mutex::new(Vec::new()));
+        let mut manager =
+            service_manager_with_lease_behavior(actions.clone(), false, 0, false, false);
+        manager.service = Box::new(FakeService {
+            actions: actions.clone(),
+            fail_start: false,
+            reload_failures: 0,
+            omit_start_lease: false,
+            retain_stop_lease: false,
+            initial_running: true,
+        });
+
+        assert!(manager.adopt_or_prepare_service_owner().unwrap());
+        assert_eq!(manager.owner(), CoreOwner::Service);
+        assert!(manager.is_running());
+        assert_eq!(*actions.lock().unwrap(), ["status"]);
     }
 
     #[test]

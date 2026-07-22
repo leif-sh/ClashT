@@ -18,6 +18,10 @@ pub(crate) struct TunSettings {
     pub(crate) strict_route: bool,
     #[serde(default = "default_fallback_to_system_proxy")]
     pub(crate) fallback_to_system_proxy: bool,
+    #[serde(default)]
+    pub(crate) resume_local_core: bool,
+    #[serde(default)]
+    pub(crate) resume_system_proxy: bool,
 }
 
 const fn default_fallback_to_system_proxy() -> bool {
@@ -31,6 +35,8 @@ impl Default for TunSettings {
             capture_mode: CaptureMode::SystemProxy,
             strict_route: false,
             fallback_to_system_proxy: true,
+            resume_local_core: false,
+            resume_system_proxy: false,
         }
     }
 }
@@ -51,6 +57,8 @@ mod tests {
         assert_eq!(settings.capture_mode, CaptureMode::SystemProxy);
         assert!(!settings.strict_route);
         assert!(settings.fallback_to_system_proxy);
+        assert!(!settings.resume_local_core);
+        assert!(!settings.resume_system_proxy);
         assert!(settings.validate());
     }
 
@@ -65,5 +73,16 @@ mod tests {
             ..TunSettings::default()
         };
         assert!(!settings.validate());
+    }
+
+    #[test]
+    fn older_settings_default_to_safe_non_resuming_snapshot_fields() {
+        let settings: TunSettings = serde_json::from_str(
+            r#"{"schema_version":1,"capture_mode":"system_proxy","strict_route":false}"#,
+        )
+        .unwrap();
+        assert!(settings.fallback_to_system_proxy);
+        assert!(!settings.resume_local_core);
+        assert!(!settings.resume_system_proxy);
     }
 }

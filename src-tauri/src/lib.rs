@@ -37,7 +37,7 @@ use system_proxy::{
     emit_status, reconcile_from_app, ProxyGuardRepository, RegistryProxyBackend,
     SystemProxyReconciler, SystemProxyService,
 };
-use tun::{TunOrchestrator, TunSettingsRepository};
+use tun::{CaptureMode, TunOrchestrator, TunSettingsRepository};
 
 pub fn run() {
     let application = tauri::Builder::default()
@@ -60,11 +60,13 @@ pub fn run() {
         .setup(|app| {
             let paths = AppPaths::discover(app.handle())?;
             let settings = SettingsRepository::load(paths.settings_file())?;
-            let start_core_on_launch = settings.get().start_core_on_launch;
             let secret = ControllerSecret::load_or_create(paths.controller_secret_file())?;
             let profiles = ProfileService::load(paths.profiles_dir())?;
             let network_settings = NetworkSettingsRepository::load(paths.network_settings_file())?;
             let tun_settings = TunSettingsRepository::load(paths.tun_settings_file())?;
+            let persisted_tun_settings = tun_settings.get();
+            let start_core_on_launch = settings.get().start_core_on_launch
+                && persisted_tun_settings.capture_mode != CaptureMode::Tun;
             let selections = SelectionRepository::load(paths.proxy_selections_file())?;
             let proxy_guard = ProxyGuardRepository::load(paths.proxy_guard_file())?;
             let mut system_proxy = SystemProxyService::new(
@@ -115,6 +117,21 @@ pub fn run() {
             app.manage(ProfileScheduler::start(app.handle().clone()));
             setup_tray(app)?;
             emit_status(app.handle(), &startup_proxy_status)?;
+            if persisted_tun_settings.capture_mode == CaptureMode::Tun
+                && commands::tun::restore_persisted_tun_from_app(
+                    app.handle(),
+                    &persisted_tun_settings,
+                )
+                .is_err()
+            {
+                app.state::<StructuredLogService>().write(
+                    "error",
+                    "tun_startup_recovery",
+                    "recovery_required",
+                    None,
+                    None,
+                );
+            }
             if start_core_on_launch {
                 let handle = app.handle().clone();
                 tauri::async_runtime::spawn_blocking(move || {

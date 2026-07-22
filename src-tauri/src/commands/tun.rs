@@ -90,11 +90,72 @@ fn transition_from_app(
     result
 }
 
+pub(crate) fn restore_persisted_tun_from_app(
+    app: &AppHandle,
+    settings: &TunSettings,
+) -> Result<TunTransitionStatus, AppError> {
+    if settings.capture_mode != CaptureMode::Tun || !settings.validate() {
+        return Ok(TunTransitionStatus::default());
+    }
+    let coordinator = app.state::<Mutex<RuntimeCoordinator>>();
+    let _coordinator = coordinator.lock().map_err(|_| AppError::StateUnavailable)?;
+    let snapshot = RuntimeSnapshot {
+        local_core_was_running: settings.resume_local_core,
+        system_proxy_was_intended: settings.resume_system_proxy,
+        fallback_to_system_proxy: settings.fallback_to_system_proxy,
+    };
+    let result = (|| {
+        let core = app.state::<Mutex<CoreManager>>();
+        let mut core = core.lock().map_err(|_| AppError::StateUnavailable)?;
+        let adopted = core.adopt_or_prepare_service_owner()?;
+        if !adopted {
+            core.start(app, true)?;
+        }
+        drop(core);
+        replay_runtime_from_app(app)
+    })();
+
+    let orchestrator = app.state::<Mutex<TunOrchestrator>>();
+    let mut orchestrator = orchestrator
+        .lock()
+        .map_err(|_| AppError::StateUnavailable)?;
+    if result.is_ok() {
+        orchestrator.restore_enabled(snapshot);
+    } else {
+        orchestrator.mark_startup_recovery_required();
+    }
+    let status = orchestrator.status();
+    drop(orchestrator);
+    let _ = app.emit(STATUS_CHANGED, &status);
+    result.map(|()| status)
+}
+
+fn replay_runtime_from_app(app: &AppHandle) -> Result<(), AppError> {
+    let profiles = app.state::<Mutex<ProfileService>>();
+    let selections = app.state::<Mutex<SelectionRepository>>();
+    let core = app.state::<Mutex<CoreManager>>();
+    let profiles = profiles.lock().map_err(|_| AppError::StateUnavailable)?;
+    let mut selections = selections.lock().map_err(|_| AppError::StateUnavailable)?;
+    let core = core.lock().map_err(|_| AppError::StateUnavailable)?;
+    if let Some(profile_id) = profiles.active_profile_id() {
+        replay_selections(&core, &mut selections, profile_id);
+    }
+    let adapter = core.monitoring_adapter()?;
+    drop(core);
+    drop(selections);
+    drop(profiles);
+    app.state::<MonitoringSupervisor>()
+        .resume(app.clone(), adapter)?;
+    app.emit("proxy://catalog-changed", ())
+        .map_err(|_| AppError::StateUnavailable)
+}
+
 struct AppTunBackend<'a> {
     app: &'a AppHandle,
     tun_candidate: PathBuf,
     local_candidate: PathBuf,
     requested: TunSettings,
+    snapshot: Option<RuntimeSnapshot>,
 }
 
 impl<'a> AppTunBackend<'a> {
@@ -117,6 +178,7 @@ impl<'a> AppTunBackend<'a> {
             tun_candidate: paths.runtime.join("tun-candidate.yaml"),
             local_candidate: paths.runtime.join("local-candidate.yaml"),
             requested,
+            snapshot: None,
         })
     }
 
@@ -186,11 +248,13 @@ impl TunTransitionBackend for AppTunBackend<'_> {
             .lock()
             .map_err(|_| AppError::StateUnavailable)?;
         system_proxy.status()?;
-        Ok(RuntimeSnapshot {
+        let snapshot = RuntimeSnapshot {
             local_core_was_running: core.is_running(),
             system_proxy_was_intended: system_proxy.intended_enabled(),
             fallback_to_system_proxy: self.requested.fallback_to_system_proxy,
-        })
+        };
+        self.snapshot = Some(snapshot);
+        Ok(snapshot)
     }
 
     fn preflight_disable(&mut self) -> Result<(), AppError> {
@@ -294,26 +358,7 @@ impl TunTransitionBackend for AppTunBackend<'_> {
     }
 
     fn replay_runtime(&mut self) -> Result<(), AppError> {
-        let profiles = self.app.state::<Mutex<ProfileService>>();
-        let selections = self.app.state::<Mutex<SelectionRepository>>();
-        let core = self.app.state::<Mutex<CoreManager>>();
-        let profiles = profiles.lock().map_err(|_| AppError::StateUnavailable)?;
-        let mut selections = selections.lock().map_err(|_| AppError::StateUnavailable)?;
-        let core = core.lock().map_err(|_| AppError::StateUnavailable)?;
-        if let Some(profile_id) = profiles.active_profile_id() {
-            replay_selections(&core, &mut selections, profile_id);
-        }
-        let adapter = core.monitoring_adapter()?;
-        drop(core);
-        drop(selections);
-        drop(profiles);
-        self.app
-            .state::<MonitoringSupervisor>()
-            .resume(self.app.clone(), adapter)?;
-        self.app
-            .emit("proxy://catalog-changed", ())
-            .map_err(|_| AppError::StateUnavailable)?;
-        Ok(())
+        replay_runtime_from_app(self.app)
     }
 
     fn restore_system_proxy_intent(&mut self) -> Result<(), AppError> {
@@ -324,12 +369,18 @@ impl TunTransitionBackend for AppTunBackend<'_> {
             .map_err(|_| AppError::StateUnavailable)?
             .get()
             .bypass;
-        let status = self
-            .app
-            .state::<Mutex<SystemProxyService>>()
-            .lock()
-            .map_err(|_| AppError::StateUnavailable)?
-            .reenable_if_intended(&bypass)?;
+        let should_enable = self
+            .snapshot
+            .map_or(self.requested.resume_system_proxy, |snapshot| {
+                snapshot.system_proxy_was_intended
+            });
+        let service = self.app.state::<Mutex<SystemProxyService>>();
+        let mut service = service.lock().map_err(|_| AppError::StateUnavailable)?;
+        let status = if should_enable {
+            service.enable(&bypass)?
+        } else {
+            service.status()?
+        };
         emit_status(self.app, &status)
     }
 
@@ -340,6 +391,14 @@ impl TunTransitionBackend for AppTunBackend<'_> {
         } else {
             CaptureMode::SystemProxy
         };
+        if enabled {
+            let snapshot = self.snapshot.ok_or(AppError::TunRecoveryRequired)?;
+            settings.resume_local_core = snapshot.local_core_was_running;
+            settings.resume_system_proxy = snapshot.system_proxy_was_intended;
+        } else {
+            settings.resume_local_core = false;
+            settings.resume_system_proxy = false;
+        }
         self.app
             .state::<Mutex<TunSettingsRepository>>()
             .lock()
