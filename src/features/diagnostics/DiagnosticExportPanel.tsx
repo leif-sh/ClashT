@@ -34,11 +34,20 @@ export function DiagnosticExportPanel() {
         if (!disposed) setErrorCode(normalizeCommandError(error).code);
       });
     void onDiagnosticProgress((next) => {
+      if (disposed) return;
       setProgress(next);
       if (next.error_code) setErrorCode(next.error_code);
-    }).then((value) => {
-      unlisten = value;
-    });
+    })
+      .then((value) => {
+        if (disposed) {
+          value();
+        } else {
+          unlisten = value;
+        }
+      })
+      .catch((error) => {
+        if (!disposed) setErrorCode(normalizeCommandError(error).code);
+      });
     return () => {
       disposed = true;
       unlisten?.();

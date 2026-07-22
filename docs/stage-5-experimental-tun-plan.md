@@ -775,7 +775,7 @@ tun_uninstall_blocked
 - Produces: install/enable/disable/repair/upgrade/uninstall UI and typed Tauri API
 - Consumes: TUN commands/events and stable error codes
 
-> 当前进度：设置页已接入聚合 TUN 状态、服务版本、owner、恢复次数、严格路由与回退策略；安装损坏/版本错配失败关闭，启用使用两段确认，运行、恢复中和需修复均有独立动作。已完成 ESLint、32 项 Vitest、TypeScript/Vite build 及 1440/960/720 浏览器布局检查；200% 缩放、reduced motion 与浅色主题打包态人工验证仍待完成。
+> 当前进度：设置页已接入聚合 TUN 状态、服务版本、owner、恢复次数、严格路由与回退策略；安装损坏/版本错配失败关闭，启用使用两段确认，运行、恢复中和需修复均有独立动作。已完成 ESLint、32 项 Vitest、TypeScript/Vite build 及深色主题 1440/960/720 浏览器布局检查；200% 缩放、reduced motion、键盘焦点与浅色主题打包态人工验证仍待完成。
 
 - [x] 写确认取消、运行、服务安装损坏、版本不匹配、恢复中、需修复和窄窗口测试。
 - [x] 实现面板与 hook，所有危险动作有清晰确认且可键盘完成。
@@ -798,12 +798,12 @@ tun_uninstall_blocked
 - Produces: MSI/NSIS cleanup hooks、sanitized diagnostics、stage evidence and final decision
 - Consumes: component uninstaller、release asset validator、Windows manual matrix
 
-> 当前进度：NSIS 已使用 Tauri CLI 2.11.4 固定模板实现 `asInvoker` 外层、当前 token SID 采集、`runas` 等待与显式 SID 传递；MSI/NSIS 均已成功构建并检查自定义动作。卸载 helper 已按“停止服务 → lease 精确修复 → 删除 SCM → 删除固定 ProgramData 对象”执行，任一步失败都会返回非零并阻止安装器继续。真实安装/卸载成功与故障注入返回值仍需在隔离 Windows VM 验证。
+> 当前进度：NSIS 已使用 Tauri CLI 2.11.4 固定模板实现 `asInvoker` 外层、当前 token SID 采集、`runas` 等待与显式 SID 传递；MSI/NSIS 均已成功构建并检查自定义动作。卸载 helper 已按“停止服务 → lease 精确修复 → 删除 SCM → 删除固定 ProgramData 对象”执行，任一步失败都会返回非零并阻止安装器继续。固定字段诊断导出与敏感扫描、100 轮事务级切换回归、完整 Rust/前端/发布测试和最终 MSI/NSIS 构建已通过；真实安装/卸载返回值、100 轮真实 TUN、60 分钟长稳和 Windows 10/11 矩阵仍需在隔离 VM 验证。
 
 - [x] 写诊断允许清单和敏感模式失败测试。
 - [ ] 实现 NSIS/WiX 卸载前清理，并在真实安装包验证成功/失败返回值。
 - [ ] 运行完整质量链、100 轮切换、60 分钟 TUN 压力和 Windows 10/11 矩阵。
-- [ ] 检查所有阶段 5 证据，输出唯一阶段结论。
+- [x] 检查所有阶段 5 证据，输出唯一阶段结论：当前为有条件通过，隔离 Windows 门禁通过前不开放实验功能。
 - [ ] 提交：`docs(tun): complete stage 5 validation`
 
 ## 15. 测试策略与质量命令

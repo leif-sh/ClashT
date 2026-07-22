@@ -441,6 +441,38 @@ mod tests {
     }
 
     #[test]
+    fn one_hundred_enable_disable_cycles_finish_in_local_mode() {
+        let mut backend = FakeBackend::with_snapshot();
+        let mut orchestrator = TunOrchestrator::default();
+
+        for cycle in 1..=100 {
+            assert_eq!(
+                orchestrator.enable(&mut backend).unwrap().phase,
+                TunTransitionPhase::Enabled,
+                "enable cycle {cycle}"
+            );
+            assert_eq!(
+                orchestrator.disable(&mut backend).unwrap().phase,
+                TunTransitionPhase::Disabled,
+                "disable cycle {cycle}"
+            );
+        }
+
+        assert!(!orchestrator.status().enabled_intent);
+        assert!(!orchestrator.status().recovery_required);
+        for action in [
+            "claim_service_owner",
+            "start_service_core",
+            "stop_service_core",
+            "release_service_owner",
+            "start_local_core",
+        ] {
+            assert_eq!(backend.calls.get(action), Some(&100), "{action}");
+        }
+        assert_eq!(backend.calls.get("repair_network_state"), None);
+    }
+
+    #[test]
     fn every_enable_cutover_failure_rolls_back_to_local_mode() {
         for failed_step in [
             "pause_background",

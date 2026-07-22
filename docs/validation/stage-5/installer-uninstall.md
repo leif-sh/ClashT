@@ -29,8 +29,8 @@ Both unsigned packages were built from the locked assets. MSI ICE validation req
 
 | Package                        |             Size | SHA-256                                                            |
 | ------------------------------ | ---------------: | ------------------------------------------------------------------ |
-| `clashT_0.1.0-1_x64-setup.exe` | 18,155,053 bytes | `7609739F04ED05B5E2D7CFCCFF3AB2098214BC947FF3994CD486A2B4B6F07C8D` |
-| `clashT_0.1.0-1_x64_en-US.msi` | 25,862,144 bytes | `DFE40C60D48D39B051AF791E36FA8A3490304DA148B5BDFF8DDB5EAFA0572F44` |
+| `clashT_0.1.0-1_x64-setup.exe` | 18,186,452 bytes | `2F8F7FF5673C920138FFBE8B01D2785C52506EEA585C7D7E0B806E6A85A56E52` |
+| `clashT_0.1.0-1_x64_en-US.msi` | 25,890,816 bytes | `DF8B8FA8BFD0F84B6B6C2DAB0A4227F68B7773981EA00F12158A591E26297C27` |
 
 WiX 3.14 `dark.exe` decompilation confirms the deferred install/uninstall actions, rollback and commit actions, hidden explicit `[UserSID]`, and their execute-sequence conditions are present in the emitted MSI.
 
