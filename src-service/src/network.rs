@@ -136,6 +136,10 @@ impl NetworkRecoveryController {
         self.status
     }
 
+    pub fn next_action_at(&self) -> Option<Instant> {
+        self.next_action_at
+    }
+
     pub fn notify_network_change(&mut self, now: Instant) -> NetworkRecoveryStatus {
         if matches!(
             self.status.phase,

@@ -724,7 +724,7 @@ tun_uninstall_blocked
 - Produces: TUN commands/events/errors、atomic transition snapshot、update-safe shutdown
 - Consumes: RuntimeCoordinator、CoreManager、SystemProxyService、scheduler、monitoring、diagnostics
 
-> 当前进度：故障注入事务核心、更新安装门禁、认证服务分派，以及系统代理启用的固定协调锁序和 TUN owner/phase 冲突门禁已提交；Windows 服务现已加载受保护身份与 Secret、持续监听本机命名管道，Tauri 客户端也已接入真实认证传输、按需启动 SCM 服务和状态查询。安装器仅向登记用户授予查询/启动/停止服务权限，不授予改配置、删除或改 DACL。服务端已用固定 Program Files 资产、Job Object、Controller 鉴权健康检查和 lease 路由差集接通特权 mihomo 的启停/重载；Tauri 启用/关闭命令现已在同一 RuntimeCoordinator 下完成双候选配置、系统代理意图保留、Core Owner 切换、服务核心启停、监控/选择重放及失败回滚。应用启动时会读取持久化的本地核心/系统代理意图，复用已有健康 service lease 或按需恢复服务核心，并在失败时保持单核心约束、进入 `recovery_required`。完整网络恢复协调器与前端接线尚未完成，因此 Task 5 仍为实施中。
+> 当前进度：故障注入事务核心、更新安装门禁、认证服务分派，以及系统代理启用的固定协调锁序和 TUN owner/phase 冲突门禁已提交；Windows 服务现已加载受保护身份与 Secret、持续监听本机命名管道，Tauri 客户端也已接入真实认证传输、按需启动 SCM 服务和状态查询。安装器仅向登记用户授予查询/启动/停止服务权限，不授予改配置、删除或改 DACL。服务端已用固定 Program Files 资产、Job Object、Controller 鉴权健康检查和 lease 网络差集接通特权 mihomo 的启停/重载；Tauri 启用/关闭命令现已在同一 RuntimeCoordinator 下完成双候选配置、系统代理意图保留、Core Owner 切换、服务核心启停、监控/选择重放及失败回滚。应用启动时会读取持久化的本地核心/系统代理意图，复用已有健康 service lease 或按需恢复服务核心，并在失败时保持单核心约束、进入 `recovery_required`。服务侧网络/电源恢复协调器已经接线，前端接线尚未完成，因此 Task 5 仍为实施中。
 
 - [x] 用 fake backends 覆盖每一个启用/关闭步骤的故障注入与回滚结果。
 - [x] 实现固定锁顺序和三段事务，禁止系统代理/TUN 冲突。
@@ -749,11 +749,11 @@ tun_uninstall_blocked
 - Produces: lease-scoped inventory、PowerEvent/network reconcile、`RepairNetworkState`
 - Consumes: IP Helper/Firewall/adapter APIs and SCM controls
 
-> 当前进度：已实现固定上限的稳定网络对象身份、before/after 差集与精确 cleanup 交集，以及带 schema、SHA-256、同目录 flush/原子替换、reparse/硬链接拒绝和 lease ID 门禁的账本基础；2 秒去抖、1/3/10 秒三次恢复、尝试次数持久化门禁和耗尽后停止/清理状态机也已完成故障注入测试。Windows IP Helper 路由适配器已接入稳定 LUID、完整身份交集和逐条精确删除；服务启动前后现会同时枚举稳定网卡 GUID/LUID 与 DNS 地址，并且只在核心退出后确认本 lease 的网卡/DNS 已消失时清空账本，残留时失败关闭。防火墙枚举、残留网卡/DNS 主动删除与网络/电源通知仍未接入。
+> 当前进度：已实现固定上限的稳定网络对象身份、before/after 差集与精确 cleanup 交集，以及带 schema、SHA-256、同目录 flush/原子替换、reparse/硬链接拒绝和 lease ID 门禁的账本基础。Windows IP Helper 路由适配器已接入稳定 LUID、完整身份交集和逐条精确删除；服务启动前后会同时枚举稳定网卡 GUID/LUID 与 DNS 地址，并且只在核心退出后确认本 lease 的网卡/DNS 已消失时清空账本，残留时失败关闭。SCM Resume 与 Windows IP 接口变化现由独立恢复线程汇入同一个 2 秒去抖、1/3/10 秒三次重试控制器；重启沿用原 lease ID、持久化尝试次数，并向 IPC 暴露恢复阶段。防火墙枚举与残留网卡/DNS 主动删除仍未接入。
 
 - [ ] 写账本损坏、重复停止、未知对象、外部路由变化和崩溃恢复测试。
 - [ ] 实现前后快照 diff、稳定对象 ID、原子账本和仅受管对象修复。
-- [ ] 实现 2 秒去抖、1/3/10 秒三次恢复和 `recovery_required`。
+- [x] 实现 2 秒去抖、1/3/10 秒三次恢复和 `recovery_required`。
 - [ ] 在隔离 Windows VM 执行服务/mihomo/app 强杀矩阵并归档结果。
 - [ ] 提交：`feat(tun): recover managed network state`
 

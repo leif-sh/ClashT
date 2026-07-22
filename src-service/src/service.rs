@@ -93,25 +93,34 @@ fn service_main(_arguments: Vec<std::ffi::OsString>) {
 #[cfg(windows)]
 fn run_service() -> windows_service::Result<()> {
     use std::{
-        sync::{mpsc, Arc},
+        sync::{mpsc, Arc, Mutex},
+        thread,
         time::Duration,
     };
     use windows_service::{
-        service::{ServiceControl, ServiceControlAccept, ServiceState},
+        service::{PowerEventParam, ServiceControl, ServiceControlAccept, ServiceState},
         service_control_handler::{self, ServiceControlHandlerResult},
     };
 
-    // SCM 回调只发送幂等停止信号，实际清理始终在服务主线程串行执行，避免控制回调与网络恢复互相抢锁。
+    // SCM 回调只入队幂等事件；实际核心与网络操作在线程锁下串行执行，避免回调重入。
     let stop_requested = Arc::new(AtomicBool::new(false));
     let handler_stop = Arc::clone(&stop_requested);
-    let (shutdown_tx, shutdown_rx) = mpsc::channel();
+    let (runtime_event_tx, runtime_event_rx) = mpsc::channel();
+    let handler_events = runtime_event_tx.clone();
     let event_handler = move |event| match event {
-        ServiceControl::Interrogate | ServiceControl::PowerEvent(_) => {
+        ServiceControl::Interrogate => ServiceControlHandlerResult::NoError,
+        ServiceControl::PowerEvent(
+            PowerEventParam::ResumeAutomatic
+            | PowerEventParam::ResumeSuspend
+            | PowerEventParam::ResumeCritical,
+        ) => {
+            let _ = handler_events.send(ServiceRuntimeEvent::NetworkChanged);
             ServiceControlHandlerResult::NoError
         }
+        ServiceControl::PowerEvent(_) => ServiceControlHandlerResult::NoError,
         ServiceControl::Stop | ServiceControl::Preshutdown | ServiceControl::Shutdown => {
             if !handler_stop.swap(true, Ordering::AcqRel) {
-                let _ = shutdown_tx.send(());
+                let _ = handler_events.send(ServiceRuntimeEvent::Shutdown);
                 wake_server_pipe();
             }
             ServiceControlHandlerResult::NoError
@@ -133,7 +142,13 @@ fn run_service() -> windows_service::Result<()> {
     let (data_paths, registered_user_sid) =
         crate::provision::load_current_machine_identity().map_err(service_runtime_error)?;
     let ipc_secret = crate::secret::load(&data_paths.secret).map_err(service_runtime_error)?;
-    let mut request_handler = ServiceRequestHandler::new(&data_paths);
+    let request_handler = Arc::new(Mutex::new(ServiceRequestHandler::new(&data_paths)));
+    let interface_notification = IpInterfaceNotification::register(runtime_event_tx.clone())
+        .map_err(service_runtime_error)?;
+    let recovery_handler = Arc::clone(&request_handler);
+    let recovery_thread = thread::spawn(move || {
+        run_recovery_loop(runtime_event_rx, &recovery_handler);
+    });
 
     lifecycle
         .transition(ServicePhase::Running)
@@ -147,13 +162,17 @@ fn run_service() -> windows_service::Result<()> {
         Duration::ZERO,
     ))?;
 
-    run_ipc_loop(
+    let ipc_result = run_ipc_loop(
         &stop_requested,
         &registered_user_sid,
         ipc_secret.as_bytes(),
-        &mut request_handler,
-    )?;
-    let _ = shutdown_rx.try_recv();
+        &request_handler,
+    );
+    drop(interface_notification);
+    let _ = runtime_event_tx.send(ServiceRuntimeEvent::Shutdown);
+    let recovery_result = recovery_thread
+        .join()
+        .map_err(|_| service_runtime_error("network recovery worker failed"));
     lifecycle
         .transition(ServicePhase::Stopping)
         .expect("running service must enter stopping");
@@ -165,6 +184,8 @@ fn run_service() -> windows_service::Result<()> {
     ))?;
 
     request_handler
+        .lock()
+        .map_err(|_| service_runtime_error("service request state is unavailable"))?
         .stop()
         .map_err(|_| service_runtime_error("privileged core cleanup failed"))?;
 
@@ -177,7 +198,8 @@ fn run_service() -> windows_service::Result<()> {
         0,
         Duration::ZERO,
     ))?;
-    Ok(())
+    recovery_result?;
+    ipc_result
 }
 
 #[cfg(windows)]
@@ -189,6 +211,8 @@ struct ServiceRequestHandler {
     phase: ServicePhase,
     #[cfg(windows)]
     runtime: Option<crate::runtime::PrivilegedCore>,
+    #[cfg(windows)]
+    recovery: crate::network::NetworkRecoveryController,
 }
 
 impl Default for ServiceRequestHandler {
@@ -197,6 +221,8 @@ impl Default for ServiceRequestHandler {
             phase: ServicePhase::Stopped,
             #[cfg(windows)]
             runtime: None,
+            #[cfg(windows)]
+            recovery: crate::network::NetworkRecoveryController::default(),
         }
     }
 }
@@ -208,10 +234,12 @@ impl ServiceRequestHandler {
             Ok(runtime) => Self {
                 phase: ServicePhase::Stopped,
                 runtime: Some(runtime),
+                recovery: crate::network::NetworkRecoveryController::default(),
             },
             Err(_) => Self {
                 phase: ServicePhase::RecoveryRequired,
                 runtime: None,
+                recovery: crate::network::NetworkRecoveryController::default(),
             },
         }
     }
@@ -223,7 +251,18 @@ impl ServiceRequestHandler {
             core_version: "1.19.27".to_owned(),
             phase: self.phase.clone(),
             active_lease: self.active_lease(),
-            recovery_attempts: 0,
+            recovery_attempts: self.recovery_attempts(),
+        }
+    }
+
+    fn recovery_attempts(&self) -> u8 {
+        #[cfg(windows)]
+        {
+            self.recovery.status().attempts
+        }
+        #[cfg(not(windows))]
+        {
+            0
         }
     }
 
@@ -293,6 +332,64 @@ impl ServiceRequestHandler {
         };
         result
     }
+
+    #[cfg(windows)]
+    fn notify_network_change(&mut self, now: std::time::Instant) {
+        if matches!(self.phase, ServicePhase::Running | ServicePhase::Recovering)
+            && self.active_lease().is_some()
+        {
+            self.recovery.notify_network_change(now);
+            self.phase = ServicePhase::Recovering;
+        }
+    }
+
+    #[cfg(windows)]
+    fn tick_recovery(&mut self, now: std::time::Instant) {
+        let Some(runtime) = self.runtime.as_mut() else {
+            self.phase = ServicePhase::RecoveryRequired;
+            return;
+        };
+        let result = self.recovery.tick(now, runtime);
+        self.phase = match result {
+            Ok(status) => match status.phase {
+                crate::network::NetworkRecoveryPhase::Idle => {
+                    if self.active_lease().is_some() {
+                        ServicePhase::Running
+                    } else {
+                        ServicePhase::Stopped
+                    }
+                }
+                crate::network::NetworkRecoveryPhase::Debouncing
+                | crate::network::NetworkRecoveryPhase::WaitingRetry => ServicePhase::Recovering,
+                crate::network::NetworkRecoveryPhase::RecoveryRequired => {
+                    ServicePhase::RecoveryRequired
+                }
+            },
+            Err(_) => ServicePhase::RecoveryRequired,
+        };
+    }
+
+    #[cfg(windows)]
+    fn next_recovery_action_at(&self) -> Option<std::time::Instant> {
+        self.recovery.next_action_at()
+    }
+
+    #[cfg(windows)]
+    fn repair_network_state(&mut self) -> Result<(), crate::network::NetworkRecoveryError> {
+        if self.phase == ServicePhase::Stopped {
+            return Ok(());
+        }
+        if self.phase != ServicePhase::RecoveryRequired {
+            return Err(crate::network::NetworkRecoveryError::Backend);
+        }
+        let runtime = self
+            .runtime
+            .as_mut()
+            .ok_or(crate::network::NetworkRecoveryError::Backend)?;
+        self.recovery.repair(runtime)?;
+        self.phase = ServicePhase::Stopped;
+        Ok(())
+    }
 }
 
 impl TunRequestHandler for ServiceRequestHandler {
@@ -327,9 +424,12 @@ impl TunRequestHandler for ServiceRequestHandler {
                 }
             }
             #[cfg(windows)]
-            ValidatedTunRequest::RepairNetworkState if self.phase == ServicePhase::Stopped => {
-                TunResponse::Completed(self.status())
-            }
+            ValidatedTunRequest::RepairNetworkState => match self.repair_network_state() {
+                Ok(()) => TunResponse::Completed(self.status()),
+                Err(_) => TunResponse::Rejected {
+                    code: ServiceErrorCode::RecoveryRequired,
+                },
+            },
             #[cfg(not(windows))]
             ValidatedTunRequest::StopTun { .. }
             | ValidatedTunRequest::RepairNetworkState
@@ -344,10 +444,6 @@ impl TunRequestHandler for ServiceRequestHandler {
                     code: ServiceErrorCode::CoreStartFailed,
                 }
             }
-            #[cfg(windows)]
-            ValidatedTunRequest::RepairNetworkState => TunResponse::Rejected {
-                code: ServiceErrorCode::RecoveryRequired,
-            },
             #[cfg(not(windows))]
             ValidatedTunRequest::StopTun { .. }
             | ValidatedTunRequest::RepairNetworkState
@@ -363,7 +459,7 @@ fn run_ipc_loop(
     stop_requested: &AtomicBool,
     registered_user_sid: &str,
     secret: &[u8; 32],
-    handler: &mut ServiceRequestHandler,
+    handler: &std::sync::Mutex<ServiceRequestHandler>,
 ) -> windows_service::Result<()> {
     use std::{io::Write, os::windows::io::AsRawHandle, time::Instant};
     use windows_sys::Win32::{
@@ -387,19 +483,128 @@ fn run_ipc_loop(
 
         let mut pipe = std::fs::File::from(pipe);
         if let Ok(request) = read_frame(&mut pipe) {
-            if let Ok(response) = crate::ipc::dispatch_authenticated_frame(
-                secret,
-                &mut nonces,
-                &request,
-                Instant::now(),
-                handler,
-            ) {
-                let _ = pipe.write_all(&response).and_then(|()| pipe.flush());
+            if let Ok(mut handler) = handler.lock() {
+                if let Ok(response) = crate::ipc::dispatch_authenticated_frame(
+                    secret,
+                    &mut nonces,
+                    &request,
+                    Instant::now(),
+                    &mut *handler,
+                ) {
+                    let _ = pipe.write_all(&response).and_then(|()| pipe.flush());
+                }
             }
         }
         unsafe { DisconnectNamedPipe(raw) };
     }
     Ok(())
+}
+
+#[cfg(windows)]
+#[derive(Clone, Copy)]
+enum ServiceRuntimeEvent {
+    NetworkChanged,
+    Shutdown,
+}
+
+#[cfg(windows)]
+fn run_recovery_loop(
+    events: std::sync::mpsc::Receiver<ServiceRuntimeEvent>,
+    handler: &std::sync::Mutex<ServiceRequestHandler>,
+) {
+    use std::{sync::mpsc::RecvTimeoutError, time::Instant};
+
+    loop {
+        let next_action = handler
+            .lock()
+            .ok()
+            .and_then(|handler| handler.next_recovery_action_at());
+        let event = if let Some(due) = next_action {
+            match events.recv_timeout(due.saturating_duration_since(Instant::now())) {
+                Ok(event) => Some(event),
+                Err(RecvTimeoutError::Timeout) => None,
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
+        } else {
+            match events.recv() {
+                Ok(event) => Some(event),
+                Err(_) => break,
+            }
+        };
+        let Some(mut handler) = handler.lock().ok() else {
+            break;
+        };
+        match event {
+            Some(ServiceRuntimeEvent::NetworkChanged) => {
+                handler.notify_network_change(Instant::now());
+            }
+            Some(ServiceRuntimeEvent::Shutdown) => break,
+            None => handler.tick_recovery(Instant::now()),
+        }
+    }
+}
+
+#[cfg(windows)]
+struct IpInterfaceNotification {
+    handle: windows_sys::Win32::Foundation::HANDLE,
+    _sender: Box<std::sync::mpsc::Sender<ServiceRuntimeEvent>>,
+}
+
+#[cfg(windows)]
+impl IpInterfaceNotification {
+    fn register(
+        sender: std::sync::mpsc::Sender<ServiceRuntimeEvent>,
+    ) -> Result<Self, std::io::Error> {
+        use windows_sys::Win32::{
+            Foundation::NO_ERROR, NetworkManagement::IpHelper::NotifyIpInterfaceChange,
+            Networking::WinSock::AF_UNSPEC,
+        };
+
+        let sender = Box::new(sender);
+        let mut handle = std::ptr::null_mut();
+        // SAFETY: the boxed sender outlives the registration and Drop cancels callbacks first.
+        let status = unsafe {
+            NotifyIpInterfaceChange(
+                AF_UNSPEC,
+                Some(ip_interface_changed),
+                (&*sender as *const std::sync::mpsc::Sender<ServiceRuntimeEvent>).cast(),
+                false,
+                &mut handle,
+            )
+        };
+        if status != NO_ERROR {
+            return Err(std::io::Error::from_raw_os_error(status as i32));
+        }
+        Ok(Self {
+            handle,
+            _sender: sender,
+        })
+    }
+}
+
+#[cfg(windows)]
+impl Drop for IpInterfaceNotification {
+    fn drop(&mut self) {
+        // SAFETY: handle was returned by NotifyIpInterfaceChange and is cancelled once here.
+        unsafe {
+            windows_sys::Win32::NetworkManagement::IpHelper::CancelMibChangeNotify2(self.handle)
+        };
+    }
+}
+
+#[cfg(windows)]
+unsafe extern "system" fn ip_interface_changed(
+    context: *const std::ffi::c_void,
+    _row: *const windows_sys::Win32::NetworkManagement::IpHelper::MIB_IPINTERFACE_ROW,
+    _notification_type: windows_sys::Win32::NetworkManagement::IpHelper::MIB_NOTIFICATION_TYPE,
+) {
+    let Some(sender) = context
+        .cast::<std::sync::mpsc::Sender<ServiceRuntimeEvent>>()
+        .as_ref()
+    else {
+        return;
+    };
+    let _ = sender.send(ServiceRuntimeEvent::NetworkChanged);
 }
 
 #[cfg(windows)]
@@ -522,5 +727,30 @@ mod tests {
                 code: ServiceErrorCode::RecoveryRequired,
             }
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn repair_request_never_relabels_a_running_core_as_stopped() {
+        let mut handler = ServiceRequestHandler {
+            phase: ServicePhase::Running,
+            ..ServiceRequestHandler::default()
+        };
+
+        assert_eq!(
+            handler.handle(ValidatedTunRequest::RepairNetworkState),
+            TunResponse::Rejected {
+                code: ServiceErrorCode::RecoveryRequired,
+            }
+        );
+        assert_eq!(handler.phase, ServicePhase::Running);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn ip_interface_notification_registration_is_cancellable() {
+        let (sender, _events) = std::sync::mpsc::channel();
+        let notification = super::IpInterfaceNotification::register(sender).unwrap();
+        drop(notification);
     }
 }

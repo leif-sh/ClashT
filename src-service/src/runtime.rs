@@ -19,6 +19,7 @@ mod windows_runtime {
         ledger::{LeaseLedger, LeasePhase, NetworkLease},
         network::{
             cleanup_windows_managed_objects, created_objects, snapshot_windows_network_objects,
+            NetworkRecoveryBackend, NetworkRecoveryError,
         },
         provision::ServiceDataPaths,
     };
@@ -51,12 +52,16 @@ mod windows_runtime {
         log_path: PathBuf,
         ledger: LeaseLedger,
         active: Option<ActiveCore>,
+        recovery_lease: Option<NetworkLease>,
+        last_config: Option<ValidatedConfig>,
+        recovery_attempts: u8,
     }
 
     struct ActiveCore {
         child: Child,
         job: ProcessJob,
         lease: NetworkLease,
+        config: ValidatedConfig,
     }
 
     impl PrivilegedCore {
@@ -78,14 +83,32 @@ mod windows_runtime {
                 log_path: paths.logs.join("mihomo-tun.log"),
                 ledger,
                 active: None,
+                recovery_lease: None,
+                last_config: None,
+                recovery_attempts: 0,
             })
         }
 
         pub fn active_lease(&self) -> Option<Uuid> {
-            self.active.as_ref().map(|active| active.lease.lease_id)
+            self.active
+                .as_ref()
+                .map(|active| active.lease.lease_id)
+                .or_else(|| self.recovery_lease.as_ref().map(|lease| lease.lease_id))
         }
 
         pub fn start(&mut self, config: &ValidatedConfig) -> Result<Uuid, PrivilegedCoreError> {
+            if self.active.is_some() || self.recovery_lease.is_some() {
+                return Err(PrivilegedCoreError::AlreadyRunning);
+            }
+            self.recovery_attempts = 0;
+            self.start_with_lease(config, Uuid::new_v4())
+        }
+
+        fn start_with_lease(
+            &mut self,
+            config: &ValidatedConfig,
+            lease_id: Uuid,
+        ) -> Result<Uuid, PrivilegedCoreError> {
             if self.active.is_some() {
                 return Err(PrivilegedCoreError::AlreadyRunning);
             }
@@ -117,12 +140,11 @@ mod windows_runtime {
                     return Err(error);
                 }
             };
-            let lease_id = Uuid::new_v4();
             let mut lease = NetworkLease {
                 lease_id,
                 core_pid: child.id(),
                 phase: LeasePhase::Preparing,
-                recovery_attempts: 0,
+                recovery_attempts: self.recovery_attempts,
                 managed_objects: BTreeSet::new(),
             };
             if self.ledger.store(&lease).is_err() {
@@ -154,11 +176,32 @@ mod windows_runtime {
                 let _ = self.rollback_start(&mut child, job, lease_id, &objects_before);
                 return Err(PrivilegedCoreError::Network);
             }
-            self.active = Some(ActiveCore { child, job, lease });
+            self.active = Some(ActiveCore {
+                child,
+                job,
+                lease,
+                config: config.clone(),
+            });
+            self.recovery_lease = None;
+            self.last_config = Some(config.clone());
             Ok(lease_id)
         }
 
         pub fn stop(&mut self) -> Result<(), PrivilegedCoreError> {
+            self.stop_active()?;
+            if let Some(lease) = self.recovery_lease.take() {
+                cleanup_windows_managed_objects(&lease.managed_objects)
+                    .map_err(|_| PrivilegedCoreError::Network)?;
+                self.ledger
+                    .clear(lease.lease_id)
+                    .map_err(|_| PrivilegedCoreError::Network)?;
+            }
+            self.last_config = None;
+            self.recovery_attempts = 0;
+            Ok(())
+        }
+
+        fn stop_active(&mut self) -> Result<(), PrivilegedCoreError> {
             let Some(mut active) = self.active.take() else {
                 return Ok(());
             };
@@ -167,19 +210,51 @@ mod windows_runtime {
                 self.active = Some(active);
                 return Err(PrivilegedCoreError::Network);
             }
+            let recovery_lease = active.lease.clone();
             drop(active.job);
-            wait_for_exit(&mut active.child)?;
-            cleanup_windows_managed_objects(&active.lease.managed_objects)
-                .map_err(|_| PrivilegedCoreError::Network)?;
-            self.ledger
-                .clear(active.lease.lease_id)
-                .map_err(|_| PrivilegedCoreError::Network)?;
+            if wait_for_exit(&mut active.child).is_err()
+                || cleanup_windows_managed_objects(&active.lease.managed_objects).is_err()
+                || self.ledger.clear(active.lease.lease_id).is_err()
+            {
+                self.retain_failed_recovery(recovery_lease, false)?;
+                return Err(PrivilegedCoreError::Network);
+            }
             Ok(())
         }
 
         pub fn reload(&mut self, config: &ValidatedConfig) -> Result<Uuid, PrivilegedCoreError> {
-            self.stop()?;
-            self.start(config)
+            let lease = self
+                .active
+                .as_ref()
+                .map(|active| active.lease.clone())
+                .ok_or(PrivilegedCoreError::Network)?;
+            self.stop_active()?;
+            self.recovery_attempts = 0;
+            self.last_config = Some(config.clone());
+            match self.start_with_lease(config, lease.lease_id) {
+                Ok(lease_id) => Ok(lease_id),
+                Err(error) => {
+                    self.retain_failed_recovery(lease, true)?;
+                    Err(error)
+                }
+            }
+        }
+
+        fn retain_failed_recovery(
+            &mut self,
+            mut lease: NetworkLease,
+            clear_managed_objects: bool,
+        ) -> Result<(), PrivilegedCoreError> {
+            lease.phase = LeasePhase::RecoveryRequired;
+            lease.recovery_attempts = self.recovery_attempts;
+            if clear_managed_objects {
+                lease.managed_objects.clear();
+            }
+            self.ledger
+                .store(&lease)
+                .map_err(|_| PrivilegedCoreError::Network)?;
+            self.recovery_lease = Some(lease);
+            Ok(())
         }
 
         fn rollback_start(
@@ -199,6 +274,85 @@ mod windows_runtime {
             self.ledger
                 .clear(lease_id)
                 .map_err(|_| PrivilegedCoreError::Network)
+        }
+    }
+
+    impl NetworkRecoveryBackend for PrivilegedCore {
+        fn health_check(&mut self) -> Result<bool, NetworkRecoveryError> {
+            let Some(active) = self.active.as_mut() else {
+                return Ok(false);
+            };
+            if active
+                .child
+                .try_wait()
+                .map_err(|_| NetworkRecoveryError::Backend)?
+                .is_some()
+            {
+                return Ok(false);
+            }
+            let secret =
+                controller_secret(&active.config).map_err(|_| NetworkRecoveryError::Backend)?;
+            Ok(controller_health(&secret).is_ok())
+        }
+
+        fn record_recovery_attempt(&mut self, attempts: u8) -> Result<(), NetworkRecoveryError> {
+            self.recovery_attempts = attempts;
+            if let Some(active) = self.active.as_mut() {
+                active.lease.recovery_attempts = attempts;
+                self.ledger
+                    .store(&active.lease)
+                    .map_err(|_| NetworkRecoveryError::Backend)?;
+            } else if let Some(lease) = self.recovery_lease.as_mut() {
+                lease.recovery_attempts = attempts;
+                self.ledger
+                    .store(lease)
+                    .map_err(|_| NetworkRecoveryError::Backend)?;
+            }
+            Ok(())
+        }
+
+        fn restart_and_check(&mut self) -> Result<bool, NetworkRecoveryError> {
+            let config = self
+                .last_config
+                .clone()
+                .ok_or(NetworkRecoveryError::Backend)?;
+            let lease = self
+                .active
+                .as_ref()
+                .map(|active| active.lease.clone())
+                .or_else(|| self.recovery_lease.clone())
+                .ok_or(NetworkRecoveryError::Backend)?;
+            if self.active.is_some() {
+                self.stop_active()
+                    .map_err(|_| NetworkRecoveryError::Backend)?;
+            }
+            self.recovery_lease = None;
+            if self.start_with_lease(&config, lease.lease_id).is_err() {
+                self.retain_failed_recovery(lease, true)
+                    .map_err(|_| NetworkRecoveryError::Backend)?;
+                return Ok(false);
+            }
+            Ok(true)
+        }
+
+        fn stop_core(&mut self) -> Result<(), NetworkRecoveryError> {
+            self.stop_active()
+                .map_err(|_| NetworkRecoveryError::Backend)
+        }
+
+        fn cleanup_managed_objects(&mut self) -> Result<(), NetworkRecoveryError> {
+            if self.active.is_some() {
+                self.stop_active()
+                    .map_err(|_| NetworkRecoveryError::Backend)
+            } else if let Some(lease) = self.recovery_lease.take() {
+                cleanup_windows_managed_objects(&lease.managed_objects)
+                    .map_err(|_| NetworkRecoveryError::Backend)?;
+                self.ledger
+                    .clear(lease.lease_id)
+                    .map_err(|_| NetworkRecoveryError::Backend)
+            } else {
+                Ok(())
+            }
         }
     }
 
@@ -320,6 +474,10 @@ mod windows_runtime {
     struct ProcessJob {
         handle: windows_sys::Win32::Foundation::HANDLE,
     }
+
+    // SAFETY: a Windows kernel handle is valid process-wide. ProcessJob has unique ownership and
+    // closes the handle only from Drop, so moving it to the serialized service worker is safe.
+    unsafe impl Send for ProcessJob {}
 
     impl ProcessJob {
         fn attach(pid: u32) -> Result<Self, PrivilegedCoreError> {
