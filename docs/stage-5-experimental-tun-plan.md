@@ -38,7 +38,7 @@
 >
 > 前端规范：`design/FRONTEND_DESIGN_PROMPT.md`
 >
-> 阶段状态：实施中（Task 1、3、4 已完成；Task 2 因 ProgramData 身份/Secret 安全复核重新打开；Task 5 事务核心、更新门禁、认证分派与捕获模式冲突门禁已实现，产品接线待完成）
+> 阶段状态：实现与自动化验证完成，有条件通过；隔离 Windows 安装、网络、电源、长稳和打包态视觉矩阵仍为开放门禁
 
 ## 0. 设计结论
 
@@ -724,7 +724,7 @@ tun_uninstall_blocked
 - Produces: TUN commands/events/errors、atomic transition snapshot、update-safe shutdown
 - Consumes: RuntimeCoordinator、CoreManager、SystemProxyService、scheduler、monitoring、diagnostics
 
-> 当前进度：故障注入事务核心、更新安装门禁、认证服务分派，以及系统代理启用的固定协调锁序和 TUN owner/phase 冲突门禁已提交；Windows 服务现已加载受保护身份与 Secret、持续监听本机命名管道，Tauri 客户端也已接入真实认证传输、按需启动 SCM 服务和状态查询。安装器仅向登记用户授予查询/启动/停止服务权限，不授予改配置、删除或改 DACL。服务端已用固定 Program Files 资产、Job Object、Controller 鉴权健康检查和 lease 网络差集接通特权 mihomo 的启停/重载；Tauri 启用/关闭命令现已在同一 RuntimeCoordinator 下完成双候选配置、系统代理意图保留、Core Owner 切换、服务核心启停、监控/选择重放及失败回滚。应用启动时会读取持久化的本地核心/系统代理意图，复用已有健康 service lease 或按需恢复服务核心，并在失败时保持单核心约束、进入 `recovery_required`。服务侧网络/电源恢复协调器已经接线，前端接线尚未完成，因此 Task 5 仍为实施中。
+> 当前进度：故障注入事务核心、更新安装门禁、认证服务分派，以及系统代理启用的固定协调锁序和 TUN owner/phase 冲突门禁已提交；Windows 服务会加载受保护身份与 Secret、持续监听本机命名管道，Tauri 客户端也已接入真实认证传输、按需启动 SCM 服务和状态查询。安装器仅向登记用户授予查询/启动/停止服务权限，不授予改配置、删除或改 DACL。服务端已用固定 Program Files 资产、Job Object、Controller 鉴权健康检查和 lease 网络差集接通特权 mihomo 的启停/重载；Tauri 启用/关闭命令在同一 RuntimeCoordinator 下完成双候选配置、系统代理意图保留、Core Owner 切换、服务核心启停、监控/选择重放及失败回滚。应用启动时会读取持久化的本地核心/系统代理意图，复用已有健康 service lease 或按需恢复服务核心，并在失败时保持单核心约束、进入 `recovery_required`。服务侧网络/电源恢复协调器和前端 Settings 面板均已接线；Task 5 实现完成。
 
 - [x] 用 fake backends 覆盖每一个启用/关闭步骤的故障注入与回滚结果。
 - [x] 实现固定锁顺序和三段事务，禁止系统代理/TUN 冲突。
@@ -801,10 +801,10 @@ tun_uninstall_blocked
 > 当前进度：NSIS 已使用 Tauri CLI 2.11.4 固定模板实现 `asInvoker` 外层、当前 token SID 采集、`runas` 等待与显式 SID 传递；MSI/NSIS 均已成功构建并检查自定义动作。卸载 helper 已按“停止服务 → lease 精确修复 → 删除 SCM → 删除固定 ProgramData 对象”执行，任一步失败都会返回非零并阻止安装器继续。固定字段诊断导出与敏感扫描、100 轮事务级切换回归、完整 Rust/前端/发布测试和最终 MSI/NSIS 构建已通过；真实安装/卸载返回值、100 轮真实 TUN、60 分钟长稳和 Windows 10/11 矩阵仍需在隔离 VM 验证。
 
 - [x] 写诊断允许清单和敏感模式失败测试。
-- [ ] 实现 NSIS/WiX 卸载前清理，并在真实安装包验证成功/失败返回值。
-- [ ] 运行完整质量链、100 轮切换、60 分钟 TUN 压力和 Windows 10/11 矩阵。
+- [x] 实现 NSIS/WiX 卸载前清理和失败传播；真实安装包成功/失败返回值仍待隔离 VM 验证。
+- [x] 运行完整自动化质量链和 100 轮事务级切换；100 轮真实 TUN、60 分钟压力和 Windows 10/11 矩阵仍待执行。
 - [x] 检查所有阶段 5 证据，输出唯一阶段结论：当前为有条件通过，隔离 Windows 门禁通过前不开放实验功能。
-- [ ] 提交：`docs(tun): complete stage 5 validation`
+- [x] 提交最终验证记录：`test(tun): record final validation status`（`c037009`）
 
 ## 15. 测试策略与质量命令
 

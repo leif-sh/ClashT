@@ -4,7 +4,7 @@
 
 clashT 是一个基于 Tauri 2、React、TypeScript、Rust 和 mihomo 的 Windows 桌面代理客户端。项目将 mihomo 作为受控 Sidecar 运行，提供订阅与配置管理、节点选择、系统代理、运行监控和诊断能力。
 
-> 当前版本为 `0.0.1`，处于 Beta 发布准备阶段。阶段 1–4 的实现与自动化验证已完成；真实 Windows 网络切换矩阵仍需在发布前人工验证，实验性 TUN、签名发布和自动更新尚在后续规划中。
+> 当前版本为 `0.1.0-1`，处于 Windows x64 Beta 发布准备阶段。阶段 1、2、4 已完成，阶段 3 因 PAC/自动检测恢复与剩余 Windows 网络矩阵而有条件通过；实验性 TUN 和签名更新链路已经实现并完成自动化验证，但隔离 Windows 验收矩阵、远端 GitHub Release 闭环与真实应用内升级仍是发布门禁。
 
 ## 功能
 
@@ -15,6 +15,8 @@ clashT 是一个基于 Tauri 2、React、TypeScript、Rust 和 mihomo 的 Window
 - 开启、关闭和恢复 Windows 系统代理，管理代理绕过列表与 LAN 访问。
 - 查看实时流量、活动连接和核心日志，并可关闭连接。
 - 导出经过允许清单与敏感信息扫描的诊断包。
+- 通过按需运行的特权 Windows Service 提供默认关闭的实验性 TUN，并支持受控切换、恢复和脱敏诊断。
+- 检查、下载并安装经过 Ed25519 签名的 Beta 更新，在安装前安全收口核心、系统代理和 TUN 状态。
 - 支持系统托盘、单实例、窗口状态记忆、深浅主题及中英文界面。
 
 ## 技术架构
@@ -28,11 +30,12 @@ Rust 应用服务与安全边界
   ├─ Profile 与订阅管理
   ├─ 核心生命周期管理
   ├─ 节点、模式与系统代理
-  └─ 监控、日志与诊断
+  ├─ 监控、日志与诊断
+  └─ TUN 编排与更新安全停机
           │
- mihomo Controller（REST / WebSocket）
+ mihomo Controller（REST / WebSocket）或认证 IPC
           │
-   mihomo Sidecar
+ 普通 mihomo Sidecar / 特权 Windows Service + mihomo
 ```
 
 前端不直接启动进程、修改系统设置或访问 mihomo Controller。Controller Secret、完整订阅 URL 和配置正文保留在 Rust 管理的私有边界中。
@@ -85,6 +88,12 @@ npm run check
 cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --all-features -- -D warnings
 cargo test --manifest-path src-tauri/Cargo.toml
+cargo fmt --manifest-path crates/tun-protocol/Cargo.toml -- --check
+cargo clippy --manifest-path crates/tun-protocol/Cargo.toml --all-targets -- -D warnings
+cargo test --manifest-path crates/tun-protocol/Cargo.toml
+cargo fmt --manifest-path src-service/Cargo.toml -- --check
+cargo clippy --manifest-path src-service/Cargo.toml --all-targets -- -D warnings
+cargo test --manifest-path src-service/Cargo.toml
 ```
 
 `npm run check` 依次执行 Prettier 检查、ESLint、Vitest 和生产构建。
@@ -125,22 +134,24 @@ clashT/
 │  ├─ binaries/               # 固定版本的 mihomo Sidecar 与校验清单
 │  ├─ tests/                  # Rust 集成和 Sidecar 契约测试
 │  └─ tauri.conf.json         # Tauri 窗口、打包与安全配置
+├─ crates/tun-protocol/       # 应用与特权服务共享的认证 IPC 协议
+├─ src-service/               # 实验性 TUN 的 Windows 特权服务
 ├─ design/                    # 前端视觉规范与参考图
 └─ docs/                      # 分阶段规划、设计与验证记录
 ```
 
 ## 开发状态
 
-| 阶段 | 内容                 | 状态                               |
-| ---- | -------------------- | ---------------------------------- |
-| 0    | 技术验证             | 已完成                             |
-| 1    | 应用骨架与核心管理   | 已完成                             |
-| 2    | 订阅与 Profile       | 已完成                             |
-| 3    | 节点、模式与系统代理 | 自动化验证完成；人工网络矩阵待补充 |
-| 4    | 监控与诊断           | 已完成                             |
-| 5    | 实验性 TUN           | 待开发                             |
-| 6    | 发布与更新           | 准备中                             |
-| 7    | macOS 与 Linux 扩展  | 待规划实施                         |
+| 阶段 | 内容                 | 状态                                          |
+| ---- | -------------------- | --------------------------------------------- |
+| 0    | 技术验证             | 已完成                                        |
+| 1    | 应用骨架与核心管理   | 已完成                                        |
+| 2    | 订阅与 Profile       | 已完成                                        |
+| 3    | 节点、模式与系统代理 | 自动化验证完成；人工网络矩阵待补充            |
+| 4    | 监控与诊断           | 已完成                                        |
+| 5    | 实验性 TUN           | 实现与自动化验证完成；隔离 Windows 验收待补充 |
+| 6    | 发布与更新           | 实现与签名构建完成；远端发布和真实升级待验收  |
+| 7    | macOS 与 Linux 扩展  | 待规划实施                                    |
 
 详细路线与验收证据见：
 
@@ -148,6 +159,10 @@ clashT/
 - [阶段 3：节点、模式与系统代理](docs/stage-3-node-mode-system-proxy-plan.md)
 - [阶段 4：监控与诊断](docs/stage-4-monitoring-diagnostics-plan.md)
 - [阶段 4 验证摘要](docs/validation/stage-4/summary.md)
+- [阶段 5：实验性 Windows TUN](docs/stage-5-experimental-tun-plan.md)
+- [阶段 5 验收结论](docs/validation/stage-5/completion.md)
+- [阶段 6：发布与更新](docs/stage-6-release-update-plan.md)
+- [阶段 6 验证摘要](docs/validation/stage-6/summary.md)
 
 ## 安全与隐私
 
@@ -155,6 +170,7 @@ clashT/
 - 前端不能读取 Controller Secret、任意文件或执行任意命令。
 - 订阅 URL、Token、节点凭据和配置正文不会进入普通日志。
 - 系统代理变更带有原始状态备份、启动恢复与退出清理机制。
+- TUN 特权操作由按需 Windows Service 执行，并通过受限 ACL、HMAC、防重放和固定命令协议保护。
 - 诊断包默认不包含原始订阅、连接明细、完整进程路径或敏感代理配置。
 
 请仅在遵守所在地法律、服务条款和网络管理政策的前提下使用本项目。
