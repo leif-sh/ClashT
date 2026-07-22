@@ -452,7 +452,7 @@ trait CoreAdapter {
 
 - 已完成共享认证协议、per-machine 服务安装与供应链清单、受控 TUN 配置物化，以及普通/服务核心唯一 owner。
 - 已提交启用/关闭故障注入事务核心、更新安装门禁和认证服务分派。
-- 认证服务 IPC 状态查询已接通；特权 mihomo 与网络 lease、恢复协调器、Settings 实验面板及 Windows 人工矩阵仍待完成。
+- 认证服务 IPC 与固定特权 mihomo 启停已接通，路由 lease 可在启动失败、停止和服务重启时精确回收；DNS/防火墙/适配器恢复协调器、Settings 实验面板及 Windows 人工矩阵仍待完成。
 
 验收标准：
 

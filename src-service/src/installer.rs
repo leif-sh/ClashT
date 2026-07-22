@@ -11,6 +11,48 @@ const MIHOMO_FILE_NAME: &str = "mihomo.exe";
 const MIHOMO_SIZE: u64 = 47_169_024;
 const MIHOMO_SHA256: &str = "77F8DEE03001916C2B7C28C3094690BC5F78F0E8C2187F1488073214417DC44D";
 
+#[cfg(windows)]
+pub fn verified_mihomo_current() -> Result<std::path::PathBuf, InstallerError> {
+    let service_executable =
+        std::env::current_exe().map_err(|_| InstallerError::UnsafeInstallPath)?;
+    let program_files = program_files_path()?;
+    validate_install_layout(&service_executable, &program_files)?;
+    let mihomo = service_executable.with_file_name(MIHOMO_FILE_NAME);
+    verify_asset(&mihomo, MIHOMO_SIZE, MIHOMO_SHA256)?;
+    Ok(mihomo)
+}
+
+#[cfg(windows)]
+fn program_files_path() -> Result<std::path::PathBuf, InstallerError> {
+    use windows_sys::Win32::{System::Com::CoTaskMemFree, UI::Shell};
+
+    let mut raw = std::ptr::null_mut();
+    let result = unsafe {
+        Shell::SHGetKnownFolderPath(
+            &Shell::FOLDERID_ProgramFiles,
+            0,
+            std::ptr::null_mut(),
+            &mut raw,
+        )
+    };
+    if result < 0 || raw.is_null() {
+        return Err(InstallerError::UnsafeInstallPath);
+    }
+    let mut length = 0;
+    while unsafe { *raw.add(length) } != 0 {
+        length += 1;
+    }
+    let path = std::path::PathBuf::from(String::from_utf16_lossy(unsafe {
+        std::slice::from_raw_parts(raw, length)
+    }));
+    unsafe { CoTaskMemFree(raw.cast()) };
+    if path.is_absolute() {
+        Ok(path)
+    } else {
+        Err(InstallerError::UnsafeInstallPath)
+    }
+}
+
 #[derive(Debug, Eq, Error, PartialEq)]
 pub enum InstallerError {
     #[error("the service executable is outside the fixed Program Files layout")]
@@ -148,9 +190,7 @@ fn install_current_with_user(
     crate::security::validate_registered_user_account_sid(registered_user_sid)
         .map_err(|_| InstallerError::Provisioning)?;
     let executable = std::env::current_exe().map_err(|_| InstallerError::UnsafeInstallPath)?;
-    let program_files = std::env::var_os("ProgramFiles")
-        .map(std::path::PathBuf::from)
-        .ok_or(InstallerError::UnsafeInstallPath)?;
+    let program_files = program_files_path()?;
     validate_install_layout(&executable, &program_files)?;
     let mihomo = executable.with_file_name(MIHOMO_FILE_NAME);
     verify_asset(&mihomo, MIHOMO_SIZE, MIHOMO_SHA256)?;
@@ -190,9 +230,7 @@ fn repair_current_with_user(
     crate::security::validate_registered_user_account_sid(registered_user_sid)
         .map_err(|_| InstallerError::Provisioning)?;
     let executable = std::env::current_exe().map_err(|_| InstallerError::UnsafeInstallPath)?;
-    let program_files = std::env::var_os("ProgramFiles")
-        .map(std::path::PathBuf::from)
-        .ok_or(InstallerError::UnsafeInstallPath)?;
+    let program_files = program_files_path()?;
     validate_install_layout(&executable, &program_files)?;
     verify_asset(
         &executable.with_file_name(MIHOMO_FILE_NAME),

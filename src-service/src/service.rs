@@ -133,7 +133,7 @@ fn run_service() -> windows_service::Result<()> {
     let (data_paths, registered_user_sid) =
         crate::provision::load_current_machine_identity().map_err(service_runtime_error)?;
     let ipc_secret = crate::secret::load(&data_paths.secret).map_err(service_runtime_error)?;
-    let mut request_handler = ServiceRequestHandler::default();
+    let mut request_handler = ServiceRequestHandler::new(&data_paths);
 
     lifecycle
         .transition(ServicePhase::Running)
@@ -164,6 +164,10 @@ fn run_service() -> windows_service::Result<()> {
         Duration::from_secs(15),
     ))?;
 
+    request_handler
+        .stop()
+        .map_err(|_| service_runtime_error("privileged core cleanup failed"))?;
+
     lifecycle
         .transition(ServicePhase::Stopped)
         .expect("stopping service must enter stopped");
@@ -183,26 +187,111 @@ fn service_runtime_error(error: impl std::fmt::Display) -> windows_service::Erro
 
 struct ServiceRequestHandler {
     phase: ServicePhase,
+    #[cfg(windows)]
+    runtime: Option<crate::runtime::PrivilegedCore>,
 }
 
 impl Default for ServiceRequestHandler {
     fn default() -> Self {
         Self {
             phase: ServicePhase::Stopped,
+            #[cfg(windows)]
+            runtime: None,
         }
     }
 }
 
 impl ServiceRequestHandler {
+    #[cfg(windows)]
+    fn new(paths: &crate::provision::ServiceDataPaths) -> Self {
+        match crate::runtime::PrivilegedCore::new(paths) {
+            Ok(runtime) => Self {
+                phase: ServicePhase::Stopped,
+                runtime: Some(runtime),
+            },
+            Err(_) => Self {
+                phase: ServicePhase::RecoveryRequired,
+                runtime: None,
+            },
+        }
+    }
+
     fn status(&self) -> ServiceStatus {
         ServiceStatus {
             protocol_version: PROTOCOL_VERSION,
             service_version: env!("CARGO_PKG_VERSION").to_owned(),
             core_version: "1.19.27".to_owned(),
             phase: self.phase.clone(),
-            active_lease: None,
+            active_lease: self.active_lease(),
             recovery_attempts: 0,
         }
+    }
+
+    fn active_lease(&self) -> Option<uuid::Uuid> {
+        #[cfg(windows)]
+        {
+            self.runtime
+                .as_ref()
+                .and_then(crate::runtime::PrivilegedCore::active_lease)
+        }
+        #[cfg(not(windows))]
+        {
+            None
+        }
+    }
+
+    #[cfg(windows)]
+    fn start(
+        &mut self,
+        config: &crate::core::ValidatedConfig,
+    ) -> Result<(), crate::runtime::PrivilegedCoreError> {
+        self.phase = ServicePhase::Starting;
+        let result = self
+            .runtime
+            .as_mut()
+            .ok_or(crate::runtime::PrivilegedCoreError::Network)
+            .and_then(|runtime| runtime.start(config).map(|_| ()));
+        self.phase = match &result {
+            Ok(()) => ServicePhase::Running,
+            Err(crate::runtime::PrivilegedCoreError::Network) => ServicePhase::RecoveryRequired,
+            Err(_) => ServicePhase::Stopped,
+        };
+        result
+    }
+
+    #[cfg(windows)]
+    fn reload(
+        &mut self,
+        config: &crate::core::ValidatedConfig,
+    ) -> Result<(), crate::runtime::PrivilegedCoreError> {
+        self.phase = ServicePhase::Reloading;
+        let result = self
+            .runtime
+            .as_mut()
+            .ok_or(crate::runtime::PrivilegedCoreError::Network)
+            .and_then(|runtime| runtime.reload(config).map(|_| ()));
+        self.phase = if result.is_ok() {
+            ServicePhase::Running
+        } else {
+            ServicePhase::RecoveryRequired
+        };
+        result
+    }
+
+    #[cfg(windows)]
+    fn stop(&mut self) -> Result<(), crate::runtime::PrivilegedCoreError> {
+        self.phase = ServicePhase::Stopping;
+        let result = self
+            .runtime
+            .as_mut()
+            .ok_or(crate::runtime::PrivilegedCoreError::Network)
+            .and_then(crate::runtime::PrivilegedCore::stop);
+        self.phase = if result.is_ok() {
+            ServicePhase::Stopped
+        } else {
+            ServicePhase::RecoveryRequired
+        };
+        result
     }
 }
 
@@ -210,6 +299,38 @@ impl TunRequestHandler for ServiceRequestHandler {
     fn handle(&mut self, request: ValidatedTunRequest) -> TunResponse {
         match request {
             ValidatedTunRequest::GetStatus => TunResponse::Status(self.status()),
+            #[cfg(windows)]
+            ValidatedTunRequest::StartTun(config) => match self.start(&config) {
+                Ok(()) => TunResponse::Completed(self.status()),
+                Err(_) => TunResponse::Rejected {
+                    code: if self.phase == ServicePhase::RecoveryRequired {
+                        ServiceErrorCode::RecoveryRequired
+                    } else {
+                        ServiceErrorCode::CoreStartFailed
+                    },
+                },
+            },
+            #[cfg(windows)]
+            ValidatedTunRequest::ReloadTun(config) => match self.reload(&config) {
+                Ok(()) => TunResponse::Completed(self.status()),
+                Err(_) => TunResponse::Rejected {
+                    code: ServiceErrorCode::RecoveryRequired,
+                },
+            },
+            #[cfg(windows)]
+            ValidatedTunRequest::StopTun { .. } | ValidatedTunRequest::PrepareServiceUpgrade => {
+                match self.stop() {
+                    Ok(()) => TunResponse::Completed(self.status()),
+                    Err(_) => TunResponse::Rejected {
+                        code: ServiceErrorCode::NetworkCleanupFailed,
+                    },
+                }
+            }
+            #[cfg(windows)]
+            ValidatedTunRequest::RepairNetworkState if self.phase == ServicePhase::Stopped => {
+                TunResponse::Completed(self.status())
+            }
+            #[cfg(not(windows))]
             ValidatedTunRequest::StopTun { .. }
             | ValidatedTunRequest::RepairNetworkState
             | ValidatedTunRequest::PrepareServiceUpgrade
@@ -217,11 +338,17 @@ impl TunRequestHandler for ServiceRequestHandler {
             {
                 TunResponse::Completed(self.status())
             }
+            #[cfg(not(windows))]
             ValidatedTunRequest::StartTun(_) | ValidatedTunRequest::ReloadTun(_) => {
                 TunResponse::Rejected {
                     code: ServiceErrorCode::CoreStartFailed,
                 }
             }
+            #[cfg(windows)]
+            ValidatedTunRequest::RepairNetworkState => TunResponse::Rejected {
+                code: ServiceErrorCode::RecoveryRequired,
+            },
+            #[cfg(not(windows))]
             ValidatedTunRequest::StopTun { .. }
             | ValidatedTunRequest::RepairNetworkState
             | ValidatedTunRequest::PrepareServiceUpgrade => TunResponse::Rejected {
@@ -392,7 +519,7 @@ mod tests {
         assert_eq!(
             handler.handle(ValidatedTunRequest::StartTun(config)),
             TunResponse::Rejected {
-                code: ServiceErrorCode::CoreStartFailed,
+                code: ServiceErrorCode::RecoveryRequired,
             }
         );
     }

@@ -1,0 +1,414 @@
+#[cfg(windows)]
+mod windows_runtime {
+    use std::{
+        collections::BTreeSet,
+        fs::OpenOptions,
+        io::{Read, Write},
+        net::{SocketAddr, TcpStream},
+        path::{Path, PathBuf},
+        process::{Child, Command, Stdio},
+        thread,
+        time::{Duration, Instant},
+    };
+
+    use thiserror::Error;
+    use uuid::Uuid;
+
+    use crate::{
+        core::ValidatedConfig,
+        ledger::{LeaseLedger, LeasePhase, NetworkLease},
+        network::{created_objects, delete_windows_managed_routes, snapshot_windows_routes},
+        provision::ServiceDataPaths,
+    };
+
+    const HEALTH_TIMEOUT: Duration = Duration::from_secs(10);
+    const STOP_TIMEOUT: Duration = Duration::from_secs(5);
+
+    #[derive(Debug, Error)]
+    pub enum PrivilegedCoreError {
+        #[error("the fixed privileged core asset is unavailable")]
+        Asset,
+        #[error("the privileged core configuration could not be committed")]
+        Config,
+        #[error("the privileged core process could not be started")]
+        Start,
+        #[error("the privileged core process could not be stopped")]
+        Stop,
+        #[error("the privileged core did not become healthy")]
+        Health,
+        #[error("the managed network state could not be recovered")]
+        Network,
+        #[error("a privileged core is already active")]
+        AlreadyRunning,
+    }
+
+    pub struct PrivilegedCore {
+        mihomo: PathBuf,
+        runtime_dir: PathBuf,
+        config_path: PathBuf,
+        log_path: PathBuf,
+        ledger: LeaseLedger,
+        active: Option<ActiveCore>,
+    }
+
+    struct ActiveCore {
+        child: Child,
+        job: ProcessJob,
+        lease: NetworkLease,
+    }
+
+    impl PrivilegedCore {
+        pub fn new(paths: &ServiceDataPaths) -> Result<Self, PrivilegedCoreError> {
+            let mihomo = crate::installer::verified_mihomo_current()
+                .map_err(|_| PrivilegedCoreError::Asset)?;
+            let ledger = LeaseLedger::new(paths.state.join("network-lease.json"));
+            if let Some(stale) = ledger.load().map_err(|_| PrivilegedCoreError::Network)? {
+                delete_windows_managed_routes(&stale.managed_objects)
+                    .map_err(|_| PrivilegedCoreError::Network)?;
+                ledger
+                    .clear(stale.lease_id)
+                    .map_err(|_| PrivilegedCoreError::Network)?;
+            }
+            Ok(Self {
+                mihomo,
+                runtime_dir: paths.runtime.clone(),
+                config_path: paths.runtime.join("tun-active.yaml"),
+                log_path: paths.logs.join("mihomo-tun.log"),
+                ledger,
+                active: None,
+            })
+        }
+
+        pub fn active_lease(&self) -> Option<Uuid> {
+            self.active.as_ref().map(|active| active.lease.lease_id)
+        }
+
+        pub fn start(&mut self, config: &ValidatedConfig) -> Result<Uuid, PrivilegedCoreError> {
+            if self.active.is_some() {
+                return Err(PrivilegedCoreError::AlreadyRunning);
+            }
+            let controller_secret = controller_secret(config)?;
+            commit_config(&self.config_path, &config.bytes)?;
+            let routes_before =
+                snapshot_windows_routes().map_err(|_| PrivilegedCoreError::Network)?;
+            let log = OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&self.log_path)
+                .map_err(|_| PrivilegedCoreError::Start)?;
+            let error_log = log.try_clone().map_err(|_| PrivilegedCoreError::Start)?;
+            let mut child = Command::new(&self.mihomo)
+                .args(["-d"])
+                .arg(&self.runtime_dir)
+                .args(["-f"])
+                .arg(&self.config_path)
+                .stdin(Stdio::null())
+                .stdout(Stdio::from(log))
+                .stderr(Stdio::from(error_log))
+                .spawn()
+                .map_err(|_| PrivilegedCoreError::Start)?;
+            let job = match ProcessJob::attach(child.id()) {
+                Ok(job) => job,
+                Err(error) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(error);
+                }
+            };
+            let lease_id = Uuid::new_v4();
+            let mut lease = NetworkLease {
+                lease_id,
+                core_pid: child.id(),
+                phase: LeasePhase::Preparing,
+                recovery_attempts: 0,
+                managed_objects: BTreeSet::new(),
+            };
+            if self.ledger.store(&lease).is_err() {
+                let _ = self.rollback_start(&mut child, job, lease_id, &routes_before);
+                return Err(PrivilegedCoreError::Network);
+            }
+            if wait_until_healthy(&mut child, &controller_secret).is_err() {
+                return match self.rollback_start(&mut child, job, lease_id, &routes_before) {
+                    Ok(()) => Err(PrivilegedCoreError::Health),
+                    Err(error) => Err(error),
+                };
+            }
+            let routes_after = match snapshot_windows_routes() {
+                Ok(routes) => routes,
+                Err(_) => {
+                    let _ = self.rollback_start(&mut child, job, lease_id, &routes_before);
+                    return Err(PrivilegedCoreError::Network);
+                }
+            };
+            lease.managed_objects = match created_objects(&routes_before, &routes_after) {
+                Ok(objects) => objects,
+                Err(_) => {
+                    let _ = self.rollback_start(&mut child, job, lease_id, &routes_before);
+                    return Err(PrivilegedCoreError::Network);
+                }
+            };
+            lease.phase = LeasePhase::Active;
+            if self.ledger.store(&lease).is_err() {
+                let _ = self.rollback_start(&mut child, job, lease_id, &routes_before);
+                return Err(PrivilegedCoreError::Network);
+            }
+            self.active = Some(ActiveCore { child, job, lease });
+            Ok(lease_id)
+        }
+
+        pub fn stop(&mut self) -> Result<(), PrivilegedCoreError> {
+            let Some(mut active) = self.active.take() else {
+                return Ok(());
+            };
+            active.lease.phase = LeasePhase::Cleaning;
+            if self.ledger.store(&active.lease).is_err() {
+                self.active = Some(active);
+                return Err(PrivilegedCoreError::Network);
+            }
+            drop(active.job);
+            wait_for_exit(&mut active.child)?;
+            delete_windows_managed_routes(&active.lease.managed_objects)
+                .map_err(|_| PrivilegedCoreError::Network)?;
+            self.ledger
+                .clear(active.lease.lease_id)
+                .map_err(|_| PrivilegedCoreError::Network)?;
+            Ok(())
+        }
+
+        pub fn reload(&mut self, config: &ValidatedConfig) -> Result<Uuid, PrivilegedCoreError> {
+            self.stop()?;
+            self.start(config)
+        }
+
+        fn rollback_start(
+            &self,
+            child: &mut Child,
+            job: ProcessJob,
+            lease_id: Uuid,
+            routes_before: &BTreeSet<crate::network::NetworkObjectId>,
+        ) -> Result<(), PrivilegedCoreError> {
+            drop(job);
+            wait_for_exit(child)?;
+            let routes_after =
+                snapshot_windows_routes().map_err(|_| PrivilegedCoreError::Network)?;
+            let managed = created_objects(routes_before, &routes_after)
+                .map_err(|_| PrivilegedCoreError::Network)?;
+            delete_windows_managed_routes(&managed).map_err(|_| PrivilegedCoreError::Network)?;
+            self.ledger
+                .clear(lease_id)
+                .map_err(|_| PrivilegedCoreError::Network)
+        }
+    }
+
+    fn controller_secret(config: &ValidatedConfig) -> Result<String, PrivilegedCoreError> {
+        let value: serde_yaml_ng::Value =
+            serde_yaml_ng::from_slice(&config.bytes).map_err(|_| PrivilegedCoreError::Config)?;
+        value["secret"]
+            .as_str()
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned)
+            .ok_or(PrivilegedCoreError::Config)
+    }
+
+    fn commit_config(path: &Path, bytes: &[u8]) -> Result<(), PrivilegedCoreError> {
+        let temp = path.with_extension(format!("{}.tmp", Uuid::new_v4()));
+        let result = (|| {
+            let mut file = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&temp)
+                .map_err(|_| PrivilegedCoreError::Config)?;
+            file.write_all(bytes)
+                .map_err(|_| PrivilegedCoreError::Config)?;
+            file.sync_all().map_err(|_| PrivilegedCoreError::Config)?;
+            drop(file);
+            atomic_replace(&temp, path)
+        })();
+        if result.is_err() {
+            let _ = std::fs::remove_file(temp);
+        }
+        result
+    }
+
+    fn atomic_replace(source: &Path, destination: &Path) -> Result<(), PrivilegedCoreError> {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Storage::FileSystem::{
+            MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
+        };
+
+        let source: Vec<u16> = source.as_os_str().encode_wide().chain(Some(0)).collect();
+        let destination: Vec<u16> = destination
+            .as_os_str()
+            .encode_wide()
+            .chain(Some(0))
+            .collect();
+        if unsafe {
+            MoveFileExW(
+                source.as_ptr(),
+                destination.as_ptr(),
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+            )
+        } == 0
+        {
+            Err(PrivilegedCoreError::Config)
+        } else {
+            Ok(())
+        }
+    }
+
+    fn wait_until_healthy(child: &mut Child, secret: &str) -> Result<(), PrivilegedCoreError> {
+        let deadline = Instant::now() + HEALTH_TIMEOUT;
+        while Instant::now() < deadline {
+            if child
+                .try_wait()
+                .map_err(|_| PrivilegedCoreError::Start)?
+                .is_some()
+            {
+                return Err(PrivilegedCoreError::Health);
+            }
+            if controller_health(secret).is_ok() {
+                return Ok(());
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        Err(PrivilegedCoreError::Health)
+    }
+
+    fn controller_health(secret: &str) -> Result<(), PrivilegedCoreError> {
+        let address: SocketAddr = "127.0.0.1:9090".parse().expect("fixed controller address");
+        let mut stream = TcpStream::connect_timeout(&address, Duration::from_millis(250))
+            .map_err(|_| PrivilegedCoreError::Health)?;
+        stream
+            .set_read_timeout(Some(Duration::from_millis(250)))
+            .map_err(|_| PrivilegedCoreError::Health)?;
+        let request = format!(
+            "GET /version HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer {secret}\r\nConnection: close\r\n\r\n"
+        );
+        stream
+            .write_all(request.as_bytes())
+            .map_err(|_| PrivilegedCoreError::Health)?;
+        let mut response = [0_u8; 128];
+        let read = stream
+            .read(&mut response)
+            .map_err(|_| PrivilegedCoreError::Health)?;
+        if response[..read].starts_with(b"HTTP/1.1 200") {
+            Ok(())
+        } else {
+            Err(PrivilegedCoreError::Health)
+        }
+    }
+
+    fn wait_for_exit(child: &mut Child) -> Result<(), PrivilegedCoreError> {
+        let deadline = Instant::now() + STOP_TIMEOUT;
+        while Instant::now() < deadline {
+            if child
+                .try_wait()
+                .map_err(|_| PrivilegedCoreError::Stop)?
+                .is_some()
+            {
+                return Ok(());
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        let _ = child.kill();
+        child.wait().map_err(|_| PrivilegedCoreError::Stop)?;
+        Ok(())
+    }
+
+    struct ProcessJob {
+        handle: windows_sys::Win32::Foundation::HANDLE,
+    }
+
+    impl ProcessJob {
+        fn attach(pid: u32) -> Result<Self, PrivilegedCoreError> {
+            use std::{ffi::c_void, mem::size_of};
+            use windows_sys::Win32::{
+                Foundation::CloseHandle,
+                System::{
+                    JobObjects::{
+                        AssignProcessToJobObject, CreateJobObjectW,
+                        JobObjectExtendedLimitInformation, SetInformationJobObject,
+                        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+                    },
+                    Threading::{OpenProcess, PROCESS_SET_QUOTA, PROCESS_TERMINATE},
+                },
+            };
+
+            let handle = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+            if handle.is_null() {
+                return Err(PrivilegedCoreError::Start);
+            }
+            let job = Self { handle };
+            let mut information: JOBOBJECT_EXTENDED_LIMIT_INFORMATION =
+                unsafe { std::mem::zeroed() };
+            information.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            if unsafe {
+                SetInformationJobObject(
+                    handle,
+                    JobObjectExtendedLimitInformation,
+                    (&information as *const JOBOBJECT_EXTENDED_LIMIT_INFORMATION).cast::<c_void>(),
+                    size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+                )
+            } == 0
+            {
+                return Err(PrivilegedCoreError::Start);
+            }
+            let process = unsafe { OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, 0, pid) };
+            if process.is_null() {
+                return Err(PrivilegedCoreError::Start);
+            }
+            let assigned = unsafe { AssignProcessToJobObject(handle, process) };
+            unsafe { CloseHandle(process) };
+            if assigned == 0 {
+                return Err(PrivilegedCoreError::Start);
+            }
+            Ok(job)
+        }
+    }
+
+    impl Drop for ProcessJob {
+        fn drop(&mut self) {
+            unsafe { windows_sys::Win32::Foundation::CloseHandle(self.handle) };
+        }
+    }
+
+    impl Drop for PrivilegedCore {
+        fn drop(&mut self) {
+            let _ = self.stop();
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use sha2::{Digest, Sha256};
+
+        use super::{commit_config, controller_secret};
+
+        #[test]
+        fn controller_secret_is_read_only_from_the_hardened_config() {
+            let source = b"secret: fixed-controller\nrules: [MATCH,DIRECT]\n";
+            let config =
+                crate::core::harden_tun_config(source, Sha256::digest(source).into()).unwrap();
+            assert_eq!(controller_secret(&config).unwrap(), "fixed-controller");
+        }
+
+        #[test]
+        fn config_commit_atomically_replaces_the_previous_candidate() {
+            let root = tempfile::tempdir().unwrap();
+            let path = root.path().join("tun-active.yaml");
+            commit_config(&path, b"first").unwrap();
+            commit_config(&path, b"second").unwrap();
+            assert_eq!(std::fs::read(&path).unwrap(), b"second");
+            assert_eq!(
+                std::fs::read_dir(root.path())
+                    .unwrap()
+                    .filter_map(Result::ok)
+                    .count(),
+                1
+            );
+        }
+    }
+}
+
+#[cfg(windows)]
+pub use windows_runtime::{PrivilegedCore, PrivilegedCoreError};

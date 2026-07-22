@@ -724,7 +724,7 @@ tun_uninstall_blocked
 - Produces: TUN commands/events/errors、atomic transition snapshot、update-safe shutdown
 - Consumes: RuntimeCoordinator、CoreManager、SystemProxyService、scheduler、monitoring、diagnostics
 
-> 当前进度：故障注入事务核心、更新安装门禁、认证服务分派，以及系统代理启用的固定协调锁序和 TUN owner/phase 冲突门禁已提交；Windows 服务现已加载受保护身份与 Secret、持续监听本机命名管道，Tauri 客户端也已接入真实认证传输和状态查询。特权 mihomo 启停、真实启用/关闭命令、网络恢复协调器与前端接线尚未完成，因此 Task 5 仍为实施中。
+> 当前进度：故障注入事务核心、更新安装门禁、认证服务分派，以及系统代理启用的固定协调锁序和 TUN owner/phase 冲突门禁已提交；Windows 服务现已加载受保护身份与 Secret、持续监听本机命名管道，Tauri 客户端也已接入真实认证传输和状态查询。服务端已用固定 Program Files 资产、Job Object、Controller 鉴权健康检查和 lease 路由差集接通特权 mihomo 的启停/重载；Tauri 真实启用/关闭编排、完整网络恢复协调器与前端接线尚未完成，因此 Task 5 仍为实施中。
 
 - [x] 用 fake backends 覆盖每一个启用/关闭步骤的故障注入与回滚结果。
 - [ ] 实现固定锁顺序和三段事务，禁止系统代理/TUN 冲突。
@@ -748,7 +748,7 @@ tun_uninstall_blocked
 - Produces: lease-scoped inventory、PowerEvent/network reconcile、`RepairNetworkState`
 - Consumes: IP Helper/Firewall/adapter APIs and SCM controls
 
-> 当前进度：已实现固定上限的稳定网络对象身份、before/after 差集与精确 cleanup 交集，以及带 schema、SHA-256、同目录 flush/原子替换、reparse/硬链接拒绝和 lease ID 门禁的账本基础；2 秒去抖、1/3/10 秒三次恢复、尝试次数持久化门禁和耗尽后停止/清理状态机也已完成故障注入测试。Windows IP Helper 路由适配器已接入稳定 LUID、完整身份交集和逐条精确删除；DNS、防火墙、适配器枚举/删除与服务运行循环尚未接入。
+> 当前进度：已实现固定上限的稳定网络对象身份、before/after 差集与精确 cleanup 交集，以及带 schema、SHA-256、同目录 flush/原子替换、reparse/硬链接拒绝和 lease ID 门禁的账本基础；2 秒去抖、1/3/10 秒三次恢复、尝试次数持久化门禁和耗尽后停止/清理状态机也已完成故障注入测试。Windows IP Helper 路由适配器已接入稳定 LUID、完整身份交集和逐条精确删除，服务启动/停止及旧 lease 启动恢复已使用该路由账本；DNS、防火墙、适配器枚举/删除与网络/电源通知仍未接入。
 
 - [ ] 写账本损坏、重复停止、未知对象、外部路由变化和崩溃恢复测试。
 - [ ] 实现前后快照 diff、稳定对象 ID、原子账本和仅受管对象修复。
