@@ -1,13 +1,27 @@
 fn main() {
-    let exit_code = match std::env::args().nth(1).as_deref() {
+    let arguments: Vec<_> = std::env::args().skip(1).collect();
+    let exit_code = match arguments
+        .iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .as_slice()
+    {
         #[cfg(windows)]
-        Some("service") => clasht_service::service::run_dispatcher().map_or(1, |()| 0),
+        ["service"] => clasht_service::service::run_dispatcher().map_or(1, |()| 0),
         #[cfg(windows)]
-        Some("install") => clasht_service::installer::install_current().map_or(1, |()| 0),
+        ["install"] => clasht_service::installer::install_current().map_or(1, |()| 0),
         #[cfg(windows)]
-        Some("upgrade" | "repair") => clasht_service::installer::repair_current().map_or(1, |()| 0),
+        ["install", "--registered-user-sid", sid] => {
+            clasht_service::installer::install_current_for_user(sid).map_or(1, |()| 0)
+        }
         #[cfg(windows)]
-        Some("uninstall") => clasht_service::installer::uninstall_current().map_or(1, |()| 0),
+        ["upgrade" | "repair"] => clasht_service::installer::repair_current().map_or(1, |()| 0),
+        #[cfg(windows)]
+        ["upgrade" | "repair", "--registered-user-sid", sid] => {
+            clasht_service::installer::repair_current_for_user(sid).map_or(1, |()| 0)
+        }
+        #[cfg(windows)]
+        ["uninstall"] => clasht_service::installer::uninstall_current().map_or(1, |()| 0),
         _ => 2,
     };
     std::process::exit(exit_code);

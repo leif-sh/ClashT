@@ -45,6 +45,39 @@ pub struct ServiceDataPaths {
     pub secret: PathBuf,
 }
 
+pub struct ProvisionReceipt {
+    paths: ServiceDataPaths,
+    created_files: Vec<PathBuf>,
+    created_directories: Vec<PathBuf>,
+}
+
+impl ProvisionReceipt {
+    pub fn commit(self) -> ServiceDataPaths {
+        self.paths
+    }
+
+    #[cfg(windows)]
+    pub fn rollback(self) -> Result<(), ProvisionError> {
+        let mut storage = WindowsProvisionStorage;
+        for path in self.created_files.iter().rev() {
+            storage.remove_file(path);
+        }
+        for path in self.created_directories.iter().rev() {
+            storage.remove_directory(path);
+        }
+        for path in self
+            .created_files
+            .iter()
+            .chain(self.created_directories.iter())
+        {
+            if storage.path_kind(path)?.is_some() {
+                return Err(ProvisionError::Storage);
+            }
+        }
+        Ok(())
+    }
+}
+
 impl ServiceDataPaths {
     pub fn from_program_data(program_data: &Path) -> Result<Self, ProvisionError> {
         if !program_data.is_absolute() {
@@ -80,30 +113,14 @@ trait ProvisionStorage {
     fn remove_directory(&mut self, path: &Path);
 }
 
-pub(crate) fn provision_at(
-    program_data: &Path,
-    registered_user_sid: &str,
-    service_sid: &str,
-) -> Result<ServiceDataPaths, ProvisionError> {
-    let paths = ServiceDataPaths::from_program_data(program_data)?;
-    #[cfg(windows)]
-    {
-        let mut storage = WindowsProvisionStorage;
-        provision_with_storage(&mut storage, paths, registered_user_sid, service_sid)
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = (registered_user_sid, service_sid);
-        Err(ProvisionError::Storage)
-    }
-}
-
 #[cfg(windows)]
 pub fn provision_current_machine(
     registered_user_sid: &str,
     service_sid: &str,
-) -> Result<ServiceDataPaths, ProvisionError> {
-    provision_at(&program_data_path()?, registered_user_sid, service_sid)
+) -> Result<ProvisionReceipt, ProvisionError> {
+    let paths = ServiceDataPaths::from_program_data(&program_data_path()?)?;
+    let mut storage = WindowsProvisionStorage;
+    provision_with_storage(&mut storage, paths, registered_user_sid, service_sid)
 }
 
 #[cfg(windows)]
@@ -181,7 +198,7 @@ fn provision_with_storage(
     paths: ServiceDataPaths,
     registered_user_sid: &str,
     service_sid: &str,
-) -> Result<ServiceDataPaths, ProvisionError> {
+) -> Result<ProvisionReceipt, ProvisionError> {
     let policy = service_data_sddl(registered_user_sid, service_sid)?;
     preflight_existing(storage, &paths, registered_user_sid)?;
     let mut created_files = Vec::new();
@@ -229,7 +246,11 @@ fn provision_with_storage(
             |bytes| bytes.len() == MAC_BYTES,
             ProvisionError::InvalidSecret,
         )?;
-        Ok(paths.clone())
+        Ok(ProvisionReceipt {
+            paths: paths.clone(),
+            created_files: created_files.clone(),
+            created_directories: created_directories.clone(),
+        })
     })();
 
     if result.is_err() {
@@ -673,6 +694,7 @@ mod tests {
             "S-1-5-21-100-200-300-1001",
             "S-1-5-80-1-2-3-4-5",
         )
+        .map(ProvisionReceipt::commit)
     }
 
     #[test]

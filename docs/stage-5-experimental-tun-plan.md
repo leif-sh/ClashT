@@ -658,7 +658,9 @@ tun_uninstall_blocked
 
 - [x] 固定登记用户、Restricted service SID、目录、私有文件和 Secret 的受保护 DACL 契约，并拒绝服务、内置组和 well-known SID 冒充登记用户。
 - [x] 实现固定 KnownFolder 布局、`service.json`/32 字节 Secret、reparse/硬链接拒绝、幂等 repair 和仅回滚本次新建对象的 ProgramData 配置事务。
-- [ ] MSI 通过 `UserSID`、NSIS 通过提权前 bootstrap 显式传入登记 SID；helper 原子配置 ProgramData/Secret，失败只回滚本次创建对象。
+- [x] helper 在 SCM Restricted SID 配置后解析固定 service SID；MSI 通过 `UserSID` 显式配置 ProgramData，repair 版本提交失败时回滚本次新建对象。
+- [ ] NSIS 通过提权前 bootstrap 显式传入登记 SID；在此之前裸 helper 命令必须失败并触发安装回滚，不得从提权令牌猜测身份。
+- [ ] MSI 后续步骤失败时使用专用 rollback receipt 清理首次安装数据；不得用尚未完成网络清理的全量 uninstall 冒充安全回滚。
 
 ### Task 3: 实现配置物化与服务端二次验证
 

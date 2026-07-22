@@ -28,9 +28,10 @@
     <CustomAction
       Id="ClashTInstallTunService"
       Directory="INSTALLDIR"
-      ExeCommand="&quot;[INSTALLDIR]clasht-service.exe&quot; repair"
+      ExeCommand="&quot;[INSTALLDIR]clasht-service.exe&quot; repair --registered-user-sid &quot;[UserSID]&quot;"
       Execute="deferred"
       Impersonate="no"
+      HideTarget="yes"
       Return="check"
     />
     <CustomAction

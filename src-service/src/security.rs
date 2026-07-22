@@ -3,6 +3,7 @@ use thiserror::Error;
 use clasht_tun_protocol::PIPE_NAME;
 
 pub const PIPE_REJECT_REMOTE_CLIENTS_FLAG: u32 = 0x0000_0008;
+pub const TUN_SERVICE_NAME: &str = "clashTService";
 
 #[derive(Debug, Eq, Error, PartialEq)]
 pub enum SecurityError {
@@ -80,6 +81,135 @@ pub fn service_data_sddl(
         identity_file: format!("D:P{private_file_control}"),
         secret_file: format!("D:P{private_file_control}(A;;GR;;;{user_sid})"),
     })
+}
+
+#[cfg(windows)]
+pub fn resolve_service_sid(service_name: &str) -> Result<String, SecurityError> {
+    if service_name != TUN_SERVICE_NAME {
+        return Err(SecurityError::InvalidServiceSid);
+    }
+    let sid = lookup_account_sid(&format!(r"NT SERVICE\{service_name}"))?;
+    validate_service_sid(&sid)?;
+    Ok(sid)
+}
+
+#[cfg(windows)]
+pub fn validate_registered_user_account_sid(user_sid: &str) -> Result<(), SecurityError> {
+    use windows_sys::Win32::{
+        Foundation::{GetLastError, ERROR_INSUFFICIENT_BUFFER},
+        Security::{Authorization, IsValidSid, LookupAccountSidW, SidTypeUser, SID_NAME_USE},
+    };
+
+    validate_registered_user_sid(user_sid)?;
+    let user_sid: Vec<u16> = user_sid.encode_utf16().chain(Some(0)).collect();
+    let mut sid = std::ptr::null_mut();
+    if unsafe { Authorization::ConvertStringSidToSidW(user_sid.as_ptr(), &mut sid) } == 0
+        || sid.is_null()
+        || unsafe { IsValidSid(sid) } == 0
+    {
+        return Err(SecurityError::Windows(unsafe { GetLastError() }));
+    }
+    let sid_guard = LocalDescriptor(sid.cast());
+    let mut account_chars = 0;
+    let mut domain_chars = 0;
+    let mut sid_use: SID_NAME_USE = 0;
+    unsafe {
+        LookupAccountSidW(
+            std::ptr::null(),
+            sid_guard.0,
+            std::ptr::null_mut(),
+            &mut account_chars,
+            std::ptr::null_mut(),
+            &mut domain_chars,
+            &mut sid_use,
+        );
+    }
+    let first_error = unsafe { GetLastError() };
+    if first_error != ERROR_INSUFFICIENT_BUFFER || account_chars == 0 {
+        return Err(SecurityError::Windows(first_error));
+    }
+    let mut account = vec![0_u16; account_chars as usize];
+    let mut domain = vec![0_u16; domain_chars as usize];
+    if unsafe {
+        LookupAccountSidW(
+            std::ptr::null(),
+            sid_guard.0,
+            account.as_mut_ptr(),
+            &mut account_chars,
+            domain.as_mut_ptr(),
+            &mut domain_chars,
+            &mut sid_use,
+        )
+    } == 0
+    {
+        return Err(SecurityError::Windows(unsafe { GetLastError() }));
+    }
+    if sid_use != SidTypeUser {
+        return Err(SecurityError::InvalidUserSid);
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn lookup_account_sid(account_name: &str) -> Result<String, SecurityError> {
+    use windows_sys::Win32::{
+        Foundation::{GetLastError, ERROR_INSUFFICIENT_BUFFER},
+        Security::{Authorization, IsValidSid, LookupAccountNameW, SID_NAME_USE},
+    };
+
+    let account_name: Vec<u16> = account_name.encode_utf16().chain(Some(0)).collect();
+    let mut sid_bytes = 0;
+    let mut domain_chars = 0;
+    let mut sid_use: SID_NAME_USE = 0;
+    unsafe {
+        LookupAccountNameW(
+            std::ptr::null(),
+            account_name.as_ptr(),
+            std::ptr::null_mut(),
+            &mut sid_bytes,
+            std::ptr::null_mut(),
+            &mut domain_chars,
+            &mut sid_use,
+        );
+    }
+    let first_error = unsafe { GetLastError() };
+    if first_error != ERROR_INSUFFICIENT_BUFFER || sid_bytes == 0 {
+        return Err(SecurityError::Windows(first_error));
+    }
+    let mut sid = vec![0_u8; sid_bytes as usize];
+    let mut domain = vec![0_u16; domain_chars as usize];
+    if unsafe {
+        LookupAccountNameW(
+            std::ptr::null(),
+            account_name.as_ptr(),
+            sid.as_mut_ptr().cast(),
+            &mut sid_bytes,
+            domain.as_mut_ptr(),
+            &mut domain_chars,
+            &mut sid_use,
+        )
+    } == 0
+        || unsafe { IsValidSid(sid.as_mut_ptr().cast()) } == 0
+    {
+        return Err(SecurityError::Windows(unsafe { GetLastError() }));
+    }
+    let mut sid_string = std::ptr::null_mut();
+    if unsafe { Authorization::ConvertSidToStringSidW(sid.as_mut_ptr().cast(), &mut sid_string) }
+        == 0
+        || sid_string.is_null()
+    {
+        return Err(SecurityError::Windows(unsafe { GetLastError() }));
+    }
+    let mut length = 0;
+    while unsafe { *sid_string.add(length) } != 0 {
+        length += 1;
+    }
+    let result =
+        String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(sid_string, length) });
+    unsafe {
+        windows_sys::Win32::Foundation::LocalFree(sid_string.cast());
+    }
+    Ok(result)
 }
 
 #[cfg(windows)]
@@ -278,5 +408,14 @@ mod tests {
                 LocalFree(converted);
             }
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_account_lookup_returns_a_canonical_system_sid() {
+        assert_eq!(
+            super::lookup_account_sid(r"NT AUTHORITY\SYSTEM").unwrap(),
+            "S-1-5-18"
+        );
     }
 }

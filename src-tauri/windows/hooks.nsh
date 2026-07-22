@@ -1,5 +1,6 @@
 !macro NSIS_HOOK_POSTINSTALL
-  ; repair 同时覆盖首次注册和升级，非零退出码会阻止客户端在无匹配服务时完成安装。
+  ; 当前模板在 hook 前已经提权，无法安全恢复 over-the-shoulder UAC 前的用户 SID。
+  ; 裸 repair 必须稳定失败并回滚；提权前 bootstrap 接入后再传入显式 SID。
   ExecWait '"$INSTDIR\clasht-service.exe" repair' $0
   ${If} $0 != 0
     ; NSIS 没有 MSI 事务；调用刚生成的静默卸载器撤销文件、注册表、快捷方式和服务，避免留下半安装客户端。

@@ -129,12 +129,20 @@ export function validateTunInstallerConfig({
       throw new Error(`NSIS failure contract is missing: ${required}`);
     }
   }
+  if (hookSource.includes("--registered-user-sid")) {
+    throw new Error(
+      "NSIS hooks must not derive a registered SID after elevation",
+    );
+  }
   for (const required of [
     'Id="ClashTInstallTunService"',
     'Id="ClashTRollbackTunService"',
     'Id="ClashTUninstallTunService"',
     'Execute="rollback"',
     'Return="check"',
+    "--registered-user-sid",
+    "[UserSID]",
+    'HideTarget="yes"',
   ]) {
     if (!wixSource.includes(required)) {
       throw new Error(`MSI rollback contract is missing: ${required}`);

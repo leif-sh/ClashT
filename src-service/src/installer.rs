@@ -3,7 +3,7 @@ use std::{fs::File, io::Read, path::Path};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 
-pub const SERVICE_NAME: &str = "clashTService";
+pub const SERVICE_NAME: &str = crate::security::TUN_SERVICE_NAME;
 pub const SERVICE_DISPLAY_NAME: &str = "clashT Experimental TUN Service";
 const INSTALL_DIRECTORY_NAME: &str = "clashT";
 const SERVICE_FILE_NAME: &str = "clasht-service.exe";
@@ -23,29 +23,40 @@ pub enum InstallerError {
     AssetHashMismatch,
     #[error("Windows service installation failed: {0}")]
     Backend(String),
+    #[error("privileged service data provisioning failed")]
+    Provisioning,
+    #[error("a registered user SID is required for service installation")]
+    MissingRegisteredUserSid,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum InstallAction {
     CreateService,
     ConfigureService,
+    ProvisionServiceData,
     RemoveService,
 }
 
 pub trait InstallBackend {
     fn create_service(&mut self) -> Result<(), InstallerError>;
     fn configure_service(&mut self) -> Result<(), InstallerError>;
+    fn provision_service_data(&mut self) -> Result<(), InstallerError>;
     fn remove_service(&mut self) -> Result<(), InstallerError>;
 }
 
 pub trait RepairBackend {
     fn prepare_security(&mut self) -> Result<(), InstallerError>;
+    fn provision_service_data(&mut self) -> Result<(), InstallerError>;
+    fn rollback_service_data(&mut self) -> Result<(), InstallerError>;
     fn commit_version(&mut self) -> Result<(), InstallerError>;
 }
 
 pub fn install_transaction(backend: &mut impl InstallBackend) -> Result<(), InstallerError> {
     backend.create_service()?;
-    if let Err(error) = backend.configure_service() {
+    if let Err(error) = backend
+        .configure_service()
+        .and_then(|()| backend.provision_service_data())
+    {
         // 新服务只有在全部 SCM 安全属性写入后才算提交；配置失败必须撤销注册，交由外层安装器回滚文件。
         return match backend.remove_service() {
             Ok(()) => Err(error),
@@ -60,7 +71,16 @@ pub fn install_transaction(backend: &mut impl InstallBackend) -> Result<(), Inst
 pub fn repair_transaction(backend: &mut impl RepairBackend) -> Result<(), InstallerError> {
     // 先完成不改变 ImagePath 的安全配置，最后用单次 ChangeServiceConfig 提交新版本；提交失败时旧版本仍可启动。
     backend.prepare_security()?;
-    backend.commit_version()
+    backend.provision_service_data()?;
+    if let Err(error) = backend.commit_version() {
+        return match backend.rollback_service_data() {
+            Ok(()) => Err(error),
+            Err(rollback) => Err(InstallerError::Backend(format!(
+                "{error}; service data rollback failed: {rollback}"
+            ))),
+        };
+    }
+    Ok(())
 }
 
 pub fn validate_install_layout(
@@ -112,6 +132,18 @@ pub fn verify_asset(
 
 #[cfg(windows)]
 pub fn install_current() -> Result<(), InstallerError> {
+    Err(InstallerError::MissingRegisteredUserSid)
+}
+
+#[cfg(windows)]
+pub fn install_current_for_user(registered_user_sid: &str) -> Result<(), InstallerError> {
+    install_current_with_user(registered_user_sid)
+}
+
+#[cfg(windows)]
+fn install_current_with_user(registered_user_sid: &str) -> Result<(), InstallerError> {
+    crate::security::validate_registered_user_account_sid(registered_user_sid)
+        .map_err(|_| InstallerError::Provisioning)?;
     let executable = std::env::current_exe().map_err(|_| InstallerError::UnsafeInstallPath)?;
     let program_files = std::env::var_os("ProgramFiles")
         .map(std::path::PathBuf::from)
@@ -119,17 +151,29 @@ pub fn install_current() -> Result<(), InstallerError> {
     validate_install_layout(&executable, &program_files)?;
     let mihomo = executable.with_file_name(MIHOMO_FILE_NAME);
     verify_asset(&mihomo, MIHOMO_SIZE, MIHOMO_SHA256)?;
-    let mut backend = WindowsInstallBackend::new(executable)?;
+    let mut backend = WindowsInstallBackend::new(executable, registered_user_sid.to_owned())?;
     install_transaction(&mut backend)
 }
 
 #[cfg(windows)]
 pub fn repair_current() -> Result<(), InstallerError> {
+    Err(InstallerError::MissingRegisteredUserSid)
+}
+
+#[cfg(windows)]
+pub fn repair_current_for_user(registered_user_sid: &str) -> Result<(), InstallerError> {
+    repair_current_with_user(registered_user_sid)
+}
+
+#[cfg(windows)]
+fn repair_current_with_user(registered_user_sid: &str) -> Result<(), InstallerError> {
     use windows_service::{
         service::ServiceAccess,
         service_manager::{ServiceManager, ServiceManagerAccess},
     };
 
+    crate::security::validate_registered_user_account_sid(registered_user_sid)
+        .map_err(|_| InstallerError::Provisioning)?;
     let executable = std::env::current_exe().map_err(|_| InstallerError::UnsafeInstallPath)?;
     let program_files = std::env::var_os("ProgramFiles")
         .map(std::path::PathBuf::from)
@@ -154,10 +198,12 @@ pub fn repair_current() -> Result<(), InstallerError> {
             let mut backend = WindowsRepairBackend {
                 service,
                 info: service_info(executable),
+                registered_user_sid: registered_user_sid.to_owned(),
+                provision_receipt: None,
             };
             repair_transaction(&mut backend)
         }
-        Err(error) if service_is_missing(&error) => install_current(),
+        Err(error) if service_is_missing(&error) => install_current_with_user(registered_user_sid),
         Err(error) => Err(backend_error(error)),
     }
 }
@@ -183,18 +229,33 @@ struct WindowsInstallBackend {
     manager: windows_service::service_manager::ServiceManager,
     info: windows_service::service::ServiceInfo,
     service: Option<windows_service::service::Service>,
+    registered_user_sid: String,
 }
 
 #[cfg(windows)]
 struct WindowsRepairBackend {
     service: windows_service::service::Service,
     info: windows_service::service::ServiceInfo,
+    registered_user_sid: String,
+    provision_receipt: Option<crate::provision::ProvisionReceipt>,
 }
 
 #[cfg(windows)]
 impl RepairBackend for WindowsRepairBackend {
     fn prepare_security(&mut self) -> Result<(), InstallerError> {
         configure_service(&self.service)
+    }
+
+    fn provision_service_data(&mut self) -> Result<(), InstallerError> {
+        self.provision_receipt = Some(provision_service_data(&self.registered_user_sid)?);
+        Ok(())
+    }
+
+    fn rollback_service_data(&mut self) -> Result<(), InstallerError> {
+        match self.provision_receipt.take() {
+            Some(receipt) => receipt.rollback().map_err(|_| InstallerError::Provisioning),
+            None => Ok(()),
+        }
     }
 
     fn commit_version(&mut self) -> Result<(), InstallerError> {
@@ -206,7 +267,10 @@ impl RepairBackend for WindowsRepairBackend {
 
 #[cfg(windows)]
 impl WindowsInstallBackend {
-    fn new(executable: std::path::PathBuf) -> Result<Self, InstallerError> {
+    fn new(
+        executable: std::path::PathBuf,
+        registered_user_sid: String,
+    ) -> Result<Self, InstallerError> {
         use windows_service::service_manager::{ServiceManager, ServiceManagerAccess};
         let manager = ServiceManager::local_computer(
             None::<&str>,
@@ -217,6 +281,7 @@ impl WindowsInstallBackend {
             manager,
             info: service_info(executable),
             service: None,
+            registered_user_sid,
         })
     }
 }
@@ -242,6 +307,11 @@ impl InstallBackend for WindowsInstallBackend {
         )
     }
 
+    fn provision_service_data(&mut self) -> Result<(), InstallerError> {
+        provision_service_data(&self.registered_user_sid)?.commit();
+        Ok(())
+    }
+
     fn remove_service(&mut self) -> Result<(), InstallerError> {
         self.service
             .as_ref()
@@ -249,6 +319,16 @@ impl InstallBackend for WindowsInstallBackend {
             .delete()
             .map_err(backend_error)
     }
+}
+
+#[cfg(windows)]
+fn provision_service_data(
+    registered_user_sid: &str,
+) -> Result<crate::provision::ProvisionReceipt, InstallerError> {
+    let service_sid = crate::security::resolve_service_sid(SERVICE_NAME)
+        .map_err(|_| InstallerError::Provisioning)?;
+    crate::provision::provision_current_machine(registered_user_sid, &service_sid)
+        .map_err(|_| InstallerError::Provisioning)
 }
 
 #[cfg(windows)]
@@ -310,6 +390,7 @@ mod tests {
     struct FakeBackend {
         actions: Vec<InstallAction>,
         fail_configure: bool,
+        fail_provision: bool,
     }
 
     impl InstallBackend for FakeBackend {
@@ -327,6 +408,15 @@ mod tests {
             }
         }
 
+        fn provision_service_data(&mut self) -> Result<(), InstallerError> {
+            self.actions.push(InstallAction::ProvisionServiceData);
+            if self.fail_provision {
+                Err(InstallerError::Provisioning)
+            } else {
+                Ok(())
+            }
+        }
+
         fn remove_service(&mut self) -> Result<(), InstallerError> {
             self.actions.push(InstallAction::RemoveService);
             Ok(())
@@ -337,11 +427,26 @@ mod tests {
         actions: Vec<&'static str>,
         active_version: &'static str,
         fail_commit: bool,
+        fail_provision: bool,
     }
 
     impl RepairBackend for FakeRepairBackend {
         fn prepare_security(&mut self) -> Result<(), InstallerError> {
             self.actions.push("prepare_security");
+            Ok(())
+        }
+
+        fn provision_service_data(&mut self) -> Result<(), InstallerError> {
+            self.actions.push("provision_service_data");
+            if self.fail_provision {
+                Err(InstallerError::Provisioning)
+            } else {
+                Ok(())
+            }
+        }
+
+        fn rollback_service_data(&mut self) -> Result<(), InstallerError> {
+            self.actions.push("rollback_service_data");
             Ok(())
         }
 
@@ -419,10 +524,69 @@ mod tests {
             actions: Vec::new(),
             active_version: "old",
             fail_commit: true,
+            fail_provision: false,
         };
         assert!(repair_transaction(&mut backend).is_err());
-        assert_eq!(backend.actions, ["prepare_security", "commit_version"]);
+        assert_eq!(
+            backend.actions,
+            [
+                "prepare_security",
+                "provision_service_data",
+                "commit_version",
+                "rollback_service_data"
+            ]
+        );
         assert_eq!(backend.active_version, "old");
+    }
+
+    #[test]
+    fn provisioning_failure_removes_only_a_new_service_and_never_commits_an_upgrade() {
+        let mut install = FakeBackend {
+            fail_provision: true,
+            ..FakeBackend::default()
+        };
+        assert_eq!(
+            install_transaction(&mut install),
+            Err(InstallerError::Provisioning)
+        );
+        assert_eq!(
+            install.actions,
+            [
+                InstallAction::CreateService,
+                InstallAction::ConfigureService,
+                InstallAction::ProvisionServiceData,
+                InstallAction::RemoveService,
+            ]
+        );
+
+        let mut repair = FakeRepairBackend {
+            actions: Vec::new(),
+            active_version: "old",
+            fail_commit: false,
+            fail_provision: true,
+        };
+        assert_eq!(
+            repair_transaction(&mut repair),
+            Err(InstallerError::Provisioning)
+        );
+        assert_eq!(
+            repair.actions,
+            ["prepare_security", "provision_service_data"]
+        );
+        assert_eq!(repair.active_version, "old");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn bare_installer_commands_fail_before_touching_scm() {
+        assert_eq!(
+            super::install_current(),
+            Err(InstallerError::MissingRegisteredUserSid)
+        );
+        assert_eq!(
+            super::repair_current(),
+            Err(InstallerError::MissingRegisteredUserSid)
+        );
     }
 
     #[cfg(windows)]
