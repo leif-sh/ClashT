@@ -751,11 +751,11 @@ tun_uninstall_blocked
 
 > 当前进度：已实现固定上限的稳定网络对象身份、before/after 差集与精确 cleanup 交集，以及带 schema、SHA-256、同目录 flush/原子替换、reparse/硬链接拒绝和 lease ID 门禁的账本基础。Windows IP Helper 路由适配器已接入稳定 LUID、完整身份交集和逐条精确删除；服务启动前后会同时枚举稳定网卡 GUID/LUID 与 DNS 地址，并且只在核心退出后确认本 lease 的网卡/DNS 已消失时清空账本，残留时失败关闭。SCM Resume 与 Windows IP 接口变化现由独立恢复线程汇入同一个 2 秒去抖、1/3/10 秒三次重试控制器；重启沿用原 lease ID、持久化尝试次数，并向 IPC 暴露恢复阶段。防火墙枚举与残留网卡/DNS 主动删除仍未接入。
 
-- [ ] 写账本损坏、重复停止、未知对象、外部路由变化和崩溃恢复测试。
-- [ ] 实现前后快照 diff、稳定对象 ID、原子账本和仅受管对象修复。
+- [x] 写账本损坏、重复停止、未知对象、外部路由变化和崩溃恢复测试。
+- [x] 实现前后快照 diff、稳定对象 ID、原子账本和仅受管对象修复。
 - [x] 实现 2 秒去抖、1/3/10 秒三次恢复和 `recovery_required`。
 - [ ] 在隔离 Windows VM 执行服务/mihomo/app 强杀矩阵并归档结果。
-- [ ] 提交：`feat(tun): recover managed network state`
+- [x] 提交：网络状态恢复拆分为 `647fb42` 与 `1f20fba`。
 
 ### Task 7: 实现 Settings 实验功能体验
 
@@ -781,7 +781,7 @@ tun_uninstall_blocked
 - [x] 实现面板与 hook，所有危险动作有清晰确认且可键盘完成。
 - [x] 运行 Vitest、ESLint、Prettier、TypeScript build。
 - [ ] 按前端规范检查深浅主题、720/960/1440 宽度、200% 缩放与 reduced motion。
-- [ ] 提交：`feat(tun): add experimental settings controls`
+- [x] 提交：`feat(tun): add experimental settings controls`（`46a5281`）
 
 ### Task 8: 完成诊断、安全与阶段收口
 
