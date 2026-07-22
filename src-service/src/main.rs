@@ -21,6 +21,18 @@ fn main() {
             clasht_service::installer::repair_current_for_user(sid).map_or(1, |()| 0)
         }
         #[cfg(windows)]
+        ["repair", "--registered-user-sid", sid, "--retain-install-receipt"] => {
+            clasht_service::installer::repair_current_for_msi(sid).map_or(1, |()| 0)
+        }
+        #[cfg(windows)]
+        ["commit-msi-install"] => {
+            clasht_service::installer::commit_msi_install_current().map_or(1, |()| 0)
+        }
+        #[cfg(windows)]
+        ["rollback-msi-install"] => {
+            clasht_service::installer::rollback_msi_install_current().map_or(1, |()| 0)
+        }
+        #[cfg(windows)]
         ["uninstall"] => clasht_service::installer::uninstall_current().map_or(1, |()| 0),
         _ => 2,
     };

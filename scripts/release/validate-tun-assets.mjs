@@ -137,10 +137,15 @@ export function validateTunInstallerConfig({
   for (const required of [
     'Id="ClashTInstallTunService"',
     'Id="ClashTRollbackTunService"',
+    'Id="ClashTCommitTunServiceInstall"',
     'Id="ClashTUninstallTunService"',
     'Execute="rollback"',
+    'Execute="commit"',
     'Return="check"',
     "--registered-user-sid",
+    "--retain-install-receipt",
+    "rollback-msi-install",
+    "commit-msi-install",
     "[UserSID]",
     'HideTarget="yes"',
   ]) {

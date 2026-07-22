@@ -4,14 +4,16 @@ use clasht_tun_protocol::MAC_BYTES;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::security::{service_data_sddl, SecurityError};
+use crate::security::{service_data_sddl, SecurityError, TUN_SERVICE_NAME};
 
 const DATA_DIRECTORY_NAME: &str = "clashT";
 const IDENTITY_FILE_NAME: &str = "service.json";
 const SECRET_FILE_NAME: &str = "service.secret";
+const INSTALL_RECEIPT_FILE_NAME: &str = "install-receipt.json";
 const IDENTITY_SCHEMA_VERSION: u16 = 1;
-const SERVICE_NAME: &str = "clashTService";
+const INSTALL_RECEIPT_SCHEMA_VERSION: u16 = 1;
 const MAX_IDENTITY_BYTES: usize = 4 * 1024;
+const MAX_INSTALL_RECEIPT_BYTES: usize = 4 * 1024;
 
 #[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -19,6 +21,24 @@ struct ServiceIdentity {
     schema_version: u16,
     service_name: String,
     registered_user_sid: String,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum ManagedObject {
+    RootDirectory,
+    RuntimeDirectory,
+    StateDirectory,
+    LogsDirectory,
+    IdentityFile,
+    SecretFile,
+}
+
+#[derive(Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+struct PersistedProvisionReceipt {
+    schema_version: u16,
+    created_objects: Vec<ManagedObject>,
 }
 
 #[derive(Debug, Eq, Error, PartialEq)]
@@ -43,6 +63,7 @@ pub struct ServiceDataPaths {
     pub logs: PathBuf,
     pub identity: PathBuf,
     pub secret: PathBuf,
+    pub install_receipt: PathBuf,
 }
 
 pub struct ProvisionReceipt {
@@ -59,22 +80,24 @@ impl ProvisionReceipt {
     #[cfg(windows)]
     pub fn rollback(self) -> Result<(), ProvisionError> {
         let mut storage = WindowsProvisionStorage;
-        for path in self.created_files.iter().rev() {
-            storage.remove_file(path);
-        }
-        for path in self.created_directories.iter().rev() {
-            storage.remove_directory(path);
-        }
-        for path in self
-            .created_files
-            .iter()
-            .chain(self.created_directories.iter())
-        {
-            if storage.path_kind(path)?.is_some() {
-                return Err(ProvisionError::Storage);
+        rollback_with_storage(&mut storage, &self)
+    }
+
+    #[cfg(windows)]
+    pub fn retain_for_installer_rollback(
+        self,
+        registered_user_sid: &str,
+        service_sid: &str,
+    ) -> Result<ServiceDataPaths, ProvisionError> {
+        let policy = service_data_sddl(registered_user_sid, service_sid)?;
+        let mut storage = WindowsProvisionStorage;
+        match persist_receipt_with_storage(&mut storage, &self, &policy.identity_file) {
+            Ok(()) => Ok(self.paths),
+            Err(error) => {
+                rollback_with_storage(&mut storage, &self)?;
+                Err(error)
             }
         }
-        Ok(())
     }
 }
 
@@ -90,6 +113,7 @@ impl ServiceDataPaths {
             logs: root.join("logs"),
             identity: root.join(IDENTITY_FILE_NAME),
             secret: root.join(SECRET_FILE_NAME),
+            install_receipt: root.join("state").join(INSTALL_RECEIPT_FILE_NAME),
             root,
         })
     }
@@ -121,6 +145,20 @@ pub fn provision_current_machine(
     let paths = ServiceDataPaths::from_program_data(&program_data_path()?)?;
     let mut storage = WindowsProvisionStorage;
     provision_with_storage(&mut storage, paths, registered_user_sid, service_sid)
+}
+
+#[cfg(windows)]
+pub fn commit_installer_receipt_current_machine() -> Result<(), ProvisionError> {
+    let paths = ServiceDataPaths::from_program_data(&program_data_path()?)?;
+    let mut storage = WindowsProvisionStorage;
+    remove_receipt_with_storage(&mut storage, &paths)
+}
+
+#[cfg(windows)]
+pub fn rollback_installer_receipt_current_machine() -> Result<(), ProvisionError> {
+    let paths = ServiceDataPaths::from_program_data(&program_data_path()?)?;
+    let mut storage = WindowsProvisionStorage;
+    rollback_persisted_with_storage(&mut storage, &paths)
 }
 
 #[cfg(windows)]
@@ -221,7 +259,7 @@ fn provision_with_storage(
 
         let identity = serde_json::to_vec_pretty(&ServiceIdentity {
             schema_version: IDENTITY_SCHEMA_VERSION,
-            service_name: SERVICE_NAME.into(),
+            service_name: TUN_SERVICE_NAME.into(),
             registered_user_sid: registered_user_sid.into(),
         })
         .map_err(|_| ProvisionError::Storage)?;
@@ -264,11 +302,212 @@ fn provision_with_storage(
     result
 }
 
+fn persist_receipt_with_storage(
+    storage: &mut impl ProvisionStorage,
+    receipt: &ProvisionReceipt,
+    sddl: &str,
+) -> Result<(), ProvisionError> {
+    if storage.path_kind(&receipt.paths.install_receipt)?.is_some() {
+        return Err(ProvisionError::UnsafePath);
+    }
+    let mut created_objects = Vec::new();
+    for path in receipt
+        .created_files
+        .iter()
+        .chain(receipt.created_directories.iter())
+    {
+        let object = managed_object_for_path(&receipt.paths, path)?;
+        if created_objects.contains(&object) {
+            return Err(ProvisionError::UnsafePath);
+        }
+        created_objects.push(object);
+    }
+    let bytes = serde_json::to_vec_pretty(&PersistedProvisionReceipt {
+        schema_version: INSTALL_RECEIPT_SCHEMA_VERSION,
+        created_objects,
+    })
+    .map_err(|_| ProvisionError::Storage)?;
+    storage.create_file(&receipt.paths.install_receipt, &bytes, sddl)
+}
+
+fn rollback_with_storage(
+    storage: &mut impl ProvisionStorage,
+    receipt: &ProvisionReceipt,
+) -> Result<(), ProvisionError> {
+    for path in receipt.created_files.iter().rev() {
+        storage.remove_file(path);
+    }
+    for path in receipt.created_directories.iter().rev() {
+        storage.remove_directory(path);
+    }
+    ensure_absent(
+        storage,
+        receipt
+            .created_files
+            .iter()
+            .chain(receipt.created_directories.iter()),
+    )
+}
+
+fn rollback_persisted_with_storage(
+    storage: &mut impl ProvisionStorage,
+    paths: &ServiceDataPaths,
+) -> Result<(), ProvisionError> {
+    let Some(receipt) = load_persisted_receipt(storage, paths)? else {
+        return Ok(());
+    };
+    let receipt = receipt_from_persisted(paths, receipt)?;
+
+    for path in receipt.created_files.iter().rev() {
+        storage.remove_file(path);
+    }
+    for path in receipt
+        .created_directories
+        .iter()
+        .rev()
+        .filter(|path| *path != &paths.state && *path != &paths.root)
+    {
+        storage.remove_directory(path);
+    }
+    ensure_absent(
+        storage,
+        receipt.created_files.iter().chain(
+            receipt
+                .created_directories
+                .iter()
+                .filter(|path| *path != &paths.state && *path != &paths.root),
+        ),
+    )?;
+
+    remove_receipt_with_storage(storage, paths)?;
+    if receipt.created_directories.contains(&paths.state) {
+        storage.remove_directory(&paths.state);
+    }
+    if receipt.created_directories.contains(&paths.root) {
+        storage.remove_directory(&paths.root);
+    }
+    ensure_absent(
+        storage,
+        receipt
+            .created_directories
+            .iter()
+            .filter(|path| *path == &paths.state || *path == &paths.root),
+    )
+}
+
+fn load_persisted_receipt(
+    storage: &impl ProvisionStorage,
+    paths: &ServiceDataPaths,
+) -> Result<Option<PersistedProvisionReceipt>, ProvisionError> {
+    if !preflight_file(storage, &paths.install_receipt)? {
+        return Ok(None);
+    }
+    let bytes = storage.read_file(&paths.install_receipt)?;
+    if bytes.len() > MAX_INSTALL_RECEIPT_BYTES {
+        return Err(ProvisionError::UnsafePath);
+    }
+    let receipt: PersistedProvisionReceipt =
+        serde_json::from_slice(&bytes).map_err(|_| ProvisionError::UnsafePath)?;
+    if receipt.schema_version != INSTALL_RECEIPT_SCHEMA_VERSION {
+        return Err(ProvisionError::UnsafePath);
+    }
+    Ok(Some(receipt))
+}
+
+fn receipt_from_persisted(
+    paths: &ServiceDataPaths,
+    persisted: PersistedProvisionReceipt,
+) -> Result<ProvisionReceipt, ProvisionError> {
+    let mut unique = Vec::new();
+    for object in persisted.created_objects {
+        if unique.contains(&object) {
+            return Err(ProvisionError::UnsafePath);
+        }
+        unique.push(object);
+    }
+    let created_files = [ManagedObject::IdentityFile, ManagedObject::SecretFile]
+        .into_iter()
+        .filter(|object| unique.contains(object))
+        .map(|object| managed_object_path(paths, object).to_path_buf())
+        .collect();
+    let created_directories = [
+        ManagedObject::RootDirectory,
+        ManagedObject::RuntimeDirectory,
+        ManagedObject::StateDirectory,
+        ManagedObject::LogsDirectory,
+    ]
+    .into_iter()
+    .filter(|object| unique.contains(object))
+    .map(|object| managed_object_path(paths, object).to_path_buf())
+    .collect();
+    Ok(ProvisionReceipt {
+        paths: paths.clone(),
+        created_files,
+        created_directories,
+    })
+}
+
+fn managed_object_for_path(
+    paths: &ServiceDataPaths,
+    path: &Path,
+) -> Result<ManagedObject, ProvisionError> {
+    for object in [
+        ManagedObject::RootDirectory,
+        ManagedObject::RuntimeDirectory,
+        ManagedObject::StateDirectory,
+        ManagedObject::LogsDirectory,
+        ManagedObject::IdentityFile,
+        ManagedObject::SecretFile,
+    ] {
+        if managed_object_path(paths, object) == path {
+            return Ok(object);
+        }
+    }
+    Err(ProvisionError::UnsafePath)
+}
+
+fn managed_object_path(paths: &ServiceDataPaths, object: ManagedObject) -> &Path {
+    match object {
+        ManagedObject::RootDirectory => &paths.root,
+        ManagedObject::RuntimeDirectory => &paths.runtime,
+        ManagedObject::StateDirectory => &paths.state,
+        ManagedObject::LogsDirectory => &paths.logs,
+        ManagedObject::IdentityFile => &paths.identity,
+        ManagedObject::SecretFile => &paths.secret,
+    }
+}
+
+fn remove_receipt_with_storage(
+    storage: &mut impl ProvisionStorage,
+    paths: &ServiceDataPaths,
+) -> Result<(), ProvisionError> {
+    if !preflight_file(storage, &paths.install_receipt)? {
+        return Ok(());
+    }
+    storage.remove_file(&paths.install_receipt);
+    ensure_absent(storage, std::iter::once(&paths.install_receipt))
+}
+
+fn ensure_absent<'a>(
+    storage: &impl ProvisionStorage,
+    paths: impl Iterator<Item = &'a PathBuf>,
+) -> Result<(), ProvisionError> {
+    for path in paths {
+        if storage.path_kind(path)?.is_some() {
+            return Err(ProvisionError::Storage);
+        }
+    }
+    Ok(())
+}
+
 fn preflight_existing(
     storage: &impl ProvisionStorage,
     paths: &ServiceDataPaths,
     registered_user_sid: &str,
 ) -> Result<(), ProvisionError> {
+    if storage.path_kind(&paths.install_receipt)?.is_some() {
+        return Err(ProvisionError::UnsafePath);
+    }
     for path in [&paths.root, &paths.runtime, &paths.state, &paths.logs] {
         if matches!(
             storage.path_kind(path)?,
@@ -291,7 +530,7 @@ fn preflight_existing(
         let identity: ServiceIdentity =
             serde_json::from_slice(&bytes).map_err(|_| ProvisionError::IdentityMismatch)?;
         if identity.schema_version != IDENTITY_SCHEMA_VERSION
-            || identity.service_name != SERVICE_NAME
+            || identity.service_name != TUN_SERVICE_NAME
             || identity.registered_user_sid != registered_user_sid
         {
             return Err(ProvisionError::IdentityMismatch);
@@ -706,7 +945,7 @@ mod tests {
         let identity: ServiceIdentity =
             serde_json::from_slice(&storage.objects[&paths.identity].1).unwrap();
         assert_eq!(identity.schema_version, IDENTITY_SCHEMA_VERSION);
-        assert_eq!(identity.service_name, SERVICE_NAME);
+        assert_eq!(identity.service_name, TUN_SERVICE_NAME);
         assert_eq!(identity.registered_user_sid, "S-1-5-21-100-200-300-1001");
 
         provision(&mut storage).unwrap();
@@ -727,7 +966,7 @@ mod tests {
         storage.objects.get_mut(&paths.identity).unwrap().1 =
             serde_json::to_vec(&ServiceIdentity {
                 schema_version: IDENTITY_SCHEMA_VERSION,
-                service_name: SERVICE_NAME.into(),
+                service_name: TUN_SERVICE_NAME.into(),
                 registered_user_sid: "S-1-5-21-100-200-300-1001".into(),
             })
             .unwrap();
@@ -841,6 +1080,114 @@ mod tests {
         assert_eq!(storage.objects, original);
         assert!(storage.removed.is_empty());
         assert!(storage.objects.contains_key(&paths.secret));
+    }
+
+    #[test]
+    fn persisted_installer_receipt_rolls_back_only_new_objects() {
+        let mut storage = FakeStorage::default();
+        let paths = provision(&mut storage).unwrap();
+        storage.objects.remove(&paths.secret);
+        let receipt = provision_with_storage(
+            &mut storage,
+            paths.clone(),
+            "S-1-5-21-100-200-300-1001",
+            "S-1-5-80-1-2-3-4-5",
+        )
+        .unwrap();
+        persist_receipt_with_storage(&mut storage, &receipt, "private-acl").unwrap();
+
+        let persisted: PersistedProvisionReceipt =
+            serde_json::from_slice(&storage.objects[&paths.install_receipt].1).unwrap();
+        assert_eq!(persisted.created_objects, [ManagedObject::SecretFile]);
+        rollback_persisted_with_storage(&mut storage, &paths).unwrap();
+
+        assert!(!storage.objects.contains_key(&paths.install_receipt));
+        assert!(!storage.objects.contains_key(&paths.secret));
+        for path in [
+            &paths.root,
+            &paths.runtime,
+            &paths.state,
+            &paths.logs,
+            &paths.identity,
+        ] {
+            assert!(storage.objects.contains_key(path), "{path:?}");
+        }
+    }
+
+    #[test]
+    fn persisted_installer_receipt_removes_a_wholly_new_layout() {
+        let mut storage = FakeStorage::default();
+        let paths = paths();
+        let receipt = provision_with_storage(
+            &mut storage,
+            paths.clone(),
+            "S-1-5-21-100-200-300-1001",
+            "S-1-5-80-1-2-3-4-5",
+        )
+        .unwrap();
+        persist_receipt_with_storage(&mut storage, &receipt, "private-acl").unwrap();
+        rollback_persisted_with_storage(&mut storage, &paths).unwrap();
+
+        assert!(storage.objects.is_empty());
+    }
+
+    #[test]
+    fn committing_installer_receipt_preserves_the_provisioned_layout() {
+        let mut storage = FakeStorage::default();
+        let paths = paths();
+        let receipt = provision_with_storage(
+            &mut storage,
+            paths.clone(),
+            "S-1-5-21-100-200-300-1001",
+            "S-1-5-80-1-2-3-4-5",
+        )
+        .unwrap();
+        persist_receipt_with_storage(&mut storage, &receipt, "private-acl").unwrap();
+        remove_receipt_with_storage(&mut storage, &paths).unwrap();
+
+        assert!(!storage.objects.contains_key(&paths.install_receipt));
+        for path in [
+            &paths.root,
+            &paths.runtime,
+            &paths.state,
+            &paths.logs,
+            &paths.identity,
+            &paths.secret,
+        ] {
+            assert!(storage.objects.contains_key(path), "{path:?}");
+        }
+    }
+
+    #[test]
+    fn installer_receipt_rejects_tampering_and_hardlinks() {
+        let mut storage = FakeStorage::default();
+        let paths = provision(&mut storage).unwrap();
+        storage.objects.insert(
+            paths.install_receipt.clone(),
+            (
+                PathKind::File,
+                br#"{"schema_version":1,"created_objects":["root_directory"],"path":"C:\\"}"#
+                    .to_vec(),
+            ),
+        );
+        assert_eq!(
+            rollback_persisted_with_storage(&mut storage, &paths),
+            Err(ProvisionError::UnsafePath)
+        );
+        assert!(storage.objects.contains_key(&paths.root));
+
+        storage.objects.get_mut(&paths.install_receipt).unwrap().1 =
+            serde_json::to_vec(&PersistedProvisionReceipt {
+                schema_version: INSTALL_RECEIPT_SCHEMA_VERSION,
+                created_objects: vec![ManagedObject::RootDirectory],
+            })
+            .unwrap();
+        storage.hard_links.insert(paths.install_receipt.clone(), 2);
+        assert_eq!(
+            rollback_persisted_with_storage(&mut storage, &paths),
+            Err(ProvisionError::UnsafePath)
+        );
+        assert!(storage.objects.contains_key(&paths.root));
     }
 
     #[test]

@@ -137,11 +137,14 @@ pub fn install_current() -> Result<(), InstallerError> {
 
 #[cfg(windows)]
 pub fn install_current_for_user(registered_user_sid: &str) -> Result<(), InstallerError> {
-    install_current_with_user(registered_user_sid)
+    install_current_with_user(registered_user_sid, false)
 }
 
 #[cfg(windows)]
-fn install_current_with_user(registered_user_sid: &str) -> Result<(), InstallerError> {
+fn install_current_with_user(
+    registered_user_sid: &str,
+    retain_install_receipt: bool,
+) -> Result<(), InstallerError> {
     crate::security::validate_registered_user_account_sid(registered_user_sid)
         .map_err(|_| InstallerError::Provisioning)?;
     let executable = std::env::current_exe().map_err(|_| InstallerError::UnsafeInstallPath)?;
@@ -151,7 +154,11 @@ fn install_current_with_user(registered_user_sid: &str) -> Result<(), InstallerE
     validate_install_layout(&executable, &program_files)?;
     let mihomo = executable.with_file_name(MIHOMO_FILE_NAME);
     verify_asset(&mihomo, MIHOMO_SIZE, MIHOMO_SHA256)?;
-    let mut backend = WindowsInstallBackend::new(executable, registered_user_sid.to_owned())?;
+    let mut backend = WindowsInstallBackend::new(
+        executable,
+        registered_user_sid.to_owned(),
+        retain_install_receipt,
+    )?;
     install_transaction(&mut backend)
 }
 
@@ -162,11 +169,19 @@ pub fn repair_current() -> Result<(), InstallerError> {
 
 #[cfg(windows)]
 pub fn repair_current_for_user(registered_user_sid: &str) -> Result<(), InstallerError> {
-    repair_current_with_user(registered_user_sid)
+    repair_current_with_user(registered_user_sid, false)
 }
 
 #[cfg(windows)]
-fn repair_current_with_user(registered_user_sid: &str) -> Result<(), InstallerError> {
+pub fn repair_current_for_msi(registered_user_sid: &str) -> Result<(), InstallerError> {
+    repair_current_with_user(registered_user_sid, true)
+}
+
+#[cfg(windows)]
+fn repair_current_with_user(
+    registered_user_sid: &str,
+    retain_new_install_receipt: bool,
+) -> Result<(), InstallerError> {
     use windows_service::{
         service::ServiceAccess,
         service_manager::{ServiceManager, ServiceManagerAccess},
@@ -203,9 +218,24 @@ fn repair_current_with_user(registered_user_sid: &str) -> Result<(), InstallerEr
             };
             repair_transaction(&mut backend)
         }
-        Err(error) if service_is_missing(&error) => install_current_with_user(registered_user_sid),
+        Err(error) if service_is_missing(&error) => {
+            install_current_with_user(registered_user_sid, retain_new_install_receipt)
+        }
         Err(error) => Err(backend_error(error)),
     }
+}
+
+#[cfg(windows)]
+pub fn commit_msi_install_current() -> Result<(), InstallerError> {
+    crate::provision::commit_installer_receipt_current_machine()
+        .map_err(|_| InstallerError::Provisioning)
+}
+
+#[cfg(windows)]
+pub fn rollback_msi_install_current() -> Result<(), InstallerError> {
+    uninstall_current()?;
+    crate::provision::rollback_installer_receipt_current_machine()
+        .map_err(|_| InstallerError::Provisioning)
 }
 
 #[cfg(windows)]
@@ -230,6 +260,7 @@ struct WindowsInstallBackend {
     info: windows_service::service::ServiceInfo,
     service: Option<windows_service::service::Service>,
     registered_user_sid: String,
+    retain_install_receipt: bool,
 }
 
 #[cfg(windows)]
@@ -270,6 +301,7 @@ impl WindowsInstallBackend {
     fn new(
         executable: std::path::PathBuf,
         registered_user_sid: String,
+        retain_install_receipt: bool,
     ) -> Result<Self, InstallerError> {
         use windows_service::service_manager::{ServiceManager, ServiceManagerAccess};
         let manager = ServiceManager::local_computer(
@@ -282,6 +314,7 @@ impl WindowsInstallBackend {
             info: service_info(executable),
             service: None,
             registered_user_sid,
+            retain_install_receipt,
         })
     }
 }
@@ -308,7 +341,18 @@ impl InstallBackend for WindowsInstallBackend {
     }
 
     fn provision_service_data(&mut self) -> Result<(), InstallerError> {
-        provision_service_data(&self.registered_user_sid)?.commit();
+        let service_sid = crate::security::resolve_service_sid(SERVICE_NAME)
+            .map_err(|_| InstallerError::Provisioning)?;
+        let receipt =
+            crate::provision::provision_current_machine(&self.registered_user_sid, &service_sid)
+                .map_err(|_| InstallerError::Provisioning)?;
+        if self.retain_install_receipt {
+            receipt
+                .retain_for_installer_rollback(&self.registered_user_sid, &service_sid)
+                .map_err(|_| InstallerError::Provisioning)?;
+        } else {
+            receipt.commit();
+        }
         Ok(())
     }
 

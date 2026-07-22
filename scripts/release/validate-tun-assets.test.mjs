@@ -137,8 +137,11 @@ test("requires per-machine NSIS and rollback-aware MSI service hooks", () => {
   const wixSource = `
     <CustomAction Id="ClashTInstallTunService" Return="check" Execute="deferred"
       HideTarget="yes"
-      ExeCommand="repair --registered-user-sid &quot;[UserSID]&quot;" />
-    <CustomAction Id="ClashTRollbackTunService" Execute="rollback" />
+      ExeCommand="repair --registered-user-sid &quot;[UserSID]&quot; --retain-install-receipt" />
+    <CustomAction Id="ClashTRollbackTunService" Execute="rollback"
+      ExeCommand="rollback-msi-install" />
+    <CustomAction Id="ClashTCommitTunServiceInstall" Execute="commit"
+      ExeCommand="commit-msi-install" />
     <CustomAction Id="ClashTUninstallTunService" Return="check" />
   `;
   assert.doesNotThrow(() =>
@@ -152,6 +155,9 @@ test("requires per-machine NSIS and rollback-aware MSI service hooks", () => {
     ({ hookSource: source }) => ({ hookSource: source.replace("Abort", "") }),
     ({ wixSource: source }) => ({
       wixSource: source.replace('Execute="rollback"', ""),
+    }),
+    ({ wixSource: source }) => ({
+      wixSource: source.replace('Execute="commit"', ""),
     }),
     ({ wixSource: source }) => ({
       wixSource: source.replace("[UserSID]", "S-1-5-18"),

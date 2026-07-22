@@ -28,7 +28,7 @@
     <CustomAction
       Id="ClashTInstallTunService"
       Directory="INSTALLDIR"
-      ExeCommand="&quot;[INSTALLDIR]clasht-service.exe&quot; repair --registered-user-sid &quot;[UserSID]&quot;"
+      ExeCommand="&quot;[INSTALLDIR]clasht-service.exe&quot; repair --registered-user-sid &quot;[UserSID]&quot; --retain-install-receipt"
       Execute="deferred"
       Impersonate="no"
       HideTarget="yes"
@@ -37,10 +37,18 @@
     <CustomAction
       Id="ClashTRollbackTunService"
       Directory="INSTALLDIR"
-      ExeCommand="&quot;[INSTALLDIR]clasht-service.exe&quot; uninstall"
+      ExeCommand="&quot;[INSTALLDIR]clasht-service.exe&quot; rollback-msi-install"
       Execute="rollback"
       Impersonate="no"
       Return="ignore"
+    />
+    <CustomAction
+      Id="ClashTCommitTunServiceInstall"
+      Directory="INSTALLDIR"
+      ExeCommand="&quot;[INSTALLDIR]clasht-service.exe&quot; commit-msi-install"
+      Execute="commit"
+      Impersonate="no"
+      Return="check"
     />
     <CustomAction
       Id="ClashTUninstallTunService"
@@ -57,6 +65,9 @@
       </Custom>
       <Custom Action="ClashTInstallTunService" After="InstallFiles">
         NOT REMOVE
+      </Custom>
+      <Custom Action="ClashTCommitTunServiceInstall" After="ClashTInstallTunService">
+        NOT Installed AND NOT CLASHTTUNSERVICEEXISTS
       </Custom>
       <Custom Action="ClashTUninstallTunService" Before="RemoveFiles">
         REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE

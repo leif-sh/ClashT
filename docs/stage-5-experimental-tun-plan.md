@@ -660,7 +660,7 @@ tun_uninstall_blocked
 - [x] 实现固定 KnownFolder 布局、`service.json`/32 字节 Secret、reparse/硬链接拒绝、幂等 repair 和仅回滚本次新建对象的 ProgramData 配置事务。
 - [x] helper 在 SCM Restricted SID 配置后解析固定 service SID；MSI 通过 `UserSID` 显式配置 ProgramData，repair 版本提交失败时回滚本次新建对象。
 - [ ] NSIS 通过提权前 bootstrap 显式传入登记 SID；在此之前裸 helper 命令必须失败并触发安装回滚，不得从提权令牌猜测身份。
-- [ ] MSI 后续步骤失败时使用专用 rollback receipt 清理首次安装数据；不得用尚未完成网络清理的全量 uninstall 冒充安全回滚。
+- [x] MSI 使用受保护、固定 schema 的 commit/rollback receipt；后续步骤失败时只清理首次安装本次创建的数据和 SCM 服务，拒绝路径注入、未知字段、硬链接与 reparse point。
 
 ### Task 3: 实现配置物化与服务端二次验证
 
