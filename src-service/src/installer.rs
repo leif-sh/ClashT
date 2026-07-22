@@ -245,7 +245,7 @@ fn repair_current_with_user(
     .map_err(backend_error)?;
     match manager.open_service(
         SERVICE_NAME,
-        ServiceAccess::CHANGE_CONFIG | ServiceAccess::QUERY_CONFIG,
+        ServiceAccess::CHANGE_CONFIG | ServiceAccess::QUERY_CONFIG | ServiceAccess::WRITE_DAC,
     ) {
         Ok(service) => {
             let mut backend = WindowsRepairBackend {
@@ -312,7 +312,7 @@ struct WindowsRepairBackend {
 #[cfg(windows)]
 impl RepairBackend for WindowsRepairBackend {
     fn prepare_security(&mut self) -> Result<(), InstallerError> {
-        configure_service(&self.service)
+        configure_service(&self.service, &self.registered_user_sid)
     }
 
     fn provision_service_data(&mut self) -> Result<(), InstallerError> {
@@ -361,7 +361,8 @@ impl WindowsInstallBackend {
 impl InstallBackend for WindowsInstallBackend {
     fn create_service(&mut self) -> Result<(), InstallerError> {
         use windows_service::service::ServiceAccess;
-        let access = ServiceAccess::CHANGE_CONFIG | ServiceAccess::DELETE;
+        let access =
+            ServiceAccess::CHANGE_CONFIG | ServiceAccess::DELETE | ServiceAccess::WRITE_DAC;
         self.service = Some(
             self.manager
                 .create_service(&self.info, access)
@@ -375,6 +376,7 @@ impl InstallBackend for WindowsInstallBackend {
             self.service
                 .as_ref()
                 .ok_or_else(|| InstallerError::Backend("service was not created".into()))?,
+            &self.registered_user_sid,
         )
     }
 
@@ -434,14 +436,19 @@ fn service_info(executable: std::path::PathBuf) -> windows_service::service::Ser
 }
 
 #[cfg(windows)]
-fn configure_service(service: &windows_service::service::Service) -> Result<(), InstallerError> {
+fn configure_service(
+    service: &windows_service::service::Service,
+    registered_user_sid: &str,
+) -> Result<(), InstallerError> {
     use windows_service::service::ServiceSidType;
     service
         .set_description("Provides the privileged boundary for clashT experimental TUN mode.")
         .map_err(backend_error)?;
     service
         .set_config_service_sid_info(ServiceSidType::Restricted)
-        .map_err(backend_error)
+        .map_err(backend_error)?;
+    crate::security::apply_service_control_dacl(service, registered_user_sid)
+        .map_err(|error| InstallerError::Backend(error.to_string()))
 }
 
 #[cfg(windows)]

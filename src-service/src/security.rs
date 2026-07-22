@@ -50,6 +50,55 @@ pub fn validate_registered_user_sid(user_sid: &str) -> Result<(), SecurityError>
     Ok(())
 }
 
+pub fn service_control_sddl(user_sid: &str) -> Result<String, SecurityError> {
+    validate_registered_user_sid(user_sid)?;
+    Ok(format!(
+        "D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;LCRPWPLO;;;{user_sid})"
+    ))
+}
+
+#[cfg(windows)]
+pub fn apply_service_control_dacl(
+    service: &windows_service::service::Service,
+    user_sid: &str,
+) -> Result<(), SecurityError> {
+    use windows_sys::Win32::{
+        Foundation::GetLastError,
+        Security::{Authorization, DACL_SECURITY_INFORMATION},
+        System::Services::SetServiceObjectSecurity,
+    };
+
+    let sddl: Vec<u16> = service_control_sddl(user_sid)?
+        .encode_utf16()
+        .chain(Some(0))
+        .collect();
+    let mut descriptor = std::ptr::null_mut();
+    if unsafe {
+        Authorization::ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            sddl.as_ptr(),
+            Authorization::SDDL_REVISION_1,
+            &mut descriptor,
+            std::ptr::null_mut(),
+        )
+    } == 0
+    {
+        return Err(SecurityError::Windows(unsafe { GetLastError() }));
+    }
+    let descriptor = LocalDescriptor(descriptor);
+    if unsafe {
+        SetServiceObjectSecurity(
+            service.raw_handle(),
+            DACL_SECURITY_INFORMATION,
+            descriptor.0.cast(),
+        )
+    } == 0
+    {
+        Err(SecurityError::Windows(unsafe { GetLastError() }))
+    } else {
+        Ok(())
+    }
+}
+
 pub fn validate_service_sid(service_sid: &str) -> Result<(), SecurityError> {
     validate_user_sid(service_sid).map_err(|_| SecurityError::InvalidServiceSid)?;
     let segments: Vec<_> = service_sid.split('-').collect();
@@ -286,8 +335,8 @@ impl Drop for LocalDescriptor {
 #[cfg(test)]
 mod tests {
     use super::{
-        pipe_sddl, service_data_sddl, validate_registered_user_sid, validate_service_sid,
-        validate_user_sid, PIPE_REJECT_REMOTE_CLIENTS_FLAG,
+        pipe_sddl, service_control_sddl, service_data_sddl, validate_registered_user_sid,
+        validate_service_sid, validate_user_sid, PIPE_REJECT_REMOTE_CLIENTS_FLAG,
     };
     use clasht_tun_protocol::PIPE_NAME;
 
@@ -319,6 +368,19 @@ mod tests {
         }
         assert!(validate_registered_user_sid("S-1-5-21-100-200-300-1001").is_ok());
         assert!(validate_registered_user_sid("S-1-12-1-100-200-300-400").is_ok());
+    }
+
+    #[test]
+    fn registered_user_can_control_runtime_but_cannot_reconfigure_the_service() {
+        let user_sid = "S-1-5-21-100-200-300-1001";
+        let sddl = service_control_sddl(user_sid).unwrap();
+        assert_eq!(
+            sddl,
+            "D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;LCRPWPLO;;;S-1-5-21-100-200-300-1001)"
+        );
+        assert!(!sddl.contains(&format!("DC;;;{user_sid}")));
+        assert!(!sddl.contains(&format!("SD;;;{user_sid}")));
+        assert!(!sddl.contains(&format!("WD;;;{user_sid}")));
     }
 
     #[test]

@@ -186,6 +186,7 @@ impl TunTransport for WindowsPipeTransport {
             System::Pipes::WaitNamedPipeW,
         };
 
+        ensure_service_running()?;
         let pipe_name = wide(clasht_tun_protocol::PIPE_NAME);
         if unsafe { WaitNamedPipeW(pipe_name.as_ptr(), 5_000) } == 0 {
             return Err(AppError::TunServiceUnavailable);
@@ -209,6 +210,78 @@ impl TunTransport for WindowsPipeTransport {
             .map_err(|_| AppError::TunServiceUnavailable)?;
         pipe.flush().map_err(|_| AppError::TunServiceUnavailable)?;
         read_frame(&mut pipe)
+    }
+}
+
+#[cfg(windows)]
+fn ensure_service_running() -> Result<(), AppError> {
+    use std::{
+        mem::size_of,
+        thread,
+        time::{Duration, Instant},
+    };
+    use windows_sys::Win32::System::Services::{
+        CloseServiceHandle, OpenSCManagerW, OpenServiceW, QueryServiceStatusEx, StartServiceW,
+        SC_MANAGER_CONNECT, SC_STATUS_PROCESS_INFO, SERVICE_QUERY_STATUS, SERVICE_RUNNING,
+        SERVICE_START, SERVICE_START_PENDING, SERVICE_STATUS_PROCESS, SERVICE_STOPPED,
+    };
+
+    struct ServiceHandle(windows_sys::Win32::System::Services::SC_HANDLE);
+    impl Drop for ServiceHandle {
+        fn drop(&mut self) {
+            unsafe { CloseServiceHandle(self.0) };
+        }
+    }
+
+    let manager = unsafe { OpenSCManagerW(std::ptr::null(), std::ptr::null(), SC_MANAGER_CONNECT) };
+    if manager.is_null() {
+        return Err(AppError::TunServiceUnavailable);
+    }
+    let manager = ServiceHandle(manager);
+    let service_name = wide("clashTService");
+    let service = unsafe {
+        OpenServiceW(
+            manager.0,
+            service_name.as_ptr(),
+            SERVICE_QUERY_STATUS | SERVICE_START,
+        )
+    };
+    if service.is_null() {
+        return Err(AppError::TunServiceUnavailable);
+    }
+    let service = ServiceHandle(service);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut start_requested = false;
+    loop {
+        let mut status = SERVICE_STATUS_PROCESS::default();
+        let mut needed = 0;
+        if unsafe {
+            QueryServiceStatusEx(
+                service.0,
+                SC_STATUS_PROCESS_INFO,
+                (&mut status as *mut SERVICE_STATUS_PROCESS).cast(),
+                size_of::<SERVICE_STATUS_PROCESS>() as u32,
+                &mut needed,
+            )
+        } == 0
+        {
+            return Err(AppError::TunServiceUnavailable);
+        }
+        match status.dwCurrentState {
+            SERVICE_RUNNING => return Ok(()),
+            SERVICE_STOPPED if !start_requested => {
+                if unsafe { StartServiceW(service.0, 0, std::ptr::null()) } == 0 {
+                    return Err(AppError::TunServiceUnavailable);
+                }
+                start_requested = true;
+            }
+            SERVICE_START_PENDING => {}
+            _ => return Err(AppError::TunServiceUnavailable),
+        }
+        if Instant::now() >= deadline {
+            return Err(AppError::TunServiceUnavailable);
+        }
+        thread::sleep(Duration::from_millis(50));
     }
 }
 
