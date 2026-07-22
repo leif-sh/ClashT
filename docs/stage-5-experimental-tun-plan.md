@@ -38,7 +38,7 @@
 >
 > 前端规范：`design/FRONTEND_DESIGN_PROMPT.md`
 >
-> 阶段状态：实施中（Task 1-4 已完成；Task 5 事务核心、更新门禁与认证分派已实现，产品接线待完成）
+> 阶段状态：实施中（Task 1、3、4 已完成；Task 2 因 ProgramData 身份/Secret 安全复核重新打开；Task 5 事务核心、更新门禁、认证分派与捕获模式冲突门禁已实现，产品接线待完成）
 
 ## 0. 设计结论
 
@@ -653,6 +653,11 @@ tun_uninstall_blocked
 - [x] 写发布脚本测试，断言缺少服务 EXE、mihomo、哈希、Wintun 元数据时失败。
 - [x] 运行 `npm run release:test` 与服务 crate 测试。
 - [x] 提交：`feat(tun): install privileged service safely`
+
+> 安全复核：既有提交完成了 SCM、per-machine 和资源校验骨架，但尚未原子配置 ProgramData、登记用户 SID 与 IPC Secret；Restricted service SID 也必须显式进入数据目录 ACL。NSIS 的现有 `RequestExecutionLevel admin` 模板在 hooks 运行前已经提权，不能用当前令牌恢复 over-the-shoulder UAC 前的标准用户身份，因此 Task 2 重新打开。
+
+- [x] 固定登记用户、Restricted service SID、目录、私有文件和 Secret 的受保护 DACL 契约，并拒绝服务、内置组和 well-known SID 冒充登记用户。
+- [ ] MSI 通过 `UserSID`、NSIS 通过提权前 bootstrap 显式传入登记 SID；helper 原子配置 ProgramData/Secret，失败只回滚本次创建对象。
 
 ### Task 3: 实现配置物化与服务端二次验证
 
