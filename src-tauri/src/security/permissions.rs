@@ -4,9 +4,15 @@ use crate::error::AppError;
 
 #[cfg(target_os = "windows")]
 pub(crate) fn restrict_sensitive_file(path: &Path) -> Result<(), AppError> {
-    use std::process::{Command, Stdio};
+    use std::{
+        os::windows::process::CommandExt,
+        process::{Command, Stdio},
+    };
+
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
     let identity_output = Command::new("whoami.exe")
+        .creation_flags(CREATE_NO_WINDOW)
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .output()
@@ -23,6 +29,7 @@ pub(crate) fn restrict_sensitive_file(path: &Path) -> Result<(), AppError> {
     }
 
     let status = Command::new("icacls.exe")
+        .creation_flags(CREATE_NO_WINDOW)
         .arg(path)
         .args(["/inheritance:r", "/grant:r"])
         .arg(format!("{identity}:(F)"))
