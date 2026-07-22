@@ -8,6 +8,22 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use uuid::Uuid;
 
+#[cfg(windows)]
+use windows_sys::Win32::{
+    Foundation::{ERROR_NOT_FOUND, NO_ERROR},
+    NetworkManagement::{
+        IpHelper::{
+            DeleteIpForwardEntry2, FreeMibTable, GetIpForwardTable2, InitializeIpForwardEntry,
+            MIB_IPFORWARD_ROW2, MIB_IPFORWARD_TABLE2,
+        },
+        Ndis::NET_LUID_LH,
+    },
+    Networking::WinSock::{
+        AF_INET, AF_INET6, AF_UNSPEC, IN6_ADDR, IN6_ADDR_0, IN_ADDR, IN_ADDR_0, IN_ADDR_0_0,
+        SOCKADDR_IN, SOCKADDR_IN6, SOCKADDR_INET,
+    },
+};
+
 pub const MAX_MANAGED_NETWORK_OBJECTS: usize = 256;
 pub const NETWORK_CHANGE_DEBOUNCE: Duration = Duration::from_secs(2);
 pub const RECOVERY_RETRY_DELAYS: [Duration; 3] = [
@@ -50,6 +66,30 @@ pub enum NetworkInventoryError {
     InvalidIdentity,
     #[error("managed network object inventory exceeds its fixed limit")]
     TooManyObjects,
+}
+
+#[cfg(windows)]
+#[derive(Debug, Eq, Error, PartialEq)]
+pub enum WindowsRouteError {
+    #[error("Windows route operation {operation} failed with code {code}")]
+    Windows { operation: &'static str, code: u32 },
+    #[error("Windows returned an unsupported route address family")]
+    UnsupportedAddressFamily,
+    #[error(transparent)]
+    Inventory(#[from] NetworkInventoryError),
+}
+
+#[cfg(windows)]
+struct MibTable(*mut MIB_IPFORWARD_TABLE2);
+
+#[cfg(windows)]
+impl Drop for MibTable {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            // SAFETY: GetIpForwardTable2 allocated this table and ownership stays in this guard.
+            unsafe { FreeMibTable(self.0.cast()) };
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -232,6 +272,172 @@ pub fn cleanup_targets(
     validate_inventory(managed)?;
     validate_inventory(current)?;
     Ok(managed.intersection(current).cloned().collect())
+}
+
+#[cfg(windows)]
+pub fn snapshot_windows_routes() -> Result<BTreeSet<NetworkObjectId>, WindowsRouteError> {
+    let mut table = std::ptr::null_mut();
+    // SAFETY: table is a valid out pointer and the returned allocation is guarded immediately.
+    let status = unsafe { GetIpForwardTable2(AF_UNSPEC, &mut table) };
+    if status == ERROR_NOT_FOUND {
+        return Ok(BTreeSet::new());
+    }
+    if status != NO_ERROR {
+        return Err(WindowsRouteError::Windows {
+            operation: "GetIpForwardTable2",
+            code: status,
+        });
+    }
+    if table.is_null() {
+        return Err(WindowsRouteError::Windows {
+            operation: "GetIpForwardTable2",
+            code: status,
+        });
+    }
+
+    let table = MibTable(table);
+    // SAFETY: a successful GetIpForwardTable2 call returned a non-null table owned by the guard.
+    let entry_count = unsafe { (*table.0).NumEntries as usize };
+    if entry_count > MAX_MANAGED_NETWORK_OBJECTS {
+        return Err(NetworkInventoryError::TooManyObjects.into());
+    }
+    // SAFETY: Table is the first element of an allocation containing NumEntries aligned rows.
+    let rows = unsafe { std::slice::from_raw_parts((*table.0).Table.as_ptr(), entry_count) };
+    let routes = rows
+        .iter()
+        .map(route_identity_from_row)
+        .collect::<Result<BTreeSet<_>, _>>()?;
+    validate_inventory(&routes)?;
+    Ok(routes)
+}
+
+#[cfg(windows)]
+pub fn delete_windows_managed_routes(
+    managed: &BTreeSet<NetworkObjectId>,
+) -> Result<usize, WindowsRouteError> {
+    validate_inventory(managed)?;
+    let current = snapshot_windows_routes()?;
+    let targets = cleanup_targets(managed, &current)?;
+    let mut deleted = 0;
+    for target in targets {
+        let NetworkObjectId::Route { .. } = target else {
+            continue;
+        };
+        let row = route_delete_row(&target)?;
+        // SAFETY: row contains a validated interface LUID, destination prefix, and next hop.
+        let status = unsafe { DeleteIpForwardEntry2(&row) };
+        if status == ERROR_NOT_FOUND {
+            continue;
+        }
+        if status != NO_ERROR {
+            return Err(WindowsRouteError::Windows {
+                operation: "DeleteIpForwardEntry2",
+                code: status,
+            });
+        }
+        deleted += 1;
+    }
+    Ok(deleted)
+}
+
+#[cfg(windows)]
+fn route_identity_from_row(row: &MIB_IPFORWARD_ROW2) -> Result<NetworkObjectId, WindowsRouteError> {
+    // SAFETY: InterfaceLuid, DestinationPrefix, and NextHop are initialized fields in the row.
+    let (interface_luid, destination, next_hop) = unsafe {
+        (
+            row.InterfaceLuid.Value,
+            ip_addr_from_sockaddr(&row.DestinationPrefix.Prefix)?,
+            ip_addr_from_sockaddr(&row.NextHop)?,
+        )
+    };
+    Ok(NetworkObjectId::Route {
+        interface_luid,
+        destination,
+        prefix_length: row.DestinationPrefix.PrefixLength,
+        next_hop,
+        metric: row.Metric,
+    })
+}
+
+#[cfg(windows)]
+fn route_delete_row(route: &NetworkObjectId) -> Result<MIB_IPFORWARD_ROW2, WindowsRouteError> {
+    let NetworkObjectId::Route {
+        interface_luid,
+        destination,
+        prefix_length,
+        next_hop,
+        ..
+    } = route
+    else {
+        return Err(NetworkInventoryError::InvalidIdentity.into());
+    };
+    validate_inventory(&BTreeSet::from([route.clone()]))?;
+
+    let mut row = MIB_IPFORWARD_ROW2::default();
+    // SAFETY: row is writable and InitializeIpForwardEntry only initializes this structure.
+    unsafe { InitializeIpForwardEntry(&mut row) };
+    row.InterfaceLuid = NET_LUID_LH {
+        Value: *interface_luid,
+    };
+    row.DestinationPrefix.Prefix = sockaddr_from_ip_addr(*destination);
+    row.DestinationPrefix.PrefixLength = *prefix_length;
+    row.NextHop = sockaddr_from_ip_addr(*next_hop);
+    Ok(row)
+}
+
+#[cfg(windows)]
+unsafe fn ip_addr_from_sockaddr(address: &SOCKADDR_INET) -> Result<IpAddr, WindowsRouteError> {
+    match address.si_family {
+        AF_INET => {
+            let bytes = address.Ipv4.sin_addr.S_un.S_un_b;
+            Ok(IpAddr::V4(std::net::Ipv4Addr::new(
+                bytes.s_b1, bytes.s_b2, bytes.s_b3, bytes.s_b4,
+            )))
+        }
+        AF_INET6 => Ok(IpAddr::V6(std::net::Ipv6Addr::from(
+            address.Ipv6.sin6_addr.u.Byte,
+        ))),
+        _ => Err(WindowsRouteError::UnsupportedAddressFamily),
+    }
+}
+
+#[cfg(windows)]
+fn sockaddr_from_ip_addr(address: IpAddr) -> SOCKADDR_INET {
+    match address {
+        IpAddr::V4(address) => {
+            let [s_b1, s_b2, s_b3, s_b4] = address.octets();
+            SOCKADDR_INET {
+                Ipv4: SOCKADDR_IN {
+                    sin_family: AF_INET,
+                    sin_port: 0,
+                    sin_addr: IN_ADDR {
+                        S_un: IN_ADDR_0 {
+                            S_un_b: IN_ADDR_0_0 {
+                                s_b1,
+                                s_b2,
+                                s_b3,
+                                s_b4,
+                            },
+                        },
+                    },
+                    sin_zero: [0; 8],
+                },
+            }
+        }
+        IpAddr::V6(address) => SOCKADDR_INET {
+            Ipv6: SOCKADDR_IN6 {
+                sin6_family: AF_INET6,
+                sin6_port: 0,
+                sin6_flowinfo: 0,
+                sin6_addr: IN6_ADDR {
+                    u: IN6_ADDR_0 {
+                        Byte: address.octets(),
+                    },
+                },
+                Anonymous: Default::default(),
+            },
+        },
+    }
 }
 
 #[cfg(test)]
@@ -465,5 +671,44 @@ mod tests {
             controller.status().phase,
             NetworkRecoveryPhase::RecoveryRequired
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_route_rows_round_trip_ipv4_and_ipv6_identities() {
+        for route in [
+            NetworkObjectId::Route {
+                interface_luid: 41,
+                destination: "10.24.0.0".parse().unwrap(),
+                prefix_length: 16,
+                next_hop: "10.0.0.1".parse().unwrap(),
+                metric: 7,
+            },
+            NetworkObjectId::Route {
+                interface_luid: 42,
+                destination: "2001:db8:24::".parse().unwrap(),
+                prefix_length: 64,
+                next_hop: "fe80::1".parse().unwrap(),
+                metric: 8,
+            },
+        ] {
+            let mut row = route_delete_row(&route).unwrap();
+            let NetworkObjectId::Route { metric, .. } = route else {
+                unreachable!();
+            };
+            row.Metric = metric;
+            assert_eq!(route_identity_from_row(&row).unwrap(), route);
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_route_snapshot_is_bounded_and_valid() {
+        let routes = snapshot_windows_routes().unwrap();
+        assert!(routes.len() <= MAX_MANAGED_NETWORK_OBJECTS);
+        validate_inventory(&routes).unwrap();
+        assert!(routes
+            .iter()
+            .all(|route| matches!(route, NetworkObjectId::Route { .. })));
     }
 }
