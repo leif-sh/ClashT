@@ -749,7 +749,7 @@ tun_uninstall_blocked
 - Produces: lease-scoped inventory、PowerEvent/network reconcile、`RepairNetworkState`
 - Consumes: IP Helper/Firewall/adapter APIs and SCM controls
 
-> 当前进度：已实现固定上限的稳定网络对象身份、before/after 差集与精确 cleanup 交集，以及带 schema、SHA-256、同目录 flush/原子替换、reparse/硬链接拒绝和 lease ID 门禁的账本基础；2 秒去抖、1/3/10 秒三次恢复、尝试次数持久化门禁和耗尽后停止/清理状态机也已完成故障注入测试。Windows IP Helper 路由适配器已接入稳定 LUID、完整身份交集和逐条精确删除，服务启动/停止及旧 lease 启动恢复已使用该路由账本；DNS、防火墙、适配器枚举/删除与网络/电源通知仍未接入。
+> 当前进度：已实现固定上限的稳定网络对象身份、before/after 差集与精确 cleanup 交集，以及带 schema、SHA-256、同目录 flush/原子替换、reparse/硬链接拒绝和 lease ID 门禁的账本基础；2 秒去抖、1/3/10 秒三次恢复、尝试次数持久化门禁和耗尽后停止/清理状态机也已完成故障注入测试。Windows IP Helper 路由适配器已接入稳定 LUID、完整身份交集和逐条精确删除；服务启动前后现会同时枚举稳定网卡 GUID/LUID 与 DNS 地址，并且只在核心退出后确认本 lease 的网卡/DNS 已消失时清空账本，残留时失败关闭。防火墙枚举、残留网卡/DNS 主动删除与网络/电源通知仍未接入。
 
 - [ ] 写账本损坏、重复停止、未知对象、外部路由变化和崩溃恢复测试。
 - [ ] 实现前后快照 diff、稳定对象 ID、原子账本和仅受管对象修复。

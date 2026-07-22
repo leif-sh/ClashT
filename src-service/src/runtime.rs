@@ -17,7 +17,9 @@ mod windows_runtime {
     use crate::{
         core::ValidatedConfig,
         ledger::{LeaseLedger, LeasePhase, NetworkLease},
-        network::{created_objects, delete_windows_managed_routes, snapshot_windows_routes},
+        network::{
+            cleanup_windows_managed_objects, created_objects, snapshot_windows_network_objects,
+        },
         provision::ServiceDataPaths,
     };
 
@@ -63,7 +65,7 @@ mod windows_runtime {
                 .map_err(|_| PrivilegedCoreError::Asset)?;
             let ledger = LeaseLedger::new(paths.state.join("network-lease.json"));
             if let Some(stale) = ledger.load().map_err(|_| PrivilegedCoreError::Network)? {
-                delete_windows_managed_routes(&stale.managed_objects)
+                cleanup_windows_managed_objects(&stale.managed_objects)
                     .map_err(|_| PrivilegedCoreError::Network)?;
                 ledger
                     .clear(stale.lease_id)
@@ -89,8 +91,8 @@ mod windows_runtime {
             }
             let controller_secret = controller_secret(config)?;
             commit_config(&self.config_path, &config.bytes)?;
-            let routes_before =
-                snapshot_windows_routes().map_err(|_| PrivilegedCoreError::Network)?;
+            let objects_before =
+                snapshot_windows_network_objects().map_err(|_| PrivilegedCoreError::Network)?;
             let log = OpenOptions::new()
                 .create(true)
                 .append(true)
@@ -124,32 +126,32 @@ mod windows_runtime {
                 managed_objects: BTreeSet::new(),
             };
             if self.ledger.store(&lease).is_err() {
-                let _ = self.rollback_start(&mut child, job, lease_id, &routes_before);
+                let _ = self.rollback_start(&mut child, job, lease_id, &objects_before);
                 return Err(PrivilegedCoreError::Network);
             }
             if wait_until_healthy(&mut child, &controller_secret).is_err() {
-                return match self.rollback_start(&mut child, job, lease_id, &routes_before) {
+                return match self.rollback_start(&mut child, job, lease_id, &objects_before) {
                     Ok(()) => Err(PrivilegedCoreError::Health),
                     Err(error) => Err(error),
                 };
             }
-            let routes_after = match snapshot_windows_routes() {
-                Ok(routes) => routes,
+            let objects_after = match snapshot_windows_network_objects() {
+                Ok(objects) => objects,
                 Err(_) => {
-                    let _ = self.rollback_start(&mut child, job, lease_id, &routes_before);
+                    let _ = self.rollback_start(&mut child, job, lease_id, &objects_before);
                     return Err(PrivilegedCoreError::Network);
                 }
             };
-            lease.managed_objects = match created_objects(&routes_before, &routes_after) {
+            lease.managed_objects = match created_objects(&objects_before, &objects_after) {
                 Ok(objects) => objects,
                 Err(_) => {
-                    let _ = self.rollback_start(&mut child, job, lease_id, &routes_before);
+                    let _ = self.rollback_start(&mut child, job, lease_id, &objects_before);
                     return Err(PrivilegedCoreError::Network);
                 }
             };
             lease.phase = LeasePhase::Active;
             if self.ledger.store(&lease).is_err() {
-                let _ = self.rollback_start(&mut child, job, lease_id, &routes_before);
+                let _ = self.rollback_start(&mut child, job, lease_id, &objects_before);
                 return Err(PrivilegedCoreError::Network);
             }
             self.active = Some(ActiveCore { child, job, lease });
@@ -167,7 +169,7 @@ mod windows_runtime {
             }
             drop(active.job);
             wait_for_exit(&mut active.child)?;
-            delete_windows_managed_routes(&active.lease.managed_objects)
+            cleanup_windows_managed_objects(&active.lease.managed_objects)
                 .map_err(|_| PrivilegedCoreError::Network)?;
             self.ledger
                 .clear(active.lease.lease_id)
@@ -185,15 +187,15 @@ mod windows_runtime {
             child: &mut Child,
             job: ProcessJob,
             lease_id: Uuid,
-            routes_before: &BTreeSet<crate::network::NetworkObjectId>,
+            objects_before: &BTreeSet<crate::network::NetworkObjectId>,
         ) -> Result<(), PrivilegedCoreError> {
             drop(job);
             wait_for_exit(child)?;
-            let routes_after =
-                snapshot_windows_routes().map_err(|_| PrivilegedCoreError::Network)?;
-            let managed = created_objects(routes_before, &routes_after)
+            let objects_after =
+                snapshot_windows_network_objects().map_err(|_| PrivilegedCoreError::Network)?;
+            let managed = created_objects(objects_before, &objects_after)
                 .map_err(|_| PrivilegedCoreError::Network)?;
-            delete_windows_managed_routes(&managed).map_err(|_| PrivilegedCoreError::Network)?;
+            cleanup_windows_managed_objects(&managed).map_err(|_| PrivilegedCoreError::Network)?;
             self.ledger
                 .clear(lease_id)
                 .map_err(|_| PrivilegedCoreError::Network)

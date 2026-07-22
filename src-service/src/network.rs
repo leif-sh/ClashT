@@ -10,10 +10,12 @@ use uuid::Uuid;
 
 #[cfg(windows)]
 use windows_sys::Win32::{
-    Foundation::{ERROR_NOT_FOUND, NO_ERROR},
+    Foundation::{ERROR_BUFFER_OVERFLOW, ERROR_NOT_FOUND, NO_ERROR},
     NetworkManagement::{
         IpHelper::{
-            DeleteIpForwardEntry2, FreeMibTable, GetIpForwardTable2, InitializeIpForwardEntry,
+            ConvertInterfaceLuidToGuid, DeleteIpForwardEntry2, FreeMibTable, GetAdaptersAddresses,
+            GetIpForwardTable2, InitializeIpForwardEntry, GAA_FLAG_SKIP_ANYCAST,
+            GAA_FLAG_SKIP_MULTICAST, GAA_FLAG_SKIP_UNICAST, IP_ADAPTER_ADDRESSES_LH,
             MIB_IPFORWARD_ROW2, MIB_IPFORWARD_TABLE2,
         },
         Ndis::NET_LUID_LH,
@@ -75,6 +77,8 @@ pub enum WindowsRouteError {
     Windows { operation: &'static str, code: u32 },
     #[error("Windows returned an unsupported route address family")]
     UnsupportedAddressFamily,
+    #[error("managed network objects remain after the privileged core stopped")]
+    ManagedObjectsRemain,
     #[error(transparent)]
     Inventory(#[from] NetworkInventoryError),
 }
@@ -312,6 +316,91 @@ pub fn snapshot_windows_routes() -> Result<BTreeSet<NetworkObjectId>, WindowsRou
 }
 
 #[cfg(windows)]
+pub fn snapshot_windows_network_objects() -> Result<BTreeSet<NetworkObjectId>, WindowsRouteError> {
+    const MAX_ADAPTER_BUFFER_BYTES: usize = 1024 * 1024;
+
+    let mut required_bytes = 0_u32;
+    let flags = GAA_FLAG_SKIP_UNICAST | GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST;
+    // SAFETY: the first call intentionally supplies no buffer and asks Windows for its size.
+    let first = unsafe {
+        GetAdaptersAddresses(
+            AF_UNSPEC as u32,
+            flags,
+            std::ptr::null(),
+            std::ptr::null_mut(),
+            &mut required_bytes,
+        )
+    };
+    if first != ERROR_BUFFER_OVERFLOW || required_bytes == 0 {
+        return Err(WindowsRouteError::Windows {
+            operation: "GetAdaptersAddresses(size)",
+            code: first,
+        });
+    }
+    if required_bytes as usize > MAX_ADAPTER_BUFFER_BYTES {
+        return Err(NetworkInventoryError::TooManyObjects.into());
+    }
+
+    let words = (required_bytes as usize).div_ceil(std::mem::size_of::<usize>());
+    let mut buffer = vec![0_usize; words];
+    // SAFETY: the usize buffer is suitably aligned and at least required_bytes long.
+    let status = unsafe {
+        GetAdaptersAddresses(
+            AF_UNSPEC as u32,
+            flags,
+            std::ptr::null(),
+            buffer.as_mut_ptr().cast::<IP_ADAPTER_ADDRESSES_LH>(),
+            &mut required_bytes,
+        )
+    };
+    if status != NO_ERROR {
+        return Err(WindowsRouteError::Windows {
+            operation: "GetAdaptersAddresses",
+            code: status,
+        });
+    }
+
+    let mut objects = snapshot_windows_routes()?;
+    let mut adapter = buffer.as_ptr().cast::<IP_ADAPTER_ADDRESSES_LH>();
+    while !adapter.is_null() {
+        // SAFETY: adapter points into the successful GetAdaptersAddresses allocation.
+        let row = unsafe { &*adapter };
+        let interface_luid = unsafe { row.Luid.Value };
+        if interface_luid != 0 {
+            let mut guid = windows_sys::core::GUID::from_u128(0);
+            // SAFETY: row.Luid is initialized and guid is a valid out pointer.
+            let guid_status = unsafe { ConvertInterfaceLuidToGuid(&row.Luid, &mut guid) };
+            if guid_status != NO_ERROR {
+                return Err(WindowsRouteError::Windows {
+                    operation: "ConvertInterfaceLuidToGuid",
+                    code: guid_status,
+                });
+            }
+            objects.insert(NetworkObjectId::Adapter {
+                interface_luid,
+                interface_guid: Uuid::from_fields(guid.data1, guid.data2, guid.data3, &guid.data4),
+            });
+
+            let mut dns = row.FirstDnsServerAddress;
+            while !dns.is_null() {
+                // SAFETY: DNS nodes belong to the same successful adapter allocation.
+                let dns_row = unsafe { &*dns };
+                if let Some(server) = ip_addr_from_socket_address(&dns_row.Address)? {
+                    objects.insert(NetworkObjectId::DnsServer {
+                        interface_luid,
+                        server,
+                    });
+                }
+                dns = dns_row.Next;
+            }
+        }
+        adapter = row.Next;
+    }
+    validate_inventory(&objects)?;
+    Ok(objects)
+}
+
+#[cfg(windows)]
 pub fn delete_windows_managed_routes(
     managed: &BTreeSet<NetworkObjectId>,
 ) -> Result<usize, WindowsRouteError> {
@@ -338,6 +427,19 @@ pub fn delete_windows_managed_routes(
         deleted += 1;
     }
     Ok(deleted)
+}
+
+#[cfg(windows)]
+pub fn cleanup_windows_managed_objects(
+    managed: &BTreeSet<NetworkObjectId>,
+) -> Result<(), WindowsRouteError> {
+    delete_windows_managed_routes(managed)?;
+    let current = snapshot_windows_network_objects()?;
+    if cleanup_targets(managed, &current)?.is_empty() {
+        Ok(())
+    } else {
+        Err(WindowsRouteError::ManagedObjectsRemain)
+    }
 }
 
 #[cfg(windows)]
@@ -399,6 +501,18 @@ unsafe fn ip_addr_from_sockaddr(address: &SOCKADDR_INET) -> Result<IpAddr, Windo
         ))),
         _ => Err(WindowsRouteError::UnsupportedAddressFamily),
     }
+}
+
+#[cfg(windows)]
+fn ip_addr_from_socket_address(
+    address: &windows_sys::Win32::Networking::WinSock::SOCKET_ADDRESS,
+) -> Result<Option<IpAddr>, WindowsRouteError> {
+    if address.lpSockaddr.is_null() {
+        return Ok(None);
+    }
+    // SAFETY: GetAdaptersAddresses supplies a valid sockaddr whose family selects the union arm.
+    unsafe { ip_addr_from_sockaddr(address.lpSockaddr.cast::<SOCKADDR_INET>().as_ref().unwrap()) }
+        .map(Some)
 }
 
 #[cfg(windows)]
@@ -710,5 +824,26 @@ mod tests {
         assert!(routes
             .iter()
             .all(|route| matches!(route, NetworkObjectId::Route { .. })));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_network_snapshot_contains_stable_adapter_identities() {
+        let objects = snapshot_windows_network_objects().unwrap();
+        validate_inventory(&objects).unwrap();
+        assert!(objects.iter().any(|object| matches!(
+            object,
+            NetworkObjectId::Adapter {
+                interface_luid,
+                interface_guid,
+            } if *interface_luid != 0 && !interface_guid.is_nil()
+        )));
+        assert!(objects.iter().all(|object| !matches!(
+            object,
+            NetworkObjectId::DnsServer {
+                interface_luid: 0,
+                ..
+            }
+        )));
     }
 }
