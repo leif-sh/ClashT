@@ -34,6 +34,7 @@ ManifestDPIAwareness PerMonitorV2
 ${StrCase}
 ${StrLoc}
 ${StrTrimNewLines}
+${UnStrTrimNewLines}
 
 {{#if installer_hooks}}
 !include "{{installer_hooks}}"

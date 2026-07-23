@@ -136,16 +136,19 @@ test("requires per-machine NSIS and rollback-aware MSI service hooks", () => {
     !macroend
     !macro CLASHT_BOOTSTRAP_INSTALLER SOURCE
       ReadRegDWORD $0 HKLM "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System" "EnableLUA"
+      Abort "clashT requires an administrator token when UAC is disabled"
       MessageBox MB_OK|MB_ICONSTOP "UAC is required"
       --installer-current-user-sid
       --installer-token-is-elevated
       ExecShellWait "runas"
     !macroend
     !macro CLASHT_BOOTSTRAP_UNINSTALLER
+      CLASHT_CAPTURE_UNINSTALL_BOOTSTRAP_VALUE
     !macroend
   `;
   const templateSource = `
     RequestExecutionLevel user
+    \${UnStrTrimNewLines}
     !insertmacro CLASHT_BOOTSTRAP_INSTALLER "\${MAINBINARYSRCPATH}"
     !insertmacro CLASHT_BOOTSTRAP_UNINSTALLER
   `;
@@ -174,7 +177,9 @@ test("requires per-machine NSIS and rollback-aware MSI service hooks", () => {
       (copy.bundle.windows.nsis.installMode = "currentUser"),
     ({ config: copy }) => copy.bundle.externalBin.pop(),
     ({ config: copy }) => delete copy.bundle.windows.nsis.template,
-    ({ hookSource: source }) => ({ hookSource: source.replace("Abort", "") }),
+    ({ hookSource: source }) => ({
+      hookSource: source.replaceAll("Abort", ""),
+    }),
     ({ hookSource: source }) => ({
       hookSource: source.replace('"EnableLUA"', '"ConsentPromptBehaviorAdmin"'),
     }),

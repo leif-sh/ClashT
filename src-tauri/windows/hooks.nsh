@@ -10,14 +10,34 @@
   ${EndIf}
 !macroend
 
+!macro CLASHT_CAPTURE_UNINSTALL_BOOTSTRAP_VALUE EXECUTABLE COMMAND OUTPUT
+  nsExec::ExecToStack '$"${EXECUTABLE}$" ${COMMAND}'
+  Pop $0
+  Pop ${OUTPUT}
+  ${UnStrTrimNewLines} ${OUTPUT} ${OUTPUT}
+  ${If} $0 != 0
+    SetErrorLevel 1603
+    MessageBox MB_OK|MB_ICONSTOP "clashT could not verify the administrator account used to uninstall the application."
+    Abort "clashT uninstaller identity bootstrap failed"
+  ${EndIf}
+!macroend
+
 !macro CLASHT_BOOTSTRAP_INSTALLER MAIN_BINARY_SOURCE
   ClearErrors
-  ReadRegDWORD $0 HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System" "EnableLUA"
+  ReadRegDWORD $2 HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System" "EnableLUA"
   ${IfNot} ${Errors}
-    ${If} $0 = 0
-      SetErrorLevel 1603
-      MessageBox MB_OK|MB_ICONSTOP "clashT requires Windows User Account Control (UAC) for secure installation.$\r$\n$\r$\nEnable UAC, restart Windows, and then run the installer normally."
-      Quit
+    ${If} $2 = 0
+      InitPluginsDir
+      SetOutPath "$PLUGINSDIR"
+      File /oname=clasht-installer-bootstrap.exe "${MAIN_BINARY_SOURCE}"
+      !insertmacro CLASHT_CAPTURE_BOOTSTRAP_VALUE "$PLUGINSDIR\clasht-installer-bootstrap.exe" "--installer-token-is-elevated" $1
+      ${If} $1 != "1"
+        SetErrorLevel 740
+        MessageBox MB_OK|MB_ICONSTOP "Windows User Account Control (UAC) is disabled and clashT is not running with administrator privileges.$\r$\n$\r$\nSign in with an administrator account or run the installer using administrator credentials."
+        Abort "clashT requires an administrator token when UAC is disabled"
+      ${EndIf}
+      !insertmacro CLASHT_CAPTURE_BOOTSTRAP_VALUE "$PLUGINSDIR\clasht-installer-bootstrap.exe" "--installer-current-user-sid" $RegisteredUserSid
+      Goto clasht_installer_bootstrap_done
     ${EndIf}
   ${EndIf}
 
@@ -73,6 +93,20 @@
 !macroend
 
 !macro CLASHT_BOOTSTRAP_UNINSTALLER
+  ClearErrors
+  ReadRegDWORD $2 HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System" "EnableLUA"
+  ${IfNot} ${Errors}
+    ${If} $2 = 0
+      !insertmacro CLASHT_CAPTURE_UNINSTALL_BOOTSTRAP_VALUE "$INSTDIR\${MAINBINARYNAME}.exe" "--installer-token-is-elevated" $1
+      ${If} $1 != "1"
+        SetErrorLevel 740
+        MessageBox MB_OK|MB_ICONSTOP "Windows User Account Control (UAC) is disabled and the clashT uninstaller is not running with administrator privileges.$\r$\n$\r$\nSign in with an administrator account or run the uninstaller using administrator credentials."
+        Abort "clashT uninstall requires an administrator token when UAC is disabled"
+      ${EndIf}
+      Goto clasht_uninstaller_bootstrap_done
+    ${EndIf}
+  ${EndIf}
+
   ${GetParameters} $BootstrapArguments
   ClearErrors
   ${GetOptions} $BootstrapArguments "/CLASHT-UNINSTALL-ELEVATED" $0

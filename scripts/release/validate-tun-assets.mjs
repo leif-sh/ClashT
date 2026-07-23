@@ -130,11 +130,13 @@ export function validateTunInstallerConfig({
     "Abort",
     "CLASHT_BOOTSTRAP_INSTALLER",
     "CLASHT_BOOTSTRAP_UNINSTALLER",
+    "CLASHT_CAPTURE_UNINSTALL_BOOTSTRAP_VALUE",
     "--installer-current-user-sid",
     "--installer-token-is-elevated",
     '--registered-user-sid "$RegisteredUserSid"',
     'ExecShellWait "runas"',
-    'ReadRegDWORD $0 HKLM "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System" "EnableLUA"',
+    'HKLM "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System" "EnableLUA"',
+    "requires an administrator token when UAC is disabled",
     "MessageBox MB_OK|MB_ICONSTOP",
   ]) {
     if (!hookSource.includes(required)) {
@@ -150,6 +152,7 @@ export function validateTunInstallerConfig({
   }
   for (const required of [
     "RequestExecutionLevel user",
+    "${UnStrTrimNewLines}",
     'CLASHT_BOOTSTRAP_INSTALLER "${MAINBINARYSRCPATH}"',
     "CLASHT_BOOTSTRAP_UNINSTALLER",
   ]) {
