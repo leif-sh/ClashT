@@ -219,6 +219,87 @@ impl TunTransport for WindowsPipeTransport {
 }
 
 #[cfg(windows)]
+pub(crate) fn stop_background_service() -> Result<(), AppError> {
+    use std::{
+        mem::size_of,
+        thread,
+        time::{Duration, Instant},
+    };
+    use windows_sys::Win32::System::Services::{
+        CloseServiceHandle, ControlService, OpenSCManagerW, OpenServiceW, QueryServiceStatusEx,
+        SC_MANAGER_CONNECT, SC_STATUS_PROCESS_INFO, SERVICE_CONTROL_STOP, SERVICE_QUERY_STATUS,
+        SERVICE_RUNNING, SERVICE_START_PENDING, SERVICE_STATUS, SERVICE_STATUS_PROCESS,
+        SERVICE_STOP, SERVICE_STOPPED, SERVICE_STOP_PENDING,
+    };
+
+    struct ServiceHandle(windows_sys::Win32::System::Services::SC_HANDLE);
+    impl Drop for ServiceHandle {
+        fn drop(&mut self) {
+            unsafe { CloseServiceHandle(self.0) };
+        }
+    }
+
+    let manager = unsafe { OpenSCManagerW(std::ptr::null(), std::ptr::null(), SC_MANAGER_CONNECT) };
+    if manager.is_null() {
+        return Err(AppError::TunServiceUnavailable);
+    }
+    let manager = ServiceHandle(manager);
+    let service_name = wide("clashTService");
+    let service = unsafe {
+        OpenServiceW(
+            manager.0,
+            service_name.as_ptr(),
+            SERVICE_QUERY_STATUS | SERVICE_STOP,
+        )
+    };
+    if service.is_null() {
+        return Err(AppError::TunServiceUnavailable);
+    }
+    let service = ServiceHandle(service);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let mut stop_requested = false;
+    loop {
+        let mut status = SERVICE_STATUS_PROCESS::default();
+        let mut needed = 0;
+        if unsafe {
+            QueryServiceStatusEx(
+                service.0,
+                SC_STATUS_PROCESS_INFO,
+                (&mut status as *mut SERVICE_STATUS_PROCESS).cast(),
+                size_of::<SERVICE_STATUS_PROCESS>() as u32,
+                &mut needed,
+            )
+        } == 0
+        {
+            return Err(AppError::TunServiceUnavailable);
+        }
+        match status.dwCurrentState {
+            SERVICE_STOPPED => return Ok(()),
+            SERVICE_RUNNING if !stop_requested => {
+                let mut control_status = SERVICE_STATUS::default();
+                if unsafe { ControlService(service.0, SERVICE_CONTROL_STOP, &mut control_status) }
+                    == 0
+                {
+                    return Err(AppError::TunServiceUnavailable);
+                }
+                stop_requested = true;
+            }
+            SERVICE_START_PENDING | SERVICE_STOP_PENDING | SERVICE_RUNNING => {}
+            _ => return Err(AppError::TunServiceUnavailable),
+        }
+        if Instant::now() >= deadline {
+            return Err(AppError::TunServiceUnavailable);
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+}
+
+#[cfg(not(windows))]
+pub(crate) fn stop_background_service() -> Result<(), AppError> {
+    Ok(())
+}
+
+#[cfg(windows)]
 fn ensure_service_running() -> Result<(), AppError> {
     use std::{
         mem::size_of,

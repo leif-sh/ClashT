@@ -37,7 +37,7 @@ use system_proxy::{
     emit_status, reconcile_from_app, ProxyGuardRepository, RegistryProxyBackend,
     SystemProxyReconciler, SystemProxyService,
 };
-use tun::{CaptureMode, TunOrchestrator, TunSettingsRepository};
+use tun::{stop_background_service, CaptureMode, TunOrchestrator, TunSettingsRepository};
 
 pub fn run() {
     let application = tauri::Builder::default()
@@ -211,6 +211,22 @@ pub fn run() {
             if !app.state::<UpdateInstallGuard>().is_prepared() {
                 let _ = run_from_app(app, CoreOperation::Stop);
             }
+            let service_stop = stop_background_service();
+            app.state::<StructuredLogService>().write(
+                if service_stop.is_ok() {
+                    "info"
+                } else {
+                    "error"
+                },
+                "application_exit_service_stop",
+                if service_stop.is_ok() {
+                    "stopped"
+                } else {
+                    "failed"
+                },
+                None,
+                None,
+            );
         } else if matches!(event, tauri::RunEvent::Resumed) {
             let app = app.clone();
             tauri::async_runtime::spawn_blocking(move || {
