@@ -42,7 +42,10 @@
     "delete": "删除",
     "save": "保存",
     "cancel": "取消",
-    "confirmDelete": "确定删除这个 Profile？此操作无法撤销。",
+    "deleteConfirmEyebrow": "DELETE PROFILE",
+    "deleteConfirmTitle": "删除 Profile？",
+    "deleteConfirmDescription": "确定删除“{{name}}”？关联的本地配置将被移除，此操作无法撤销。",
+    "confirmDelete": "确认删除",
     "confirmSourceChange": "确定覆盖当前订阅地址？保存后需要重新更新 Profile。",
     "confirmSwitch": "确定切换运行配置？核心运行时将执行热加载，失败会自动回滚。",
     "source": {

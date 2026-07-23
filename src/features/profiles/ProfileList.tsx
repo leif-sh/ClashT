@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { Profile, ProfileProgress } from "../../shared/api/profiles";
 
@@ -36,135 +36,185 @@ export function ProfileList({
 }: Props) {
   const { t, i18n } = useTranslation();
   const [editing, setEditing] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<Profile | null>(null);
+  const deleteDialog = useRef<HTMLDialogElement>(null);
+
+  const openDeleteConfirmation = (profile: Profile) => {
+    setPendingDelete(profile);
+    deleteDialog.current?.showModal();
+  };
+
+  const closeDeleteConfirmation = () => deleteDialog.current?.close();
+
+  const confirmDelete = () => {
+    if (!pendingDelete) return;
+    const id = pendingDelete.id;
+    closeDeleteConfirmation();
+    void onDelete(id);
+  };
 
   if (profiles.length === 0) {
     return <div className="panel profile-empty">{t("profiles.empty")}</div>;
   }
 
   return (
-    <div className="profile-list">
-      {profiles.map((profile) => {
-        const operation = progress[profile.id];
-        const busy = operation !== undefined && operation.percent < 100;
-        return (
-          <article className="panel profile-card" key={profile.id}>
-            <div className="panel-heading">
-              <div>
-                <p className="eyebrow">
-                  {t(`profiles.source.${profile.source_kind}`)}
+    <>
+      <div className="profile-list">
+        {profiles.map((profile) => {
+          const operation = progress[profile.id];
+          const busy = operation !== undefined && operation.percent < 100;
+          return (
+            <article className="panel profile-card" key={profile.id}>
+              <div className="panel-heading">
+                <div>
+                  <p className="eyebrow">
+                    {t(`profiles.source.${profile.source_kind}`)}
+                  </p>
+                  <h2>{profile.name}</h2>
+                </div>
+                <span className={`status-pill status-${profile.status}`}>
+                  {profile.is_active && <strong>{t("profiles.active")}</strong>}
+                  {t(`profiles.status.${profile.status}`)}
+                </span>
+              </div>
+
+              <dl className="profile-details">
+                <div>
+                  <dt>{t("profiles.sourceUrl")}</dt>
+                  <dd>
+                    {profile.masked_source_url ?? t("profiles.localManaged")}
+                  </dd>
+                </div>
+                <div>
+                  <dt>{t("profiles.updated")}</dt>
+                  <dd>{formatDate(profile.last_success_at, i18n.language)}</dd>
+                </div>
+                <div>
+                  <dt>{t("profiles.usage")}</dt>
+                  <dd>
+                    {formatBytes(
+                      profile.subscription_usage.download,
+                      i18n.language,
+                    )}{" "}
+                    /{" "}
+                    {formatBytes(
+                      profile.subscription_usage.total,
+                      i18n.language,
+                    )}
+                  </dd>
+                </div>
+                <div>
+                  <dt>{t("profiles.expires")}</dt>
+                  <dd>
+                    {formatDate(
+                      profile.subscription_usage.expires_at,
+                      i18n.language,
+                    )}
+                  </dd>
+                </div>
+                <div>
+                  <dt>{t("profiles.nextUpdate")}</dt>
+                  <dd>{formatDate(profile.next_update_at, i18n.language)}</dd>
+                </div>
+              </dl>
+
+              {operation && (
+                <p className="callout" role="status">
+                  {t(`profiles.progress.${operation.stage}`)} (
+                  {operation.percent}
+                  %)
                 </p>
-                <h2>{profile.name}</h2>
-              </div>
-              <span className={`status-pill status-${profile.status}`}>
-                {profile.is_active && <strong>{t("profiles.active")}</strong>}
-                {t(`profiles.status.${profile.status}`)}
-              </span>
-            </div>
+              )}
+              {profile.last_error && (
+                <p className="callout error" role="alert">
+                  {t(`errors.${profile.last_error}`, {
+                    defaultValue: t("errors.unknown"),
+                  })}
+                  {profile.update_paused_reason &&
+                    ` ${t("profiles.updatePaused")}`}
+                </p>
+              )}
 
-            <dl className="profile-details">
-              <div>
-                <dt>{t("profiles.sourceUrl")}</dt>
-                <dd>
-                  {profile.masked_source_url ?? t("profiles.localManaged")}
-                </dd>
-              </div>
-              <div>
-                <dt>{t("profiles.updated")}</dt>
-                <dd>{formatDate(profile.last_success_at, i18n.language)}</dd>
-              </div>
-              <div>
-                <dt>{t("profiles.usage")}</dt>
-                <dd>
-                  {formatBytes(
-                    profile.subscription_usage.download,
-                    i18n.language,
-                  )}{" "}
-                  /{" "}
-                  {formatBytes(profile.subscription_usage.total, i18n.language)}
-                </dd>
-              </div>
-              <div>
-                <dt>{t("profiles.expires")}</dt>
-                <dd>
-                  {formatDate(
-                    profile.subscription_usage.expires_at,
-                    i18n.language,
-                  )}
-                </dd>
-              </div>
-              <div>
-                <dt>{t("profiles.nextUpdate")}</dt>
-                <dd>{formatDate(profile.next_update_at, i18n.language)}</dd>
-              </div>
-            </dl>
-
-            {operation && (
-              <p className="callout" role="status">
-                {t(`profiles.progress.${operation.stage}`)} ({operation.percent}
-                %)
-              </p>
-            )}
-            {profile.last_error && (
-              <p className="callout error" role="alert">
-                {t(`errors.${profile.last_error}`, {
-                  defaultValue: t("errors.unknown"),
-                })}
-                {profile.update_paused_reason &&
-                  ` ${t("profiles.updatePaused")}`}
-              </p>
-            )}
-
-            {editing === profile.id ? (
-              <EditProfile
-                profile={profile}
-                busy={busy}
-                onCancel={() => setEditing(null)}
-                onRename={onRename}
-                onUpdate={onUpdate}
-              />
-            ) : (
-              <div className="actions">
-                <button disabled={busy} onClick={() => setEditing(profile.id)}>
-                  {t("profiles.edit")}
-                </button>
-                {profile.source_kind === "subscription" && (
+              {editing === profile.id ? (
+                <EditProfile
+                  profile={profile}
+                  busy={busy}
+                  onCancel={() => setEditing(null)}
+                  onRename={onRename}
+                  onUpdate={onUpdate}
+                />
+              ) : (
+                <div className="actions">
                   <button
                     disabled={busy}
-                    onClick={() => void onRefresh(profile.id)}
+                    onClick={() => setEditing(profile.id)}
                   >
-                    {t("profiles.refresh")}
+                    {t("profiles.edit")}
                   </button>
-                )}
-                <button
-                  className="primary"
-                  disabled={
-                    busy || profile.is_active || profile.status !== "ready"
-                  }
-                  onClick={() => {
-                    if (window.confirm(t("profiles.confirmSwitch"))) {
-                      void onSwitch(profile.id);
+                  {profile.source_kind === "subscription" && (
+                    <button
+                      disabled={busy}
+                      onClick={() => void onRefresh(profile.id)}
+                    >
+                      {t("profiles.refresh")}
+                    </button>
+                  )}
+                  <button
+                    className="primary"
+                    disabled={
+                      busy || profile.is_active || profile.status !== "ready"
                     }
-                  }}
-                >
-                  {t("profiles.switch")}
-                </button>
-                <button
-                  className="danger-button"
-                  disabled={busy || profile.is_active}
-                  onClick={() => {
-                    if (window.confirm(t("profiles.confirmDelete"))) {
-                      void onDelete(profile.id);
-                    }
-                  }}
-                >
-                  {t("profiles.delete")}
-                </button>
-              </div>
-            )}
-          </article>
-        );
-      })}
-    </div>
+                    onClick={() => {
+                      if (window.confirm(t("profiles.confirmSwitch"))) {
+                        void onSwitch(profile.id);
+                      }
+                    }}
+                  >
+                    {t("profiles.switch")}
+                  </button>
+                  <button
+                    className="danger-button"
+                    disabled={busy || profile.is_active}
+                    onClick={() => openDeleteConfirmation(profile)}
+                  >
+                    {t("profiles.delete")}
+                  </button>
+                </div>
+              )}
+            </article>
+          );
+        })}
+      </div>
+      <dialog
+        aria-describedby="profile-delete-description"
+        aria-labelledby="profile-delete-title"
+        className="confirmation-dialog"
+        ref={deleteDialog}
+        onClose={() => setPendingDelete(null)}
+      >
+        <form method="dialog" onSubmit={(event) => event.preventDefault()}>
+          <p className="eyebrow">{t("profiles.deleteConfirmEyebrow")}</p>
+          <h2 id="profile-delete-title">{t("profiles.deleteConfirmTitle")}</h2>
+          <p id="profile-delete-description">
+            {t("profiles.deleteConfirmDescription", {
+              name: pendingDelete?.name ?? "",
+            })}
+          </p>
+          <div className="confirmation-dialog-actions">
+            <button type="button" onClick={closeDeleteConfirmation}>
+              {t("common.cancel")}
+            </button>
+            <button
+              className="danger-button"
+              type="button"
+              onClick={confirmDelete}
+            >
+              {t("profiles.confirmDelete")}
+            </button>
+          </div>
+        </form>
+      </dialog>
+    </>
   );
 }
 

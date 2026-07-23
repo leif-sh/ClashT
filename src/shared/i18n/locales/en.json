@@ -42,7 +42,10 @@
     "delete": "Delete",
     "save": "Save",
     "cancel": "Cancel",
-    "confirmDelete": "Delete this profile? This cannot be undone.",
+    "deleteConfirmEyebrow": "DELETE PROFILE",
+    "deleteConfirmTitle": "Delete profile?",
+    "deleteConfirmDescription": "Delete “{{name}}”? Its managed local configuration will be removed. This cannot be undone.",
+    "confirmDelete": "Confirm delete",
     "confirmSourceChange": "Replace the current subscription URL? Refresh the profile after saving.",
     "confirmSwitch": "Switch the runtime configuration? A running core will hot reload and roll back on failure.",
     "source": {

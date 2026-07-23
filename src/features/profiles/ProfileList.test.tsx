@@ -1,8 +1,16 @@
 // @vitest-environment jsdom
 
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import i18n from "../../shared/i18n";
 import type { Profile } from "../../shared/api/profiles";
 import { ProfileForm } from "./ProfileForm";
@@ -44,6 +52,15 @@ const handlers = {
 
 afterEach(cleanup);
 beforeAll(() => i18n.changeLanguage("zh-CN"));
+beforeEach(() => {
+  HTMLDialogElement.prototype.showModal = function showModal() {
+    this.setAttribute("open", "");
+  };
+  HTMLDialogElement.prototype.close = function close() {
+    this.removeAttribute("open");
+    this.dispatchEvent(new Event("close"));
+  };
+});
 
 describe("ProfileList", () => {
   it("shows an accessible empty state", () => {
@@ -88,6 +105,33 @@ describe("ProfileList", () => {
       "首次检查较慢，正在自动重试",
     );
     expect(screen.getByRole("button", { name: "更新并校验" })).toBeDisabled();
+  });
+
+  it("requires explicit confirmation before deleting a profile", () => {
+    const onDelete = vi.fn();
+    render(
+      <ProfileList
+        profiles={[profile]}
+        progress={{}}
+        {...handlers}
+        onDelete={onDelete}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "删除" }));
+    expect(
+      screen.getByRole("heading", { name: "删除 Profile？" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/确定删除“Work”/)).toBeInTheDocument();
+    expect(onDelete).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "取消" }));
+    expect(onDelete).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "删除" }));
+    fireEvent.click(screen.getByRole("button", { name: "确认删除" }));
+    expect(onDelete).toHaveBeenCalledOnce();
+    expect(onDelete).toHaveBeenCalledWith(profile.id);
   });
 });
 

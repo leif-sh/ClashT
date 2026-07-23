@@ -2062,7 +2062,8 @@ button.selected {
   padding-top: 0.8rem;
 }
 
-.tun-dialog {
+.tun-dialog,
+.confirmation-dialog {
   width: min(34rem, calc(100vw - 2rem));
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-card);
@@ -2074,17 +2075,20 @@ button.selected {
   box-shadow: 0 24px 70px rgb(0 0 0 / 55%);
 }
 
-.tun-dialog::backdrop {
+.tun-dialog::backdrop,
+.confirmation-dialog::backdrop {
   background: rgb(0 5 14 / 74%);
   backdrop-filter: blur(3px);
 }
 
-.tun-dialog form {
+.tun-dialog form,
+.confirmation-dialog form {
   padding: 1.35rem;
 }
 
 .tun-dialog p,
-.tun-dialog li {
+.tun-dialog li,
+.confirmation-dialog p {
   color: var(--text-secondary);
   font-size: 0.76rem;
   line-height: 1.6;
@@ -2103,10 +2107,18 @@ button.selected {
   background: color-mix(in srgb, var(--surface-raised) 48%, transparent);
 }
 
-.tun-dialog-actions {
+.tun-dialog-actions,
+.confirmation-dialog-actions {
   justify-content: flex-end;
   border-top: 1px solid var(--divider);
   padding-top: 1rem;
+}
+
+.confirmation-dialog-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  margin-top: 1rem;
 }
 
 @media (max-width: 760px) {
