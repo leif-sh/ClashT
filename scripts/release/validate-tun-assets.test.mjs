@@ -138,6 +138,8 @@ test("requires per-machine NSIS and rollback-aware MSI service hooks", () => {
       ReadRegDWORD $0 HKLM "SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System" "EnableLUA"
       Abort "clashT requires an administrator token when UAC is disabled"
       MessageBox MB_OK|MB_ICONSTOP "UAC is required"
+      ExecWait
+      clasht-bootstrap-value.txt
       --installer-current-user-sid
       --installer-token-is-elevated
       ExecShellWait "runas"

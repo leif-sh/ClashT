@@ -4,10 +4,7 @@ fn main() {
     #[cfg(windows)]
     if let Some(result) = installer_bootstrap::handle_command() {
         match result {
-            Ok(value) => {
-                println!("{value}");
-                return;
-            }
+            Ok(()) => return,
             Err(()) => std::process::exit(1),
         }
     }
@@ -16,7 +13,13 @@ fn main() {
 
 #[cfg(windows)]
 mod installer_bootstrap {
-    use std::{ffi::c_void, mem::size_of};
+    use std::{
+        ffi::c_void,
+        fs::OpenOptions,
+        io::Write,
+        mem::size_of,
+        path::{Path, PathBuf},
+    };
 
     use windows_sys::Win32::{
         Foundation::{CloseHandle, GetLastError, LocalFree, ERROR_INSUFFICIENT_BUFFER, HANDLE},
@@ -38,13 +41,35 @@ mod installer_bootstrap {
         }
     }
 
-    pub(super) fn handle_command() -> Option<Result<String, ()>> {
-        match std::env::args().nth(1).as_deref() {
-            Some(CURRENT_USER_SID) => Some(current_user_sid()),
-            Some(TOKEN_IS_ELEVATED) => {
-                Some(token_is_elevated().map(|value| if value { "1" } else { "0" }.to_owned()))
-            }
+    pub(super) fn handle_command() -> Option<Result<(), ()>> {
+        let mut arguments = std::env::args_os().skip(1);
+        let command = arguments.next()?;
+        let output_path = arguments.next().map(PathBuf::from);
+        if arguments.next().is_some() {
+            return Some(Err(()));
+        }
+        match command.to_str() {
+            Some(CURRENT_USER_SID) => Some(
+                current_user_sid().and_then(|value| emit_value(&value, output_path.as_deref())),
+            ),
+            Some(TOKEN_IS_ELEVATED) => Some(token_is_elevated().and_then(|value| {
+                emit_value(if value { "1" } else { "0" }, output_path.as_deref())
+            })),
             _ => None,
+        }
+    }
+
+    fn emit_value(value: &str, output_path: Option<&Path>) -> Result<(), ()> {
+        if let Some(path) = output_path {
+            let mut output = OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(path)
+                .map_err(|_| ())?;
+            output.write_all(value.as_bytes()).map_err(|_| ())
+        } else {
+            println!("{value}");
+            Ok(())
         }
     }
 

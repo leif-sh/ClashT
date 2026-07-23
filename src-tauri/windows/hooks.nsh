@@ -1,23 +1,42 @@
 !macro CLASHT_CAPTURE_BOOTSTRAP_VALUE EXECUTABLE COMMAND OUTPUT
-  nsExec::ExecToStack '$"${EXECUTABLE}$" ${COMMAND}'
-  Pop $0
-  Pop ${OUTPUT}
+  Delete "$PLUGINSDIR\clasht-bootstrap-value.txt"
+  ExecWait '$"${EXECUTABLE}$" ${COMMAND} "$PLUGINSDIR\clasht-bootstrap-value.txt"' $0
+  ${If} $0 = 0
+    ClearErrors
+    FileOpen $2 "$PLUGINSDIR\clasht-bootstrap-value.txt" r
+    FileRead $2 ${OUTPUT}
+    FileClose $2
+    Delete "$PLUGINSDIR\clasht-bootstrap-value.txt"
+    ${If} ${Errors}
+      StrCpy $0 1
+    ${EndIf}
+  ${EndIf}
   ${StrTrimNewLines} ${OUTPUT} ${OUTPUT}
   ${If} $0 != 0
     SetErrorLevel 1603
-    MessageBox MB_OK|MB_ICONSTOP "clashT could not verify the Windows account used to start the installer.$\r$\n$\r$\nRestart Windows and run the installer normally."
+    MessageBox MB_OK|MB_ICONSTOP "clashT could not verify the Windows account used to start the installer (exit code $0).$\r$\n$\r$\nRestart Windows and run the installer normally."
     Abort "clashT installer identity bootstrap failed"
   ${EndIf}
 !macroend
 
 !macro CLASHT_CAPTURE_UNINSTALL_BOOTSTRAP_VALUE EXECUTABLE COMMAND OUTPUT
-  nsExec::ExecToStack '$"${EXECUTABLE}$" ${COMMAND}'
-  Pop $0
-  Pop ${OUTPUT}
+  InitPluginsDir
+  Delete "$PLUGINSDIR\clasht-bootstrap-value.txt"
+  ExecWait '$"${EXECUTABLE}$" ${COMMAND} "$PLUGINSDIR\clasht-bootstrap-value.txt"' $0
+  ${If} $0 = 0
+    ClearErrors
+    FileOpen $2 "$PLUGINSDIR\clasht-bootstrap-value.txt" r
+    FileRead $2 ${OUTPUT}
+    FileClose $2
+    Delete "$PLUGINSDIR\clasht-bootstrap-value.txt"
+    ${If} ${Errors}
+      StrCpy $0 1
+    ${EndIf}
+  ${EndIf}
   ${UnStrTrimNewLines} ${OUTPUT} ${OUTPUT}
   ${If} $0 != 0
     SetErrorLevel 1603
-    MessageBox MB_OK|MB_ICONSTOP "clashT could not verify the administrator account used to uninstall the application."
+    MessageBox MB_OK|MB_ICONSTOP "clashT could not verify the administrator account used to uninstall the application (exit code $0)."
     Abort "clashT uninstaller identity bootstrap failed"
   ${EndIf}
 !macroend
