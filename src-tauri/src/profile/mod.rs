@@ -12,7 +12,9 @@ mod validator;
 
 pub(crate) use model::{
     ProfileId, ProfileRecord, ProfileSourceKind, ProfileStatus, SubscriptionUsage,
+    DEFAULT_SUBSCRIPTION_USER_AGENT,
 };
+pub(crate) use redaction::sanitize_mihomo_error;
 pub(crate) use scheduler::{PauseReason, ProfileScheduler};
 pub use service::ProfileService;
 #[cfg(test)]

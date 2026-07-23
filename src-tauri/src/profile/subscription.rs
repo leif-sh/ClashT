@@ -3,20 +3,21 @@ use std::{fmt, io::Read, time::Duration};
 use chrono::{DateTime, Utc};
 use reqwest::{
     blocking::{Client, Response},
-    header::HeaderMap,
+    header::{HeaderMap, HeaderValue, USER_AGENT},
     redirect, StatusCode,
 };
 
 use crate::{
     error::AppError,
     profile::{model::SubscriptionUsage, redaction::mask_url},
+    system_proxy::{RegistryProxyBackend, WindowsProxyBackend},
 };
 
 pub(crate) const MAX_SUBSCRIPTION_BYTES: u64 = 10 * 1024 * 1024;
 const MAX_REDIRECTS: usize = 5;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
-const USER_AGENT: &str = "clashT/0.0.1";
+const LOCAL_PROXY_URL: &str = "http://127.0.0.1:7890";
 
 pub(crate) struct SubscriptionDownload {
     pub(crate) body: Vec<u8>,
@@ -41,60 +42,163 @@ pub(crate) struct SubscriptionClient {
 
 impl SubscriptionClient {
     pub(crate) fn new() -> Result<Self, AppError> {
-        let policy = redirect::Policy::custom(|attempt| {
-            if attempt.previous().len() >= MAX_REDIRECTS {
-                return attempt.stop();
-            }
-            if matches!(attempt.url().scheme(), "http" | "https") {
-                attempt.follow()
-            } else {
-                attempt.error("unsupported redirect scheme")
-            }
-        });
-        let client = Client::builder()
-            .no_proxy()
-            .connect_timeout(CONNECT_TIMEOUT)
-            .timeout(REQUEST_TIMEOUT)
-            .user_agent(USER_AGENT)
-            .redirect(policy)
-            .build()
-            .map_err(|_| AppError::SubscriptionTemporary)?;
-        Ok(Self { client })
+        Ok(Self {
+            client: build_client(None)?,
+        })
     }
 
-    // 下载过程流式执行大小限制，避免服务端省略 Content-Length 时占用无界内存。
-    pub(crate) fn download(&self, source_url: &str) -> Result<SubscriptionDownload, AppError> {
+    pub(crate) fn download(
+        &self,
+        source_url: &str,
+        user_agent: &str,
+    ) -> Result<SubscriptionDownload, AppError> {
         mask_url(source_url)?;
-        let response = self
-            .client
-            .get(source_url)
-            .send()
-            .map_err(classify_transport_error)?;
-        let response = classify_status(response)?;
-        if response
-            .content_length()
-            .is_some_and(|length| length > MAX_SUBSCRIPTION_BYTES)
-        {
-            return Err(AppError::SubscriptionTooLarge);
-        }
+        validate_user_agent(user_agent)?;
 
-        let usage = response
-            .headers()
-            .get("subscription-userinfo")
-            .and_then(|value| value.to_str().ok())
-            .map(parse_subscription_userinfo)
-            .unwrap_or_default();
-        let suggested_update_minutes = parse_update_interval(response.headers());
-        let body = read_limited(response)?;
-        if body.is_empty() {
-            return Err(AppError::SubscriptionEmpty);
+        let first = self.download_once(source_url, user_agent);
+        if first.is_ok() {
+            return first;
         }
+        let first_error = first.unwrap_err();
+        for proxy_url in proxy_fallbacks() {
+            let client = match build_client(Some(&proxy_url)) {
+                Ok(client) => client,
+                Err(_) => continue,
+            };
+            match download_with_client(&client, source_url, user_agent) {
+                Ok(download) => return Ok(download),
+                Err(_) => continue,
+            }
+        }
+        Err(first_error)
+    }
 
-        Ok(SubscriptionDownload {
-            body,
-            usage,
-            suggested_update_minutes,
-        })
+    fn download_once(
+        &self,
+        source_url: &str,
+        user_agent: &str,
+    ) -> Result<SubscriptionDownload, AppError> {
+        download_with_client(&self.client, source_url, user_agent)
+    }
+}
+
+fn build_client(proxy_url: Option<&str>) -> Result<Client, AppError> {
+    let policy = redirect::Policy::custom(|attempt| {
+        if attempt.previous().len() >= MAX_REDIRECTS {
+            return attempt.stop();
+        }
+        if matches!(attempt.url().scheme(), "http" | "https") {
+            attempt.follow()
+        } else {
+            attempt.error("unsupported redirect scheme")
+        }
+    });
+    let mut builder = Client::builder()
+        .no_proxy()
+        .connect_timeout(CONNECT_TIMEOUT)
+        .timeout(REQUEST_TIMEOUT)
+        .redirect(policy);
+    if let Some(proxy_url) = proxy_url {
+        let proxy = reqwest::Proxy::all(proxy_url).map_err(|_| AppError::SubscriptionTemporary)?;
+        builder = builder.proxy(proxy);
+    }
+    builder.build().map_err(|_| AppError::SubscriptionTemporary)
+}
+
+// 下载过程流式执行大小限制，避免服务端省略 Content-Length 时占用无界内存。
+fn download_with_client(
+    client: &Client,
+    source_url: &str,
+    user_agent: &str,
+) -> Result<SubscriptionDownload, AppError> {
+    let response = client
+        .get(source_url)
+        .header(USER_AGENT, user_agent)
+        .send()
+        .map_err(classify_transport_error)?;
+    let response = classify_status(response)?;
+    if response
+        .content_length()
+        .is_some_and(|length| length > MAX_SUBSCRIPTION_BYTES)
+    {
+        return Err(AppError::SubscriptionTooLarge);
+    }
+
+    let usage = response
+        .headers()
+        .get("subscription-userinfo")
+        .and_then(|value| value.to_str().ok())
+        .map(parse_subscription_userinfo)
+        .unwrap_or_default();
+    let suggested_update_minutes = parse_update_interval(response.headers());
+    let body = read_limited(response)?;
+    if body.is_empty() {
+        return Err(AppError::SubscriptionEmpty);
+    }
+
+    Ok(SubscriptionDownload {
+        body,
+        usage,
+        suggested_update_minutes,
+    })
+}
+
+pub(crate) fn validate_user_agent(value: &str) -> Result<(), AppError> {
+    if value != value.trim()
+        || value.is_empty()
+        || value.chars().count() > 256
+        || HeaderValue::from_str(value).is_err()
+        || value.chars().any(char::is_control)
+    {
+        return Err(AppError::InvalidSubscriptionUserAgent);
+    }
+    Ok(())
+}
+
+fn proxy_fallbacks() -> Vec<String> {
+    ordered_proxy_fallbacks(system_proxy_url())
+}
+
+fn ordered_proxy_fallbacks(system_proxy: Option<String>) -> Vec<String> {
+    let mut proxies = vec![LOCAL_PROXY_URL.to_string()];
+    if let Some(system_proxy) = system_proxy {
+        if !proxies.iter().any(|proxy| proxy == &system_proxy) {
+            proxies.push(system_proxy);
+        }
+    }
+    proxies
+}
+
+fn system_proxy_url() -> Option<String> {
+    let snapshot = RegistryProxyBackend::current_user().read().ok()?;
+    if !snapshot.proxy_enable {
+        return None;
+    }
+    parse_proxy_server(snapshot.proxy_server.as_deref()?)
+}
+
+fn parse_proxy_server(value: &str) -> Option<String> {
+    let value = value.trim();
+    if value.is_empty() {
+        return None;
+    }
+    let selected = if value.contains('=') {
+        ["https", "http"].into_iter().find_map(|wanted| {
+            value.split(';').find_map(|entry| {
+                let (scheme, address) = entry.split_once('=')?;
+                scheme
+                    .trim()
+                    .eq_ignore_ascii_case(wanted)
+                    .then(|| address.trim())
+            })
+        })?
+    } else {
+        value
+    };
+    if selected.starts_with("http://") || selected.starts_with("https://") {
+        Some(selected.to_string())
+    } else {
+        Some(format!("http://{selected}"))
     }
 }
 
@@ -180,7 +284,9 @@ fn parse_update_interval(headers: &HeaderMap) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::{
-        parse_retry_after, parse_subscription_userinfo, SubscriptionClient, MAX_SUBSCRIPTION_BYTES,
+        ordered_proxy_fallbacks, parse_proxy_server, parse_retry_after,
+        parse_subscription_userinfo, validate_user_agent, SubscriptionClient,
+        MAX_SUBSCRIPTION_BYTES,
     };
     use crate::error::AppError;
     use std::{
@@ -222,7 +328,10 @@ mod tests {
             b"proxies: []",
         );
 
-        let result = SubscriptionClient::new().unwrap().download(&url).unwrap();
+        let result = SubscriptionClient::new()
+            .unwrap()
+            .download(&url, "mihomo")
+            .unwrap();
 
         assert_eq!(result.body, b"proxies: []");
         assert_eq!(result.usage.total, Some(3));
@@ -239,14 +348,14 @@ mod tests {
         assert!(matches!(
             SubscriptionClient::new()
                 .unwrap()
-                .download(&unauthorized)
+                .download(&unauthorized, "mihomo")
                 .unwrap_err(),
             AppError::SubscriptionAuthentication
         ));
         assert!(matches!(
             SubscriptionClient::new()
                 .unwrap()
-                .download(&unavailable)
+                .download(&unavailable, "mihomo")
                 .unwrap_err(),
             AppError::SubscriptionTemporary
         ));
@@ -258,7 +367,7 @@ mod tests {
         assert!(matches!(
             SubscriptionClient::new()
                 .unwrap()
-                .download(&empty)
+                .download(&empty, "mihomo")
                 .unwrap_err(),
             AppError::SubscriptionEmpty
         ));
@@ -279,7 +388,7 @@ mod tests {
         assert!(matches!(
             SubscriptionClient::new()
                 .unwrap()
-                .download(&format!("http://{address}/subscription"))
+                .download(&format!("http://{address}/subscription"), "mihomo")
                 .unwrap_err(),
             AppError::SubscriptionTooLarge
         ));
@@ -296,7 +405,7 @@ mod tests {
         assert!(matches!(
             SubscriptionClient::new()
                 .unwrap()
-                .download(&redirect)
+                .download(&redirect, "mihomo")
                 .unwrap_err(),
             AppError::SubscriptionUnavailable
         ));
@@ -313,10 +422,75 @@ mod tests {
             b"proxies: []",
         );
 
-        let result = SubscriptionClient::new().unwrap().download(&url).unwrap();
+        let result = SubscriptionClient::new()
+            .unwrap()
+            .download(&url, "mihomo")
+            .unwrap();
 
         assert_eq!(result.usage.upload, None);
         assert_eq!(result.suggested_update_minutes, None);
+    }
+
+    #[test]
+    fn validates_user_agents_and_parses_windows_proxy_servers() {
+        assert!(validate_user_agent("mihomo").is_ok());
+        assert!(validate_user_agent("custom-client/1.0").is_ok());
+        assert!(validate_user_agent("").is_err());
+        assert!(validate_user_agent(" mihomo ").is_err());
+        assert!(validate_user_agent("bad\r\nheader").is_err());
+        assert_eq!(
+            parse_proxy_server("127.0.0.1:8080").as_deref(),
+            Some("http://127.0.0.1:8080")
+        );
+        assert_eq!(
+            parse_proxy_server("http=127.0.0.1:8080;https=127.0.0.1:8443").as_deref(),
+            Some("http://127.0.0.1:8443")
+        );
+    }
+
+    #[test]
+    fn orders_local_proxy_before_distinct_system_proxy() {
+        assert_eq!(
+            ordered_proxy_fallbacks(Some("http://system.proxy:8080".to_string())),
+            vec![
+                "http://127.0.0.1:7890".to_string(),
+                "http://system.proxy:8080".to_string(),
+            ]
+        );
+        assert_eq!(
+            ordered_proxy_fallbacks(Some("http://127.0.0.1:7890".to_string())),
+            vec!["http://127.0.0.1:7890".to_string()]
+        );
+    }
+
+    #[test]
+    fn sends_the_configured_user_agent() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let address = listener.local_addr().unwrap();
+        let request_thread = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0_u8; 2048];
+            let read = stream.read(&mut request).unwrap();
+            stream
+                .write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 11\r\nConnection: close\r\n\r\nproxies: []",
+                )
+                .unwrap();
+            String::from_utf8_lossy(&request[..read]).into_owned()
+        });
+
+        SubscriptionClient::new()
+            .unwrap()
+            .download(
+                &format!("http://{address}/subscription"),
+                "custom-client/1.0",
+            )
+            .unwrap();
+
+        assert!(request_thread
+            .join()
+            .unwrap()
+            .contains("user-agent: custom-client/1.0"));
     }
 
     fn serve_once(status: &str, headers: &[(&str, &str)], body: &[u8]) -> String {

@@ -12,7 +12,7 @@ use crate::{
     paths::AppPaths,
     profile::{
         ProfileId, ProfileRecord, ProfileService, ProfileSourceKind, ProfileStatus,
-        SubscriptionUsage,
+        SubscriptionUsage, DEFAULT_SUBSCRIPTION_USER_AGENT,
     },
     proxy::{replay_selections, DelayJobRegistry, SelectionRepository},
     runtime::{NetworkSettingsRepository, RuntimeCoordinator, RuntimeMaterializer},
@@ -36,11 +36,13 @@ pub struct ProfileDto {
     updated_at: String,
     last_success_at: Option<String>,
     masked_source_url: Option<String>,
+    subscription_user_agent: Option<String>,
     update_interval_minutes: Option<u32>,
     suggested_update_interval_minutes: Option<u32>,
     next_update_at: Option<String>,
     consecutive_failures: u32,
     last_error: Option<String>,
+    last_error_detail: Option<String>,
     update_paused_reason: Option<String>,
     subscription_usage: SubscriptionUsage,
     config_version: u64,
@@ -59,11 +61,13 @@ impl ProfileDto {
             updated_at: record.updated_at.to_rfc3339(),
             last_success_at: record.last_success_at.map(|value| value.to_rfc3339()),
             masked_source_url: record.masked_source_url,
+            subscription_user_agent: record.subscription_user_agent,
             update_interval_minutes: record.update_interval_minutes,
             suggested_update_interval_minutes: record.suggested_update_interval_minutes,
             next_update_at: record.next_update_at.map(|value| value.to_rfc3339()),
             consecutive_failures: record.consecutive_failures,
             last_error: record.last_error,
+            last_error_detail: record.last_error_detail,
             update_paused_reason: record.update_paused_reason,
             subscription_usage: record.subscription_usage,
             config_version: record.config_version,
@@ -77,13 +81,15 @@ impl ProfileDto {
 pub struct CreateSubscriptionInput {
     name: String,
     source_url: String,
+    user_agent: Option<String>,
     update_interval_minutes: u32,
 }
 
 #[derive(Debug, Deserialize)]
 pub struct UpdateSubscriptionInput {
     id: String,
-    source_url: String,
+    source_url: Option<String>,
+    user_agent: Option<String>,
     update_interval_minutes: u32,
 }
 
@@ -111,6 +117,7 @@ struct FailedEvent {
     profile_id: Option<String>,
     code: &'static str,
     message: String,
+    detail: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -175,6 +182,10 @@ fn create_subscription_from_app(
                 .create_subscription(
                     &input.name,
                     &input.source_url,
+                    input
+                        .user_agent
+                        .as_deref()
+                        .unwrap_or(DEFAULT_SUBSCRIPTION_USER_AGENT),
                     input.update_interval_minutes,
                     Utc::now(),
                 )?
@@ -282,12 +293,18 @@ pub fn update_subscription(
     service: State<'_, Mutex<ProfileService>>,
 ) -> Result<ProfileDto, CommandError> {
     ensure_mutations_allowed(&app)?;
-    validate_url(&input.source_url)?;
+    if let Some(source_url) = &input.source_url {
+        validate_url(source_url)?;
+    }
     let id = parse_id(&input.id)?;
     let mut service = service.lock().map_err(|_| AppError::StateUnavailable)?;
     let record = service.update_subscription(
         id,
-        &input.source_url,
+        input.source_url.as_deref(),
+        input
+            .user_agent
+            .as_deref()
+            .unwrap_or(DEFAULT_SUBSCRIPTION_USER_AGENT),
         input.update_interval_minutes,
         Utc::now(),
     )?;
@@ -489,6 +506,7 @@ fn emit_operation_failed(app: &AppHandle, id: Option<ProfileId>, error: AppError
             profile_id: id.map(|value| value.to_string()),
             code: command_error.code,
             message: command_error.message.clone(),
+            detail: command_error.detail.clone(),
         },
     );
     command_error

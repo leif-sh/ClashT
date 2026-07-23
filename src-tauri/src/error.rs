@@ -34,9 +34,9 @@ pub enum AppError {
     ProfileRequired,
     #[error("the active runtime configuration is invalid")]
     InvalidRuntimeConfig,
-    #[error("mihomo rejected the candidate configuration")]
+    #[error("mihomo rejected the candidate configuration: {0}")]
     #[allow(dead_code)]
-    CoreConfigTestFailed,
+    CoreConfigTestFailed(String),
     #[error("mihomo configuration check could not be launched")]
     CoreConfigTestLaunchFailed,
     #[error("mihomo configuration check timed out")]
@@ -76,6 +76,8 @@ pub enum AppError {
     InvalidUpdateInterval,
     #[error("subscription URL is invalid")]
     InvalidSubscriptionUrl,
+    #[error("subscription User-Agent is invalid")]
+    InvalidSubscriptionUserAgent,
     #[error("the active profile cannot be deleted")]
     ActiveProfileDelete,
     #[error("subscription credentials were rejected")]
@@ -203,11 +205,13 @@ pub enum AppError {
 pub struct CommandError {
     pub code: &'static str,
     pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
 }
 
 impl From<AppError> for CommandError {
     fn from(error: AppError) -> Self {
-        let code = match error {
+        let code = match &error {
             AppError::StateUnavailable => "state_unavailable",
             AppError::InvalidTransition { .. } => "invalid_transition",
             AppError::CoreAlreadyStopped => "core_already_stopped",
@@ -223,7 +227,7 @@ impl From<AppError> for CommandError {
             AppError::TunSystemProxyConflict => "tun_system_proxy_conflict",
             AppError::ProfileRequired => "profile_required",
             AppError::InvalidRuntimeConfig => "invalid_runtime_config",
-            AppError::CoreConfigTestFailed => "core_config_test_failed",
+            AppError::CoreConfigTestFailed(_) => "core_config_test_failed",
             AppError::CoreConfigTestLaunchFailed => "core_config_test_launch_failed",
             AppError::CoreConfigTestTimeout => "core_config_test_timeout",
             AppError::CoreConfigTestProcessFailed => "core_config_test_process_failed",
@@ -243,6 +247,7 @@ impl From<AppError> for CommandError {
             AppError::ProfileNameConflict => "profile_name_conflict",
             AppError::InvalidUpdateInterval => "invalid_update_interval",
             AppError::InvalidSubscriptionUrl => "invalid_subscription_url",
+            AppError::InvalidSubscriptionUserAgent => "invalid_subscription_user_agent",
             AppError::ActiveProfileDelete => "active_profile_delete",
             AppError::SubscriptionAuthentication => "subscription_authentication",
             AppError::SubscriptionUnavailable => "subscription_unavailable",
@@ -308,7 +313,9 @@ impl From<AppError> for CommandError {
                 "add or import a valid profile before starting mihomo".to_string()
             }
             AppError::InvalidRuntimeConfig => "the active profile is not safe to run".to_string(),
-            AppError::CoreConfigTestFailed => "mihomo rejected the candidate profile".to_string(),
+            AppError::CoreConfigTestFailed(_) => {
+                "mihomo rejected the candidate profile".to_string()
+            }
             AppError::CoreConfigTestLaunchFailed => {
                 "mihomo could not start the profile configuration check".to_string()
             }
@@ -344,6 +351,9 @@ impl From<AppError> for CommandError {
             }
             AppError::InvalidSubscriptionUrl => {
                 "subscription URL must use HTTP or HTTPS".to_string()
+            }
+            AppError::InvalidSubscriptionUserAgent => {
+                "subscription User-Agent must be 1 to 256 valid header characters".to_string()
             }
             AppError::ActiveProfileDelete => {
                 "switch to another profile before deleting the active profile".to_string()
@@ -414,7 +424,16 @@ impl From<AppError> for CommandError {
             _ => error.to_string(),
         };
 
-        Self { code, message }
+        let detail = match &error {
+            AppError::CoreConfigTestFailed(detail) => Some(detail.clone()),
+            _ => None,
+        };
+
+        Self {
+            code,
+            message,
+            detail,
+        }
     }
 }
 
@@ -456,8 +475,14 @@ mod tests {
     #[test]
     fn exposes_distinct_configuration_check_error_codes() {
         assert_eq!(
-            CommandError::from(AppError::CoreConfigTestFailed).code,
+            CommandError::from(AppError::CoreConfigTestFailed("invalid cipher".to_string())).code,
             "core_config_test_failed"
+        );
+        assert_eq!(
+            CommandError::from(AppError::CoreConfigTestFailed("invalid cipher".to_string()))
+                .detail
+                .as_deref(),
+            Some("invalid cipher")
         );
         assert_eq!(
             CommandError::from(AppError::CoreConfigTestLaunchFailed).code,

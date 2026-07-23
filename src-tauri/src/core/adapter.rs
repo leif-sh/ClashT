@@ -16,6 +16,7 @@ use url::Url;
 
 use crate::{
     error::AppError,
+    profile::sanitize_mihomo_error,
     proxy::{DelayResult, ProxyAvailability, ProxyGroup, ProxyGroupKind, ProxyNode, RuntimeMode},
 };
 
@@ -23,6 +24,7 @@ const CONTROLLER_TIMEOUT: Duration = Duration::from_secs(3);
 const INITIAL_CONFIG_TEST_TIMEOUT: Duration = Duration::from_secs(20);
 const RETRY_CONFIG_TEST_TIMEOUT: Duration = Duration::from_secs(10);
 const CONFIG_TEST_RETRY_DELAY: Duration = Duration::from_millis(500);
+const MAX_CONFIG_TEST_OUTPUT_BYTES: usize = 8 * 1024;
 #[allow(dead_code)]
 const DELAY_TEST_URL: &str = "https://www.gstatic.com/generate_204";
 #[allow(dead_code)]
@@ -231,18 +233,25 @@ impl MihomoAdapter {
 
         let (sender, termination) = mpsc::sync_channel(1);
         thread::spawn(move || {
+            let mut output = Vec::new();
             while let Some(event) = receiver.blocking_recv() {
-                if let CommandEvent::Terminated(payload) = event {
-                    let _ = sender.send(payload.code);
-                    return;
+                match event {
+                    CommandEvent::Stdout(bytes) | CommandEvent::Stderr(bytes) => {
+                        append_bounded_output(&mut output, &bytes);
+                    }
+                    CommandEvent::Terminated(payload) => {
+                        let _ = sender.send((payload.code, output));
+                        return;
+                    }
+                    _ => {}
                 }
             }
-            let _ = sender.send(None);
+            let _ = sender.send((None, output));
         });
 
         match termination.recv_timeout(timeout) {
-            Ok(code) => {
-                let result = classify_config_test_exit(code);
+            Ok((code, output)) => {
+                let result = classify_config_test_exit(code, &output);
                 if matches!(result, Err(AppError::CoreConfigTestProcessFailed)) {
                     let _ = child.kill();
                 }
@@ -321,10 +330,28 @@ impl MihomoAdapter {
     }
 }
 
-fn classify_config_test_exit(code: Option<i32>) -> Result<(), AppError> {
+fn append_bounded_output(output: &mut Vec<u8>, bytes: &[u8]) {
+    if bytes.len() >= MAX_CONFIG_TEST_OUTPUT_BYTES {
+        output.clear();
+        output.extend_from_slice(&bytes[bytes.len() - MAX_CONFIG_TEST_OUTPUT_BYTES..]);
+        return;
+    }
+    let overflow = output
+        .len()
+        .saturating_add(bytes.len())
+        .saturating_sub(MAX_CONFIG_TEST_OUTPUT_BYTES);
+    if overflow > 0 {
+        output.drain(..overflow);
+    }
+    output.extend_from_slice(bytes);
+}
+
+fn classify_config_test_exit(code: Option<i32>, output: &[u8]) -> Result<(), AppError> {
     match code {
         Some(0) => Ok(()),
-        Some(_) => Err(AppError::CoreConfigTestFailed),
+        Some(_) => Err(AppError::CoreConfigTestFailed(sanitize_mihomo_error(
+            &String::from_utf8_lossy(output),
+        ))),
         None => Err(AppError::CoreConfigTestProcessFailed),
     }
 }
@@ -530,8 +557,8 @@ fn is_loopback(address: IpAddr) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{
-        classify_config_test_exit, is_transient_config_test_error, MihomoAdapter,
-        RuntimeCoreAdapter,
+        append_bounded_output, classify_config_test_exit, is_transient_config_test_error,
+        MihomoAdapter, RuntimeCoreAdapter, MAX_CONFIG_TEST_OUTPUT_BYTES,
     };
     use crate::{
         error::{AppError, CommandError},
@@ -573,15 +600,24 @@ mod tests {
 
     #[test]
     fn classifies_configuration_check_outcomes() {
-        assert!(classify_config_test_exit(Some(0)).is_ok());
+        assert!(classify_config_test_exit(Some(0), b"").is_ok());
         assert!(matches!(
-            classify_config_test_exit(Some(1)),
-            Err(AppError::CoreConfigTestFailed)
+            classify_config_test_exit(Some(1), b"level=fatal msg=invalid"),
+            Err(AppError::CoreConfigTestFailed(detail)) if detail.contains("invalid")
         ));
         assert!(matches!(
-            classify_config_test_exit(None),
+            classify_config_test_exit(None, b""),
             Err(AppError::CoreConfigTestProcessFailed)
         ));
+    }
+
+    #[test]
+    fn configuration_check_output_keeps_the_bounded_tail() {
+        let mut output = vec![b'a'; MAX_CONFIG_TEST_OUTPUT_BYTES];
+        append_bounded_output(&mut output, b"fatal detail");
+
+        assert_eq!(output.len(), MAX_CONFIG_TEST_OUTPUT_BYTES);
+        assert!(output.ends_with(b"fatal detail"));
     }
 
     #[test]
@@ -596,7 +632,7 @@ mod tests {
             &AppError::CoreConfigTestProcessFailed
         ));
         assert!(!is_transient_config_test_error(
-            &AppError::CoreConfigTestFailed
+            &AppError::CoreConfigTestFailed("invalid".to_string())
         ));
     }
 

@@ -11,9 +11,10 @@ use crate::{
         model::{ProfileId, ProfileRecord},
         repository::ProfileRepository,
         scheduler::{
-            is_permanent, public_error_code, random_sample, retry_after_seconds, retry_at,
+            is_permanent, public_error_code, public_error_detail, random_sample,
+            retry_after_seconds, retry_at,
         },
-        subscription::SubscriptionClient,
+        subscription::{validate_user_agent, SubscriptionClient},
         switcher::{rollback_runtime, ActiveConfigTransaction, RuntimeConfigController},
         validator::ConfigValidator,
     },
@@ -69,11 +70,18 @@ impl ProfileService {
         &mut self,
         name: &str,
         source_url: &str,
+        user_agent: &str,
         update_interval_minutes: u32,
         now: DateTime<Utc>,
     ) -> Result<ProfileRecord, AppError> {
-        self.repository
-            .create_subscription(name, source_url, update_interval_minutes, now)
+        validate_user_agent(user_agent)?;
+        self.repository.create_subscription(
+            name,
+            source_url,
+            user_agent,
+            update_interval_minutes,
+            now,
+        )
     }
 
     #[allow(dead_code)]
@@ -89,12 +97,19 @@ impl ProfileService {
     pub(crate) fn update_subscription(
         &mut self,
         id: ProfileId,
-        source_url: &str,
+        source_url: Option<&str>,
+        user_agent: &str,
         update_interval_minutes: u32,
         now: DateTime<Utc>,
     ) -> Result<ProfileRecord, AppError> {
-        self.repository
-            .update_subscription(id, source_url, update_interval_minutes, now)
+        validate_user_agent(user_agent)?;
+        self.repository.update_subscription(
+            id,
+            source_url,
+            user_agent,
+            update_interval_minutes,
+            now,
+        )
     }
 
     #[allow(dead_code)]
@@ -188,7 +203,12 @@ impl ProfileService {
         now: DateTime<Utc>,
     ) -> Result<ProfileRecord, AppError> {
         let source_url = self.repository.subscription_url(id)?;
-        let download = self.subscription_client.download(&source_url)?;
+        let profile = self.repository.get(id)?;
+        let user_agent = profile
+            .subscription_user_agent
+            .as_deref()
+            .unwrap_or(crate::profile::model::DEFAULT_SUBSCRIPTION_USER_AGENT);
+        let download = self.subscription_client.download(&source_url, user_agent)?;
         self.repository.stage_subscription_source(
             id,
             &download.body,
@@ -236,8 +256,13 @@ impl ProfileService {
         let failures = current.consecutive_failures.saturating_add(1);
         let next = (!is_permanent(error))
             .then(|| retry_at(now, failures, jitter_sample, retry_after_seconds(error)));
-        self.repository
-            .record_update_failure(id, now, public_error_code(error), next)
+        self.repository.record_update_failure(
+            id,
+            now,
+            public_error_code(error),
+            public_error_detail(error),
+            next,
+        )
     }
 
     #[allow(dead_code)]
@@ -294,6 +319,36 @@ mod tests {
         let service = ProfileService::new(repository).unwrap();
 
         assert!(service.list().is_empty());
+    }
+
+    #[test]
+    fn configuration_failures_keep_automatic_updates_on_backoff() {
+        let root = tempdir().unwrap();
+        let repository = ProfileRepository::load(root.path().to_path_buf()).unwrap();
+        let mut service = ProfileService::new(repository).unwrap();
+        let now = Utc.with_ymd_and_hms(2026, 7, 23, 1, 0, 0).unwrap();
+        let profile = service
+            .create_subscription("Primary", "https://example.com/sub", "mihomo", 60, now)
+            .unwrap();
+
+        let failed = service
+            .record_update_error(
+                profile.id,
+                &AppError::CoreConfigTestFailed("proxy 0 has invalid cipher".to_string()),
+                now,
+                0,
+            )
+            .unwrap();
+
+        assert_eq!(
+            failed.next_update_at,
+            Some(now + chrono::Duration::seconds(60))
+        );
+        assert!(failed.update_paused_reason.is_none());
+        assert_eq!(
+            failed.last_error_detail.as_deref(),
+            Some("proxy 0 has invalid cipher")
+        );
     }
 
     #[test]

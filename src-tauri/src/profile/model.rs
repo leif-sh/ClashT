@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 pub(crate) const PROFILE_SCHEMA_VERSION: u16 = 1;
+pub(crate) const DEFAULT_SUBSCRIPTION_USER_AGENT: &str = "mihomo";
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[serde(transparent)]
@@ -66,12 +67,16 @@ pub(crate) struct ProfileRecord {
     pub updated_at: DateTime<Utc>,
     pub last_success_at: Option<DateTime<Utc>>,
     pub masked_source_url: Option<String>,
+    #[serde(default)]
+    pub subscription_user_agent: Option<String>,
     pub update_interval_minutes: Option<u32>,
     #[serde(default)]
     pub suggested_update_interval_minutes: Option<u32>,
     pub next_update_at: Option<DateTime<Utc>>,
     pub consecutive_failures: u32,
     pub last_error: Option<String>,
+    #[serde(default)]
+    pub last_error_detail: Option<String>,
     #[serde(default)]
     pub update_paused_reason: Option<String>,
     pub subscription_usage: SubscriptionUsage,
@@ -95,11 +100,13 @@ impl ProfileRecord {
             updated_at: now,
             last_success_at: None,
             masked_source_url: Some(masked_source_url),
+            subscription_user_agent: Some(DEFAULT_SUBSCRIPTION_USER_AGENT.to_string()),
             update_interval_minutes: Some(update_interval_minutes),
             suggested_update_interval_minutes: None,
             next_update_at: Some(now),
             consecutive_failures: 0,
             last_error: None,
+            last_error_detail: None,
             update_paused_reason: None,
             subscription_usage: SubscriptionUsage::default(),
             config_version: 0,
@@ -117,11 +124,13 @@ impl ProfileRecord {
             updated_at: now,
             last_success_at: None,
             masked_source_url: None,
+            subscription_user_agent: None,
             update_interval_minutes: None,
             suggested_update_interval_minutes: None,
             next_update_at: None,
             consecutive_failures: 0,
             last_error: None,
+            last_error_detail: None,
             update_paused_reason: None,
             subscription_usage: SubscriptionUsage::default(),
             config_version: 0,

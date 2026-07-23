@@ -3,7 +3,12 @@ import { useTranslation } from "react-i18next";
 
 interface Props {
   busy: boolean;
-  onCreate: (name: string, url: string, interval: number) => Promise<unknown>;
+  onCreate: (
+    name: string,
+    url: string,
+    interval: number,
+    userAgent: string,
+  ) => Promise<unknown>;
   onImport: (name: string) => Promise<unknown>;
 }
 
@@ -12,10 +17,11 @@ export function ProfileForm({ busy, onCreate, onImport }: Props) {
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");
   const [interval, setInterval] = useState(1440);
+  const [userAgent, setUserAgent] = useState("mihomo");
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    const result = await onCreate(name, url, interval);
+    const result = await onCreate(name, url, interval, userAgent.trim());
     if (result) {
       setName("");
       setUrl("");
@@ -65,6 +71,17 @@ export function ProfileForm({ busy, onCreate, onImport }: Props) {
           required
           onChange={(event) => setInterval(Number(event.target.value))}
         />
+      </label>
+      <label>
+        {t("profiles.userAgent")}
+        <input
+          value={userAgent}
+          maxLength={256}
+          required
+          placeholder="mihomo"
+          onChange={(event) => setUserAgent(event.target.value)}
+        />
+        <small>{t("profiles.userAgentHelp")}</small>
       </label>
       <div className="actions">
         <button className="primary" disabled={busy} type="submit">

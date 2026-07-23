@@ -21,14 +21,18 @@ export function useProfiles() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorCode, setErrorCode] = useState<string | null>(null);
+  const [errorDetail, setErrorDetail] = useState<string | null>(null);
   const [progress, setProgress] = useState<Record<string, ProfileProgress>>({});
 
   const load = useCallback(async () => {
     try {
       setProfiles(await listProfiles());
       setErrorCode(null);
+      setErrorDetail(null);
     } catch (error) {
-      setErrorCode(normalizeCommandError(error).code);
+      const normalized = normalizeCommandError(error);
+      setErrorCode(normalized.code);
+      setErrorDetail(normalized.detail ?? null);
     } finally {
       setLoading(false);
     }
@@ -38,7 +42,11 @@ export function useProfiles() {
     let disposed = false;
     const subscribe = (subscription: Promise<() => void>) =>
       subscription.catch((error) => {
-        if (!disposed) setErrorCode(normalizeCommandError(error).code);
+        if (!disposed) {
+          const normalized = normalizeCommandError(error);
+          setErrorCode(normalized.code);
+          setErrorDetail(normalized.detail ?? null);
+        }
         return () => undefined;
       });
     void listProfiles()
@@ -46,10 +54,15 @@ export function useProfiles() {
         if (!disposed) {
           setProfiles(records);
           setErrorCode(null);
+          setErrorDetail(null);
         }
       })
       .catch((error) => {
-        if (!disposed) setErrorCode(normalizeCommandError(error).code);
+        if (!disposed) {
+          const normalized = normalizeCommandError(error);
+          setErrorCode(normalized.code);
+          setErrorDetail(normalized.detail ?? null);
+        }
       })
       .finally(() => {
         if (!disposed) setLoading(false);
@@ -69,6 +82,7 @@ export function useProfiles() {
       subscribe(
         onProfileOperationFailed((event) => {
           setErrorCode(event.code);
+          setErrorDetail(event.detail ?? null);
           setProgress((current) => {
             const next = { ...current };
             delete next[event.profile_id || "import"];
@@ -102,11 +116,14 @@ export function useProfiles() {
     async <T>(operation: () => Promise<T>): Promise<T | null> => {
       try {
         setErrorCode(null);
+        setErrorDetail(null);
         const result = await operation();
         await load();
         return result;
       } catch (error) {
-        setErrorCode(normalizeCommandError(error).code);
+        const normalized = normalizeCommandError(error);
+        setErrorCode(normalized.code);
+        setErrorDetail(normalized.detail ?? null);
         return null;
       }
     },
@@ -117,23 +134,36 @@ export function useProfiles() {
     profiles,
     loading,
     errorCode,
+    errorDetail,
     progress,
     reload: load,
-    create: (name: string, sourceUrl: string, interval: number) =>
+    create: (
+      name: string,
+      sourceUrl: string,
+      interval: number,
+      userAgent: string,
+    ) =>
       run(() =>
         createSubscription({
           name,
           source_url: sourceUrl,
+          user_agent: userAgent,
           update_interval_minutes: interval,
         }),
       ),
     importLocal: (name: string) => run(() => importLocalProfile(name)),
     rename: (id: string, name: string) => run(() => renameProfile(id, name)),
-    update: (id: string, sourceUrl: string, interval: number) =>
+    update: (
+      id: string,
+      sourceUrl: string,
+      interval: number,
+      userAgent: string,
+    ) =>
       run(() =>
         updateSubscription({
           id,
-          source_url: sourceUrl,
+          ...(sourceUrl ? { source_url: sourceUrl } : {}),
+          user_agent: userAgent,
           update_interval_minutes: interval,
         }),
       ),

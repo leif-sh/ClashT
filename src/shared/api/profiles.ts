@@ -4,12 +4,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 
 export type ProfileSourceKind = "subscription" | "local";
 export type ProfileStatus =
-  | "pending"
-  | "ready"
-  | "updating"
-  | "invalid"
-  | "failed"
-  | "disabled";
+  "pending" | "ready" | "updating" | "invalid" | "failed" | "disabled";
 
 export interface SubscriptionUsage {
   upload: number | null;
@@ -27,11 +22,13 @@ export interface Profile {
   updated_at: string;
   last_success_at: string | null;
   masked_source_url: string | null;
+  subscription_user_agent: string | null;
   update_interval_minutes: number | null;
   suggested_update_interval_minutes: number | null;
   next_update_at: string | null;
   consecutive_failures: number;
   last_error: string | null;
+  last_error_detail: string | null;
   update_paused_reason: string | null;
   subscription_usage: SubscriptionUsage;
   config_version: number;
@@ -60,6 +57,7 @@ export interface ProfileOperationFailed {
   profile_id: string | null;
   code: string;
   message: string;
+  detail?: string;
 }
 
 export function listProfiles(): Promise<Profile[]> {
@@ -69,6 +67,7 @@ export function listProfiles(): Promise<Profile[]> {
 export function createSubscription(input: {
   name: string;
   source_url: string;
+  user_agent: string;
   update_interval_minutes: number;
 }): Promise<Profile> {
   return invoke<Profile>("create_subscription", { input });
@@ -76,7 +75,8 @@ export function createSubscription(input: {
 
 export function updateSubscription(input: {
   id: string;
-  source_url: string;
+  source_url?: string;
+  user_agent: string;
   update_interval_minutes: number;
 }): Promise<Profile> {
   return invoke<Profile>("update_subscription", { input });

@@ -131,6 +131,7 @@ impl ProfileRepository {
         &mut self,
         name: &str,
         source_url: &str,
+        user_agent: &str,
         update_interval_minutes: u32,
         now: DateTime<Utc>,
     ) -> Result<ProfileRecord, AppError> {
@@ -138,7 +139,8 @@ impl ProfileRepository {
         validate_update_interval(update_interval_minutes)?;
         self.ensure_unique_name(&name, None)?;
         let masked = mask_url(source_url)?;
-        let profile = ProfileRecord::subscription(name, masked, update_interval_minutes, now);
+        let mut profile = ProfileRecord::subscription(name, masked, update_interval_minutes, now);
+        profile.subscription_user_agent = Some(user_agent.to_string());
         let profile_dir = self.profile_dir(profile.id);
         let private_path = profile_dir.join("private.json");
         fs::create_dir(&profile_dir)?;
@@ -188,26 +190,31 @@ impl ProfileRepository {
     pub(crate) fn update_subscription(
         &mut self,
         id: ProfileId,
-        source_url: &str,
+        source_url: Option<&str>,
+        user_agent: &str,
         update_interval_minutes: u32,
         now: DateTime<Utc>,
     ) -> Result<ProfileRecord, AppError> {
         validate_update_interval(update_interval_minutes)?;
-        let masked = mask_url(source_url)?;
+        let masked = source_url.map(mask_url).transpose()?;
         let current = self.get(id)?;
         if current.source_kind != ProfileSourceKind::Subscription {
             return Err(AppError::ProfileStorageInvalid);
         }
 
         let private_path = self.profile_dir(id).join("private.json");
-        let previous_private = fs::read(&private_path)?;
-        let private = PrivateProfileRecord::subscription(source_url.to_string());
-        let private_bytes =
-            serde_json::to_vec_pretty(&private).map_err(|_| AppError::ProfileStorageInvalid)?;
-        atomic_write(&private_path, &private_bytes)?;
-        if let Err(error) = restrict_sensitive_file(&private_path) {
-            let _ = atomic_write(&private_path, &previous_private);
-            return Err(error);
+        let previous_private = source_url.map(|_| fs::read(&private_path)).transpose()?;
+        if let Some(source_url) = source_url {
+            let private = PrivateProfileRecord::subscription(source_url.to_string());
+            let private_bytes =
+                serde_json::to_vec_pretty(&private).map_err(|_| AppError::ProfileStorageInvalid)?;
+            atomic_write(&private_path, &private_bytes)?;
+            if let Err(error) = restrict_sensitive_file(&private_path) {
+                if let Some(previous_private) = &previous_private {
+                    let _ = atomic_write(&private_path, previous_private);
+                }
+                return Err(error);
+            }
         }
 
         let mut next = self.index.clone();
@@ -216,16 +223,22 @@ impl ProfileRepository {
             .iter_mut()
             .find(|profile| profile.id == id)
             .ok_or(AppError::ProfileNotFound)?;
-        profile.masked_source_url = Some(masked);
+        if let Some(masked) = masked {
+            profile.masked_source_url = Some(masked);
+        }
+        profile.subscription_user_agent = Some(user_agent.to_string());
         profile.update_interval_minutes = Some(update_interval_minutes);
         profile.next_update_at = Some(now);
         profile.consecutive_failures = 0;
         profile.last_error = None;
+        profile.last_error_detail = None;
         profile.update_paused_reason = None;
         profile.updated_at = now;
         let updated = profile.clone();
         if let Err(error) = self.save_index(&next) {
-            let _ = atomic_write(&private_path, &previous_private);
+            if let Some(previous_private) = &previous_private {
+                let _ = atomic_write(&private_path, previous_private);
+            }
             return Err(error);
         }
         self.index = next;
@@ -371,6 +384,7 @@ impl ProfileRepository {
             profile.last_success_at = Some(now);
             profile.consecutive_failures = 0;
             profile.last_error = None;
+            profile.last_error_detail = None;
             profile.update_paused_reason = None;
             profile.next_update_at = profile
                 .update_interval_minutes
@@ -416,6 +430,7 @@ impl ProfileRepository {
         id: ProfileId,
         now: DateTime<Utc>,
         code: &str,
+        detail: Option<&str>,
         retry_at: Option<DateTime<Utc>>,
     ) -> Result<ProfileRecord, AppError> {
         let mut next = self.index.clone();
@@ -427,6 +442,7 @@ impl ProfileRepository {
         profile.consecutive_failures = profile.consecutive_failures.saturating_add(1);
         profile.updated_at = now;
         profile.last_error = Some(code.to_string());
+        profile.last_error_detail = detail.map(str::to_string);
         profile.next_update_at = retry_at;
         profile.update_paused_reason = retry_at.is_none().then(|| code.to_string());
         profile.status = if retry_at.is_some() {
@@ -743,6 +759,7 @@ mod tests {
             .create_subscription(
                 "Primary",
                 "https://example.com/sub?token=private-token",
+                "mihomo",
                 60,
                 now,
             )
@@ -769,13 +786,14 @@ mod tests {
         let mut repository = ProfileRepository::load(root.path().to_path_buf()).unwrap();
         let now = Utc.with_ymd_and_hms(2026, 6, 14, 1, 0, 0).unwrap();
         let profile = repository
-            .create_subscription("Primary", "https://example.com/old", 60, now)
+            .create_subscription("Primary", "https://example.com/old", "mihomo", 60, now)
             .unwrap();
 
         let updated = repository
             .update_subscription(
                 profile.id,
-                "https://new.example.com/sub?token=new-private-token",
+                Some("https://new.example.com/sub?token=new-private-token"),
+                "custom-agent",
                 120,
                 now,
             )
@@ -785,8 +803,24 @@ mod tests {
         assert!(!index.contains("new-private-token"));
         assert_eq!(updated.update_interval_minutes, Some(120));
         assert_eq!(
+            updated.subscription_user_agent.as_deref(),
+            Some("custom-agent")
+        );
+        assert_eq!(
             repository.subscription_url(profile.id).unwrap(),
             "https://new.example.com/sub?token=new-private-token"
+        );
+
+        let agent_only = repository
+            .update_subscription(profile.id, None, "mihomo", 180, now)
+            .unwrap();
+        assert_eq!(
+            repository.subscription_url(profile.id).unwrap(),
+            "https://new.example.com/sub?token=new-private-token"
+        );
+        assert_eq!(
+            agent_only.subscription_user_agent.as_deref(),
+            Some("mihomo")
         );
     }
 
@@ -796,20 +830,26 @@ mod tests {
         let mut repository = ProfileRepository::load(root.path().to_path_buf()).unwrap();
         let now = Utc.with_ymd_and_hms(2026, 7, 15, 1, 0, 0).unwrap();
         let profile = repository
-            .create_subscription("Scheduled", "https://example.com/sub", 60, now)
+            .create_subscription("Scheduled", "https://example.com/sub", "mihomo", 60, now)
             .unwrap();
         assert_eq!(repository.due_subscription_ids(now), vec![profile.id]);
 
         let retry_at = now + chrono::Duration::minutes(5);
         repository
-            .record_update_failure(profile.id, now, "subscription_temporary", Some(retry_at))
+            .record_update_failure(
+                profile.id,
+                now,
+                "subscription_temporary",
+                None,
+                Some(retry_at),
+            )
             .unwrap();
         let reloaded = ProfileRepository::load(root.path().to_path_buf()).unwrap();
         assert!(reloaded.due_subscription_ids(now).is_empty());
         assert_eq!(reloaded.due_subscription_ids(retry_at), vec![profile.id]);
 
         repository
-            .record_update_failure(profile.id, now, "subscription_authentication", None)
+            .record_update_failure(profile.id, now, "subscription_authentication", None, None)
             .unwrap();
         assert!(repository.due_subscription_ids(retry_at).is_empty());
         let paused = repository.get(profile.id).unwrap();
@@ -819,7 +859,13 @@ mod tests {
         );
 
         let resumed = repository
-            .update_subscription(profile.id, "https://example.com/new", 120, now)
+            .update_subscription(
+                profile.id,
+                Some("https://example.com/new"),
+                "mihomo",
+                120,
+                now,
+            )
             .unwrap();
         assert!(resumed.update_paused_reason.is_none());
         assert_eq!(repository.due_subscription_ids(now), vec![profile.id]);
@@ -859,7 +905,7 @@ mod tests {
         let mut repository = ProfileRepository::load(root.path().to_path_buf()).unwrap();
         let now = Utc.with_ymd_and_hms(2026, 7, 15, 2, 0, 0).unwrap();
         let subscription = repository
-            .create_subscription("Private", "https://example.com/sub", 60, now)
+            .create_subscription("Private", "https://example.com/sub", "mihomo", 60, now)
             .unwrap();
         fs::write(
             root.path()
@@ -897,7 +943,7 @@ mod tests {
         let mut repository = ProfileRepository::load(root.path().to_path_buf()).unwrap();
         let now = Utc.with_ymd_and_hms(2026, 6, 14, 1, 0, 0).unwrap();
         let profile = repository
-            .create_subscription("Old", "https://example.com/sub", 60, now)
+            .create_subscription("Old", "https://example.com/sub", "mihomo", 60, now)
             .unwrap();
 
         let renamed = repository.rename(profile.id, "New", now).unwrap();
@@ -924,20 +970,20 @@ mod tests {
         let mut repository = ProfileRepository::load(root.path().to_path_buf()).unwrap();
         let now = Utc.with_ymd_and_hms(2026, 6, 14, 1, 0, 0).unwrap();
         repository
-            .create_subscription("Primary", "https://example.com/one", 60, now)
+            .create_subscription("Primary", "https://example.com/one", "mihomo", 60, now)
             .unwrap();
 
         assert!(repository
-            .create_subscription("primary", "https://example.com/two", 60, now)
+            .create_subscription("primary", "https://example.com/two", "mihomo", 60, now)
             .is_err());
         repository
-            .create_subscription("Ä", "https://example.com/three", 60, now)
+            .create_subscription("Ä", "https://example.com/three", "mihomo", 60, now)
             .unwrap();
         assert!(repository
-            .create_subscription("ä", "https://example.com/four", 60, now)
+            .create_subscription("ä", "https://example.com/four", "mihomo", 60, now)
             .is_err());
         assert!(repository
-            .create_subscription("Other", "https://example.com/two", 1, now)
+            .create_subscription("Other", "https://example.com/two", "mihomo", 1, now)
             .is_err());
     }
 
@@ -947,7 +993,7 @@ mod tests {
         let mut repository = ProfileRepository::load(root.path().to_path_buf()).unwrap();
         let now = Utc.with_ymd_and_hms(2026, 6, 14, 1, 0, 0).unwrap();
         let profile = repository
-            .create_subscription("Primary", "https://example.com/sub", 60, now)
+            .create_subscription("Primary", "https://example.com/sub", "mihomo", 60, now)
             .unwrap();
         repository.index.active_profile_id = Some(profile.id);
         repository.save_index(&repository.index).unwrap();
@@ -976,7 +1022,7 @@ mod tests {
         let mut repository = ProfileRepository::load(root.path().to_path_buf()).unwrap();
         let now = Utc.with_ymd_and_hms(2026, 6, 14, 1, 0, 0).unwrap();
         let profile = repository
-            .create_subscription("Primary", "https://example.com/sub", 60, now)
+            .create_subscription("Primary", "https://example.com/sub", "mihomo", 60, now)
             .unwrap();
         let profile_dir = root.path().join(profile.id.to_string());
         let deleting_dir = root.path().join(format!("{}.deleting", profile.id));
@@ -1031,7 +1077,13 @@ mod tests {
         let mut repository = ProfileRepository::load(root.path().to_path_buf()).unwrap();
         let now = Utc.with_ymd_and_hms(2026, 6, 14, 1, 0, 0).unwrap();
         let profile = repository
-            .create_subscription("Primary", "https://example.com/sub?token=private", 60, now)
+            .create_subscription(
+                "Primary",
+                "https://example.com/sub?token=private",
+                "mihomo",
+                60,
+                now,
+            )
             .unwrap();
         let usage = SubscriptionUsage {
             upload: Some(1),

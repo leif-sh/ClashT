@@ -640,7 +640,9 @@ fn schedule_recovery(app: AppHandle, mut attempt: u8, recovery_id: Option<uuid::
 fn should_retry_recovery(error: &AppError) -> bool {
     !matches!(
         error,
-        AppError::ProfileRequired | AppError::InvalidRuntimeConfig | AppError::CoreConfigTestFailed
+        AppError::ProfileRequired
+            | AppError::InvalidRuntimeConfig
+            | AppError::CoreConfigTestFailed(_)
     )
 }
 

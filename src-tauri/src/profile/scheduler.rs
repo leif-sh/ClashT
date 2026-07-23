@@ -228,6 +228,7 @@ fn run_scheduled_update(
                 profile_id: id.to_string(),
                 code: error.code,
                 message: error.message,
+                detail: error.detail,
             },
         );
     }
@@ -245,6 +246,7 @@ struct ScheduledFailureEvent {
     profile_id: String,
     code: &'static str,
     message: String,
+    detail: Option<String>,
 }
 
 pub(crate) fn retry_at(
@@ -277,8 +279,6 @@ pub(crate) fn is_permanent(error: &AppError) -> bool {
             | AppError::SubscriptionUnavailable
             | AppError::SubscriptionTooLarge
             | AppError::SubscriptionEmpty
-            | AppError::InvalidProfileYaml
-            | AppError::CoreConfigTestFailed
     )
 }
 
@@ -289,11 +289,18 @@ pub(crate) fn public_error_code(error: &AppError) -> &'static str {
         AppError::SubscriptionTooLarge => "subscription_too_large",
         AppError::SubscriptionEmpty => "subscription_empty",
         AppError::InvalidProfileYaml => "invalid_profile_yaml",
-        AppError::CoreConfigTestFailed => "core_config_test_failed",
+        AppError::CoreConfigTestFailed(_) => "core_config_test_failed",
         AppError::CoreConfigTestLaunchFailed => "core_config_test_launch_failed",
         AppError::CoreConfigTestTimeout => "core_config_test_timeout",
         AppError::CoreConfigTestProcessFailed => "core_config_test_process_failed",
         _ => "subscription_temporary",
+    }
+}
+
+pub(crate) fn public_error_detail(error: &AppError) -> Option<&str> {
+    match error {
+        AppError::CoreConfigTestFailed(detail) => Some(detail),
+        _ => None,
     }
 }
 
@@ -347,8 +354,10 @@ mod tests {
     #[test]
     fn permanent_failures_are_paused() {
         assert!(is_permanent(&AppError::SubscriptionAuthentication));
-        assert!(is_permanent(&AppError::InvalidProfileYaml));
-        assert!(is_permanent(&AppError::CoreConfigTestFailed));
+        assert!(!is_permanent(&AppError::InvalidProfileYaml));
+        assert!(!is_permanent(&AppError::CoreConfigTestFailed(
+            "invalid cipher".to_string()
+        )));
         assert!(!is_permanent(&AppError::CoreConfigTestTimeout));
         assert!(!is_permanent(&AppError::CoreConfigTestLaunchFailed));
         assert!(!is_permanent(&AppError::CoreConfigTestProcessFailed));

@@ -1,6 +1,7 @@
 export interface CommandError {
   code: string;
   message: string;
+  detail?: string;
 }
 
 export function normalizeCommandError(error: unknown): CommandError {

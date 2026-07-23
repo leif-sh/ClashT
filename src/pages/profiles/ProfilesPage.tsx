@@ -17,6 +17,9 @@ export function ProfilesPage() {
           {t(`errors.${profiles.errorCode}`, {
             defaultValue: t("errors.unknown"),
           })}
+          {profiles.errorDetail && (
+            <span className="error-detail"> {profiles.errorDetail}</span>
+          )}
         </p>
       )}
 

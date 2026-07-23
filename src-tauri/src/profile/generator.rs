@@ -40,6 +40,11 @@ impl ConfigGenerator {
         if root.is_empty() {
             return Err(AppError::InvalidProfileYaml);
         }
+        let proxies = Value::String("proxies".to_owned());
+        let proxy_providers = Value::String("proxy-providers".to_owned());
+        if !root.contains_key(&proxies) && !root.contains_key(&proxy_providers) {
+            return Err(AppError::InvalidProfileYaml);
+        }
 
         remove_managed_ports(root);
         insert(root, "mixed-port", Value::Number(MIXED_PORT.into()));
@@ -108,6 +113,7 @@ mod tests {
             b"broken: [".as_slice(),
             b"{}".as_slice(),
             b"- item".as_slice(),
+            b"rules:\n  - MATCH,DIRECT".as_slice(),
         ] {
             assert!(matches!(
                 ConfigGenerator::generate(source, "secret").unwrap_err(),
@@ -130,6 +136,7 @@ tun:
   enable: true
   stack: system
 geodata-mode: true
+proxies: []
 rules:
   - MATCH,DIRECT
 "#,

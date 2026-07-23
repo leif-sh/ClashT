@@ -761,6 +761,21 @@ button.primary,
   font-weight: 600;
 }
 
+.profile-form label small,
+.profile-edit label small {
+  display: block;
+  margin-top: 0.4rem;
+  color: var(--text-muted);
+  font-size: 0.68rem;
+  font-weight: 400;
+  line-height: 1.45;
+}
+
+.error-detail {
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
 .profiles-heading {
   display: flex;
   align-items: center;

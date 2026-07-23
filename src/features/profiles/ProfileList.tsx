@@ -6,7 +6,12 @@ interface Props {
   profiles: Profile[];
   progress: Record<string, ProfileProgress>;
   onRename: (id: string, name: string) => Promise<unknown>;
-  onUpdate: (id: string, url: string, interval: number) => Promise<unknown>;
+  onUpdate: (
+    id: string,
+    url: string,
+    interval: number,
+    userAgent: string,
+  ) => Promise<unknown>;
   onRefresh: (id: string) => Promise<unknown>;
   onSwitch: (id: string) => Promise<unknown>;
   onDelete: (id: string) => Promise<unknown>;
@@ -116,6 +121,12 @@ export function ProfileList({
                   <dt>{t("profiles.nextUpdate")}</dt>
                   <dd>{formatDate(profile.next_update_at, i18n.language)}</dd>
                 </div>
+                {profile.subscription_user_agent && (
+                  <div>
+                    <dt>{t("profiles.userAgent")}</dt>
+                    <dd>{profile.subscription_user_agent}</dd>
+                  </div>
+                )}
               </dl>
 
               {operation && (
@@ -132,6 +143,12 @@ export function ProfileList({
                   })}
                   {profile.update_paused_reason &&
                     ` ${t("profiles.updatePaused")}`}
+                  {profile.last_error_detail && (
+                    <span className="error-detail">
+                      {" "}
+                      {profile.last_error_detail}
+                    </span>
+                  )}
                 </p>
               )}
 
@@ -237,15 +254,24 @@ function EditProfile({
   const [interval, setInterval] = useState(
     profile.update_interval_minutes ?? 1440,
   );
+  const [userAgent, setUserAgent] = useState(
+    profile.subscription_user_agent ?? "mihomo",
+  );
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (name !== profile.name) await onRename(profile.id, name);
-    if (profile.source_kind === "subscription" && url) {
-      if (
-        window.confirm(t("profiles.confirmSourceChange")) &&
-        (await onUpdate(profile.id, url, interval))
-      ) {
+    if (profile.source_kind === "subscription") {
+      const changed =
+        url.length > 0 ||
+        interval !== (profile.update_interval_minutes ?? 1440) ||
+        userAgent !== (profile.subscription_user_agent ?? "mihomo");
+      if (!changed) {
+        onCancel();
+        return;
+      }
+      if (url && !window.confirm(t("profiles.confirmSourceChange"))) return;
+      if (await onUpdate(profile.id, url, interval, userAgent.trim())) {
         onCancel();
       }
       return;
@@ -285,6 +311,17 @@ function EditProfile({
               max={10080}
               onChange={(event) => setInterval(Number(event.target.value))}
             />
+          </label>
+          <label>
+            {t("profiles.userAgent")}
+            <input
+              value={userAgent}
+              maxLength={256}
+              required
+              placeholder="mihomo"
+              onChange={(event) => setUserAgent(event.target.value)}
+            />
+            <small>{t("profiles.userAgentHelp")}</small>
           </label>
         </>
       )}

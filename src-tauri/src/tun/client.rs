@@ -154,7 +154,9 @@ fn map_service_error(code: clasht_tun_protocol::ServiceErrorCode) -> AppError {
         ServiceErrorCode::AuthenticationFailed | ServiceErrorCode::ProtocolMismatch => {
             AppError::TunServiceProtocolInvalid
         }
-        ServiceErrorCode::InvalidConfig => AppError::CoreConfigTestFailed,
+        ServiceErrorCode::InvalidConfig => {
+            AppError::CoreConfigTestFailed("the TUN service rejected the configuration".to_string())
+        }
         ServiceErrorCode::CoreStartFailed => AppError::CoreLaunchFailed,
         ServiceErrorCode::CoreStopFailed => AppError::CoreStopFailed,
         ServiceErrorCode::NetworkCleanupFailed | ServiceErrorCode::RecoveryRequired => {

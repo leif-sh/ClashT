@@ -25,11 +25,13 @@ const profile: Profile = {
   updated_at: "2026-06-14T00:00:00Z",
   last_success_at: "2026-06-14T00:00:00Z",
   masked_source_url: "https://example.com/…",
+  subscription_user_agent: "mihomo",
   update_interval_minutes: 60,
   suggested_update_interval_minutes: null,
   next_update_at: null,
   consecutive_failures: 0,
   last_error: null,
+  last_error_detail: null,
   update_paused_reason: null,
   subscription_usage: {
     upload: 0,
@@ -53,6 +55,7 @@ const handlers = {
 afterEach(cleanup);
 beforeAll(() => i18n.changeLanguage("zh-CN"));
 beforeEach(() => {
+  vi.clearAllMocks();
   HTMLDialogElement.prototype.showModal = function showModal() {
     this.setAttribute("open", "");
   };
@@ -72,6 +75,7 @@ describe("ProfileList", () => {
     render(<ProfileList profiles={[profile]} progress={{}} {...handlers} />);
     expect(screen.getByRole("heading", { name: "Work" })).toBeInTheDocument();
     expect(screen.getByText("https://example.com/…")).toBeInTheDocument();
+    expect(screen.getByText("mihomo")).toBeInTheDocument();
     expect(screen.queryByText(/token=/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "编辑" })).toBeEnabled();
   });
@@ -133,6 +137,52 @@ describe("ProfileList", () => {
     expect(onDelete).toHaveBeenCalledOnce();
     expect(onDelete).toHaveBeenCalledWith(profile.id);
   });
+
+  it("updates the User-Agent without requiring a replacement URL", async () => {
+    const onUpdate = vi.fn().mockResolvedValue(profile);
+    render(
+      <ProfileList
+        profiles={[profile]}
+        progress={{}}
+        {...handlers}
+        onUpdate={onUpdate}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "编辑" }));
+    fireEvent.change(screen.getByLabelText(/订阅 User-Agent/), {
+      target: { value: "custom-client/1.0" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "保存" }));
+
+    expect(onUpdate).toHaveBeenCalledWith(
+      profile.id,
+      "",
+      60,
+      "custom-client/1.0",
+    );
+  });
+
+  it("shows a sanitized mihomo diagnostic beside the localized error", () => {
+    render(
+      <ProfileList
+        profiles={[
+          {
+            ...profile,
+            status: "failed",
+            last_error: "core_config_test_failed",
+            last_error_detail: "proxy 0 has invalid cipher",
+          },
+        ]}
+        progress={{}}
+        {...handlers}
+      />,
+    );
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "proxy 0 has invalid cipher",
+    );
+  });
 });
 
 describe("ProfileForm", () => {
@@ -143,5 +193,11 @@ describe("ProfileForm", () => {
     expect(
       screen.getByRole("button", { name: "导入本地 YAML" }),
     ).toBeDisabled();
+  });
+
+  it("uses mihomo as the default subscription User-Agent", () => {
+    render(<ProfileForm busy={false} onCreate={vi.fn()} onImport={vi.fn()} />);
+
+    expect(screen.getByLabelText(/订阅 User-Agent/)).toHaveValue("mihomo");
   });
 });
