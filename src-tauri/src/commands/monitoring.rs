@@ -18,7 +18,7 @@ pub fn get_monitoring_status(
 ) -> Result<MonitoringStatusDto, CommandError> {
     supervisor.status().map_err(Into::into)
 }
-#[tauri::command]
+#[tauri::command(async)]
 pub fn start_monitoring(
     app: AppHandle,
     streams: Vec<MonitoringStream>,
@@ -66,30 +66,43 @@ pub fn set_core_log_level(
     supervisor.set_log_level(level).map_err(Into::into)
 }
 #[tauri::command]
-pub fn close_connection(
+pub async fn close_connection(
     app: AppHandle,
     session_id: Uuid,
     connection_id: String,
 ) -> Result<(), CommandError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        close_connection_from_app(&app, session_id, connection_id)
+    })
+    .await
+    .map_err(|_| CommandError::from(AppError::StateUnavailable))?
+    .map_err(Into::into)
+}
+
+fn close_connection_from_app(
+    app: &AppHandle,
+    session_id: Uuid,
+    connection_id: String,
+) -> Result<(), AppError> {
     if connection_id.is_empty()
         || connection_id.len() > 256
         || connection_id.chars().any(char::is_control)
     {
-        return Err(AppError::ConnectionNotFound.into());
+        return Err(AppError::ConnectionNotFound);
     }
     let supervisor = app.state::<MonitoringSupervisor>();
     let snapshot = supervisor
         .connections()?
         .ok_or(AppError::ConnectionNotFound)?;
     if snapshot.session_id != session_id {
-        return Err(AppError::MonitoringSessionStale.into());
+        return Err(AppError::MonitoringSessionStale);
     }
     if !snapshot
         .connections
         .iter()
         .any(|item| item.id == connection_id)
     {
-        return Err(AppError::ConnectionNotFound.into());
+        return Err(AppError::ConnectionNotFound);
     }
     let adapter = app
         .state::<Mutex<CoreManager>>()
@@ -107,7 +120,7 @@ pub fn close_connection(
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
-    Err(AppError::ConnectionCloseUnconfirmed.into())
+    Err(AppError::ConnectionCloseUnconfirmed)
 }
 
 #[tauri::command]
@@ -119,11 +132,24 @@ pub fn prepare_close_all_connections(
 }
 
 #[tauri::command]
-pub fn close_all_connections(
+pub async fn close_all_connections(
     app: AppHandle,
     session_id: Uuid,
     confirmation_token: Uuid,
 ) -> Result<(), CommandError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        close_all_connections_from_app(&app, session_id, confirmation_token)
+    })
+    .await
+    .map_err(|_| CommandError::from(AppError::StateUnavailable))?
+    .map_err(Into::into)
+}
+
+fn close_all_connections_from_app(
+    app: &AppHandle,
+    session_id: Uuid,
+    confirmation_token: Uuid,
+) -> Result<(), AppError> {
     app.state::<MonitoringSupervisor>()
         .consume_close_all(session_id, confirmation_token)?;
     let adapter = app
@@ -138,5 +164,5 @@ pub fn close_all_connections(
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
-    Err(AppError::ConnectionCloseUnconfirmed.into())
+    Err(AppError::ConnectionCloseUnconfirmed)
 }

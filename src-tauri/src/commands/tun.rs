@@ -5,7 +5,7 @@ use std::{
 
 use clasht_tun_protocol::{ServicePhase, ServiceStatus, PROTOCOL_VERSION};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, Manager};
 
 use crate::{
     app_update::{ensure_mutations_allowed, UpdateInstallGuard},
@@ -68,23 +68,27 @@ pub struct EnableTunInput {
 }
 
 #[tauri::command]
-pub fn get_tun_status(
-    settings: State<'_, Mutex<TunSettingsRepository>>,
-    orchestrator: State<'_, Mutex<TunOrchestrator>>,
-    core: State<'_, Mutex<CoreManager>>,
-) -> Result<TunStatusDto, CommandError> {
-    let settings = settings
-        .lock()
-        .map_err(|_| AppError::StateUnavailable)?
-        .get();
-    let transition = orchestrator
-        .lock()
-        .map_err(|_| AppError::StateUnavailable)?
-        .status();
-    let mut core = core.lock().map_err(|_| AppError::StateUnavailable)?;
-    let owner = core.owner();
-    let service = core.tun_service_status();
-    Ok(tun_status_dto(settings, transition, owner, service))
+pub async fn get_tun_status(app: AppHandle) -> Result<TunStatusDto, CommandError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let settings = app
+            .state::<Mutex<TunSettingsRepository>>()
+            .lock()
+            .map_err(|_| AppError::StateUnavailable)?
+            .get();
+        let transition = app
+            .state::<Mutex<TunOrchestrator>>()
+            .lock()
+            .map_err(|_| AppError::StateUnavailable)?
+            .status();
+        let core = app.state::<Mutex<CoreManager>>();
+        let mut core = core.lock().map_err(|_| AppError::StateUnavailable)?;
+        let owner = core.owner();
+        let service = core.tun_service_status();
+        Ok::<_, AppError>(tun_status_dto(settings, transition, owner, service))
+    })
+    .await
+    .map_err(|_| CommandError::from(AppError::StateUnavailable))?
+    .map_err(Into::into)
 }
 
 pub(crate) fn tun_status_dto(
@@ -172,13 +176,19 @@ pub(crate) fn tun_status_dto(
 }
 
 #[tauri::command]
-pub fn get_tun_transition_status(
-    orchestrator: State<'_, Mutex<TunOrchestrator>>,
+pub async fn get_tun_transition_status(
+    app: AppHandle,
 ) -> Result<TunTransitionStatus, CommandError> {
-    let orchestrator = orchestrator
-        .lock()
-        .map_err(|_| AppError::StateUnavailable)?;
-    Ok(orchestrator.status())
+    tauri::async_runtime::spawn_blocking(move || {
+        let orchestrator = app.state::<Mutex<TunOrchestrator>>();
+        let orchestrator = orchestrator
+            .lock()
+            .map_err(|_| AppError::StateUnavailable)?;
+        Ok::<_, AppError>(orchestrator.status())
+    })
+    .await
+    .map_err(|_| CommandError::from(AppError::StateUnavailable))?
+    .map_err(Into::into)
 }
 
 #[tauri::command]

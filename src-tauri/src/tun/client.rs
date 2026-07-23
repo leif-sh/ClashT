@@ -214,7 +214,7 @@ impl TunTransport for WindowsPipeTransport {
         pipe.write_all(request)
             .map_err(|_| AppError::TunServiceUnavailable)?;
         pipe.flush().map_err(|_| AppError::TunServiceUnavailable)?;
-        read_frame(&mut pipe)
+        read_frame_with_timeout(&mut pipe)
     }
 }
 
@@ -291,9 +291,49 @@ fn ensure_service_running() -> Result<(), AppError> {
 }
 
 #[cfg(windows)]
-fn read_frame(reader: &mut impl std::io::Read) -> Result<Vec<u8>, AppError> {
-    use clasht_tun_protocol::MAX_FRAME_BYTES;
+fn read_frame_with_timeout(reader: &mut std::fs::File) -> Result<Vec<u8>, AppError> {
+    use std::{
+        io::Read,
+        os::windows::io::AsRawHandle,
+        thread,
+        time::{Duration, Instant},
+    };
 
+    use clasht_tun_protocol::{IPC_REQUEST_TIMEOUT, MAX_FRAME_BYTES};
+    use windows_sys::Win32::System::Pipes::PeekNamedPipe;
+
+    fn wait_for_bytes(
+        reader: &std::fs::File,
+        minimum: usize,
+        deadline: Instant,
+    ) -> Result<(), AppError> {
+        loop {
+            let mut available = 0_u32;
+            if unsafe {
+                PeekNamedPipe(
+                    reader.as_raw_handle(),
+                    std::ptr::null_mut(),
+                    0,
+                    std::ptr::null_mut(),
+                    &mut available,
+                    std::ptr::null_mut(),
+                )
+            } == 0
+            {
+                return Err(AppError::TunServiceUnavailable);
+            }
+            if available as usize >= minimum {
+                return Ok(());
+            }
+            if Instant::now() >= deadline {
+                return Err(AppError::TunServiceUnavailable);
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    let deadline = Instant::now() + IPC_REQUEST_TIMEOUT;
+    wait_for_bytes(reader, 4, deadline)?;
     let mut prefix = [0_u8; 4];
     reader
         .read_exact(&mut prefix)
@@ -304,6 +344,7 @@ fn read_frame(reader: &mut impl std::io::Read) -> Result<Vec<u8>, AppError> {
     }
     let mut frame = vec![0_u8; 4 + length];
     frame[..4].copy_from_slice(&prefix);
+    wait_for_bytes(reader, length, deadline)?;
     reader
         .read_exact(&mut frame[4..])
         .map_err(|_| AppError::TunServiceProtocolInvalid)?;

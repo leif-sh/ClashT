@@ -25,7 +25,7 @@ pub fn preview_diagnostic_bundle() -> DiagnosticPreviewDto {
     diagnostics::preview()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn export_diagnostic_bundle(
     app: AppHandle,
     destination: String,

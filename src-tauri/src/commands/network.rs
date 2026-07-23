@@ -46,7 +46,7 @@ pub struct UpdateProxyBypassInput {
     bypass: Vec<String>,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_network_status(
     repository: State<'_, Mutex<NetworkSettingsRepository>>,
     system_proxy: State<'_, Mutex<SystemProxyService>>,
@@ -150,7 +150,7 @@ pub(crate) fn disable_system_proxy_from_app(
     Ok(status)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn update_proxy_bypass(
     app: AppHandle,
     input: UpdateProxyBypassInput,

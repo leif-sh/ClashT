@@ -1,6 +1,6 @@
 use std::sync::Mutex;
 
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, Manager};
 
 use crate::{
     app_update::ensure_mutations_allowed,
@@ -23,9 +23,15 @@ pub(crate) enum CoreOperation {
 }
 
 #[tauri::command]
-pub fn get_core_status(manager: State<'_, Mutex<CoreManager>>) -> Result<CoreStatus, CommandError> {
-    let manager = manager.lock().map_err(|_| AppError::StateUnavailable)?;
-    Ok(manager.status())
+pub async fn get_core_status(app: AppHandle) -> Result<CoreStatus, CommandError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let manager = app.state::<Mutex<CoreManager>>();
+        let manager = manager.lock().map_err(|_| AppError::StateUnavailable)?;
+        Ok::<_, AppError>(manager.status())
+    })
+    .await
+    .map_err(|_| CommandError::from(AppError::StateUnavailable))?
+    .map_err(Into::into)
 }
 
 #[tauri::command]

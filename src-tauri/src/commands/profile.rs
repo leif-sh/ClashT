@@ -119,7 +119,7 @@ struct ActiveChangedEvent {
     config_version: u64,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn list_profiles(
     service: State<'_, Mutex<ProfileService>>,
 ) -> Result<Vec<ProfileDto>, CommandError> {
@@ -132,7 +132,7 @@ pub fn list_profiles(
         .collect())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn get_profile_detail(
     id: String,
     service: State<'_, Mutex<ProfileService>>,
@@ -275,7 +275,7 @@ fn should_auto_activate(active_id: Option<ProfileId>) -> bool {
     active_id.is_none()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn update_subscription(
     app: AppHandle,
     input: UpdateSubscriptionInput,
@@ -318,7 +318,7 @@ pub async fn import_local_profile(
     .await
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn rename_profile(
     app: AppHandle,
     input: RenameProfileInput,
@@ -334,7 +334,7 @@ pub fn rename_profile(
     Ok(dto)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 pub fn delete_profile(
     app: AppHandle,
     id: String,
