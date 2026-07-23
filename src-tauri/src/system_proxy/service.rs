@@ -3,7 +3,7 @@ use crate::{
     system_proxy::{
         guard::{ProxyGuard, ProxyGuardPhase},
         model::SystemProxyState,
-        ProxyGuardRepository, SystemProxyStatus, WindowsProxyBackend,
+        ProxyGuardRepository, SystemProxyStatus, WindowsProxyBackend, WindowsProxySnapshot,
     },
 };
 
@@ -238,6 +238,33 @@ mod tests {
         );
         assert!(!service.intended_enabled);
     }
+
+    #[test]
+    fn external_bypass_change_does_not_lose_ownership() {
+        let (_root, mut service, state, _fail) = setup(false);
+        service.enable(&["localhost".into()]).unwrap();
+        state.lock().unwrap().proxy_override = Some("external.local".into());
+
+        let status = service.reconcile().unwrap();
+
+        assert_eq!(status.state, SystemProxyState::Managed);
+        assert_eq!(
+            service.repository.guard().unwrap().phase,
+            ProxyGuardPhase::Applied
+        );
+        assert!(service.intended_enabled);
+
+        let disabled = service.disable().unwrap();
+        assert_eq!(disabled.state, SystemProxyState::Disabled);
+        assert_eq!(*state.lock().unwrap(), initial());
+    }
+}
+
+fn ownership_matches(current: &WindowsProxySnapshot, applied: &WindowsProxySnapshot) -> bool {
+    current.proxy_enable == applied.proxy_enable
+        && current.proxy_server == applied.proxy_server
+        && current.auto_config_url == applied.auto_config_url
+        && current.auto_detect == applied.auto_detect
 }
 
 impl SystemProxyService {
@@ -263,7 +290,9 @@ impl SystemProxyService {
         } else if let Some(guard) = self.repository.guard() {
             match guard.phase {
                 ProxyGuardPhase::OwnershipLost => SystemProxyState::OwnershipLost,
-                ProxyGuardPhase::Applied if current == guard.applied => SystemProxyState::Managed,
+                ProxyGuardPhase::Applied if ownership_matches(&current, &guard.applied) => {
+                    SystemProxyState::Managed
+                }
                 ProxyGuardPhase::Applied => SystemProxyState::OwnershipLost,
                 ProxyGuardPhase::Prepared | ProxyGuardPhase::Restoring => {
                     SystemProxyState::RecoveryRequired
@@ -358,7 +387,9 @@ impl SystemProxyService {
         }
         let current = self.backend.read()?;
         if let Some(mut guard) = self.repository.guard().cloned() {
-            if guard.phase == ProxyGuardPhase::Applied && current != guard.applied {
+            if guard.phase == ProxyGuardPhase::Applied
+                && !ownership_matches(&current, &guard.applied)
+            {
                 guard.set_phase(ProxyGuardPhase::OwnershipLost);
                 self.repository.save(guard)?;
                 self.intended_enabled = false;
@@ -393,7 +424,7 @@ impl SystemProxyService {
                 self.status()
             };
         }
-        if current != guard.applied {
+        if !ownership_matches(&current, &guard.applied) {
             guard.set_phase(ProxyGuardPhase::OwnershipLost);
             self.repository.save(guard)?;
             self.intended_enabled = false;
@@ -428,13 +459,13 @@ impl SystemProxyService {
             .cloned()
             .ok_or(AppError::SystemProxyOwnershipLost)?;
         let current = self.backend.read()?;
-        if current != guard.applied {
+        if !ownership_matches(&current, &guard.applied) {
             guard.set_phase(ProxyGuardPhase::OwnershipLost);
             self.repository.save(guard)?;
             return Err(AppError::SystemProxyOwnershipLost);
         }
-        let previous = guard.applied.clone();
-        let mut applied = previous.clone();
+        let previous = current;
+        let mut applied = guard.applied.clone();
         applied.proxy_override = Some(bypass.join(";"));
         if let Err(error) = self.backend.write(&applied) {
             return self.rollback_bypass_update(&previous, error);
