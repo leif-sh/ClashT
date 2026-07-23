@@ -1,6 +1,6 @@
 !macro CLASHT_CAPTURE_BOOTSTRAP_VALUE EXECUTABLE COMMAND OUTPUT
   Delete "$PLUGINSDIR\clasht-bootstrap-value.txt"
-  ExecWait '$"${EXECUTABLE}$" ${COMMAND} "$PLUGINSDIR\clasht-bootstrap-value.txt"' $0
+  ExecWait '"${EXECUTABLE}" ${COMMAND} "$PLUGINSDIR\clasht-bootstrap-value.txt"' $0
   ${If} $0 = 0
     ClearErrors
     FileOpen $2 "$PLUGINSDIR\clasht-bootstrap-value.txt" r
@@ -22,7 +22,7 @@
 !macro CLASHT_CAPTURE_UNINSTALL_BOOTSTRAP_VALUE EXECUTABLE COMMAND OUTPUT
   InitPluginsDir
   Delete "$PLUGINSDIR\clasht-bootstrap-value.txt"
-  ExecWait '$"${EXECUTABLE}$" ${COMMAND} "$PLUGINSDIR\clasht-bootstrap-value.txt"' $0
+  ExecWait '"${EXECUTABLE}" ${COMMAND} "$PLUGINSDIR\clasht-bootstrap-value.txt"' $0
   ${If} $0 = 0
     ClearErrors
     FileOpen $2 "$PLUGINSDIR\clasht-bootstrap-value.txt" r

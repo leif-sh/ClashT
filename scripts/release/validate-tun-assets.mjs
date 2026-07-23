@@ -132,6 +132,7 @@ export function validateTunInstallerConfig({
     "CLASHT_BOOTSTRAP_UNINSTALLER",
     "CLASHT_CAPTURE_UNINSTALL_BOOTSTRAP_VALUE",
     "clasht-bootstrap-value.txt",
+    `ExecWait '"\${EXECUTABLE}" \${COMMAND}`,
     "--installer-current-user-sid",
     "--installer-token-is-elevated",
     '--registered-user-sid "$RegisteredUserSid"',
