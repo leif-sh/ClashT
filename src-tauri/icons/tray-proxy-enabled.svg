@@ -1,10 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="title">
   <title id="title">clashT system proxy enabled tray icon</title>
   <defs>
-    <linearGradient id="tile" x1="28" y1="18" x2="224" y2="238" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#15102f"/>
-      <stop offset="1" stop-color="#05030f"/>
-    </linearGradient>
     <linearGradient id="orbit" x1="48" y1="42" x2="205" y2="218" gradientUnits="userSpaceOnUse">
       <stop stop-color="#c4a7ff"/>
       <stop offset=".52" stop-color="#9566ff"/>
@@ -23,7 +19,6 @@
     </filter>
   </defs>
 
-  <rect x="3" y="3" width="250" height="250" rx="50" fill="url(#tile)" stroke="#513388" stroke-width="3"/>
   <g filter="url(#glow)">
     <path d="M197 72a82 82 0 0 0-134 22 82 82 0 0 0 14 91" fill="none" stroke="url(#orbit)" stroke-linecap="round" stroke-width="22"/>
     <path d="M79 187a82 82 0 0 0 119-11" fill="none" stroke="url(#orbit)" stroke-linecap="round" stroke-width="22"/>
