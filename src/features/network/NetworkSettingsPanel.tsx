@@ -48,7 +48,6 @@ export function NetworkSettingsPanel() {
       <div className="setting-row">
         <div>
           <h2>{t("network.lan")}</h2>
-          <p>{t("network.lanDescription")}</p>
         </div>
         <button
           aria-pressed={network.status.allow_lan}
@@ -62,43 +61,46 @@ export function NetworkSettingsPanel() {
         </button>
       </div>
 
-      <div className="bypass-editor">
-        <label htmlFor="proxy-bypass">{t("network.bypass")}</label>
-        <p id="proxy-bypass-help">{t("network.bypassDescription")}</p>
-        <textarea
-          aria-describedby="proxy-bypass-help"
-          id="proxy-bypass"
-          onChange={(event) => {
-            setBypassDraft(event.target.value);
-            setBypassEdited(true);
-          }}
-          rows={7}
-          value={bypass}
-        />
-        <div className="actions">
-          <button
-            disabled={busy}
-            onClick={() => {
-              void network.saveBypass(bypass.split(/\r?\n/)).then((saved) => {
-                if (saved) setBypassEdited(false);
-              });
+      <details className="bypass-editor">
+        <summary>{t("network.bypass")}</summary>
+        <div className="bypass-editor-content">
+          <p id="proxy-bypass-help">{t("network.bypassDescription")}</p>
+          <textarea
+            aria-label={t("network.bypass")}
+            aria-describedby="proxy-bypass-help"
+            id="proxy-bypass"
+            onChange={(event) => {
+              setBypassDraft(event.target.value);
+              setBypassEdited(true);
             }}
-          >
-            {network.operation === "bypass"
-              ? t("common.working")
-              : t("common.save")}
-          </button>
-          <button
-            disabled={busy}
-            onClick={() => {
-              setBypassEdited(false);
-              void network.refresh();
-            }}
-          >
-            {t("common.refresh")}
-          </button>
+            rows={4}
+            value={bypass}
+          />
+          <div className="actions">
+            <button
+              disabled={busy}
+              onClick={() => {
+                void network.saveBypass(bypass.split(/\r?\n/)).then((saved) => {
+                  if (saved) setBypassEdited(false);
+                });
+              }}
+            >
+              {network.operation === "bypass"
+                ? t("common.working")
+                : t("common.save")}
+            </button>
+            <button
+              disabled={busy}
+              onClick={() => {
+                setBypassEdited(false);
+                void network.refresh();
+              }}
+            >
+              {t("common.refresh")}
+            </button>
+          </div>
         </div>
-      </div>
+      </details>
     </section>
   );
 }

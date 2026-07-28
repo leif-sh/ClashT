@@ -76,7 +76,6 @@ export function UpdatePanel() {
         <div>
           <span className="eyebrow">WINDOWS X64 / BETA</span>
           <h2 id="update-title">{t("updates.title")}</h2>
-          <p>{t("updates.description")}</p>
         </div>
         <span
           className={`update-status update-status-${statusKey}`}
@@ -112,23 +111,23 @@ export function UpdatePanel() {
       ) : null}
 
       {metadata ? (
-        <div className="update-release">
-          <div className="update-release-heading">
-            <div>
+        <details className="update-release">
+          <summary className="update-release-heading">
+            <span>
               <span>{t("updates.availableVersion")}</span>
               <strong>{metadata.version}</strong>
-            </div>
+            </span>
             {metadata.date && releaseDate ? (
               <time dateTime={metadata.date}>{releaseDate}</time>
             ) : null}
-          </div>
+          </summary>
           <p className="update-notes">
             {metadata.body || t("updates.noReleaseNotes")}
           </p>
           {metadata.bodyTruncated ? (
             <small>{t("updates.releaseNotesTruncated")}</small>
           ) : null}
-        </div>
+        </details>
       ) : null}
 
       {progress ? (
@@ -184,13 +183,6 @@ export function UpdatePanel() {
               : t("updates.check")}
           </button>
         )}
-        <p>
-          {state.status === "available"
-            ? t("updates.downloadDoesNotInstall")
-            : state.status === "ready"
-              ? t("updates.readyDescription")
-              : t("updates.lastCheckDescription")}
-        </p>
       </div>
 
       <dialog

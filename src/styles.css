@@ -924,7 +924,8 @@ button.primary,
 
 .update-panel {
   display: grid;
-  gap: 1rem;
+  gap: 0.65rem;
+  padding: 1rem 1.1rem;
 }
 
 .update-heading,
@@ -942,14 +943,6 @@ button.primary,
 .update-dialog h2 {
   margin: 0.25rem 0 0.35rem;
   font-size: 1rem;
-}
-
-.update-heading p,
-.update-actions p {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: 0.75rem;
-  line-height: 1.55;
 }
 
 .update-status {
@@ -983,23 +976,19 @@ button.primary,
 }
 
 .update-version-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.65rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 1.25rem;
 }
 
-.update-version-grid > div,
-.update-release {
-  border: 1px solid var(--divider);
-  border-radius: 11px;
-  padding: 0.75rem 0.85rem;
-  background: color-mix(in srgb, var(--surface-raised) 42%, transparent);
+.update-version-grid > div {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4rem;
 }
 
 .update-version-grid span,
-.update-release-heading span {
-  display: block;
-  margin-bottom: 0.3rem;
+.update-release-heading > span > span {
   color: var(--text-muted);
   font-size: 0.66rem;
 }
@@ -1011,6 +1000,20 @@ button.primary,
 
 .update-warning {
   margin: 0;
+  padding: 0.55rem 0.75rem;
+  font-size: 0.7rem;
+  line-height: 1.4;
+}
+
+.update-release {
+  border: 1px solid var(--divider);
+  border-radius: 10px;
+  padding: 0.58rem 0.72rem;
+  background: color-mix(in srgb, var(--surface-raised) 42%, transparent);
+}
+
+.update-release summary {
+  cursor: pointer;
 }
 
 .update-release-heading time,
@@ -1043,13 +1046,9 @@ button.primary,
 }
 
 .update-actions {
+  justify-content: flex-end;
   border-top: 1px solid var(--divider);
-  padding-top: 1rem;
-}
-
-.update-actions p {
-  max-width: 32rem;
-  text-align: right;
+  padding-top: 0.65rem;
 }
 
 .update-dialog {
@@ -1090,14 +1089,9 @@ button.primary,
 }
 
 @media (max-width: 720px) {
-  .update-heading,
-  .update-actions {
+  .update-heading {
     align-items: flex-start;
     flex-direction: column;
-  }
-
-  .update-actions p {
-    text-align: left;
   }
 }
 
@@ -1500,29 +1494,40 @@ button.selected {
 }
 
 .network-settings .panel-heading {
-  margin-bottom: 0.4rem;
+  margin: 0;
+  padding: 0.2rem 0.2rem 0.75rem;
+}
+
+.network-settings .setting-row {
+  min-height: 4rem;
+  padding: 0.65rem 0.2rem;
 }
 
 .bypass-editor {
   border-top: 1px solid var(--divider);
-  padding-top: 1rem;
+  padding: 0.75rem 0.2rem 0.2rem;
 }
 
-.bypass-editor label {
+.bypass-editor summary {
   color: var(--text);
-  font-size: 0.88rem;
+  font-size: 0.82rem;
   font-weight: 620;
+  cursor: pointer;
 }
 
-.bypass-editor > p {
-  margin: 0.35rem 0 0.7rem;
+.bypass-editor-content {
+  margin-top: 0.7rem;
+}
+
+.bypass-editor-content > p {
+  margin: 0 0 0.6rem;
   color: var(--text-muted);
-  font-size: 0.76rem;
-  line-height: 1.5;
+  font-size: 0.7rem;
+  line-height: 1.45;
 }
 
 .bypass-editor .actions {
-  margin-top: 0.75rem;
+  margin-top: 0.6rem;
 }
 
 .proxy-workspace {
@@ -2515,68 +2520,42 @@ button.selected {
   position: relative;
 }
 
-.diagnostics-panel > p {
-  color: var(--text-muted);
-  font-size: 0.78rem;
+.diagnostics-panel {
+  padding: 0.7rem 1rem;
 }
-.diagnostic-lists {
+.diagnostics-toolbar {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
   gap: 1rem;
-  margin: 1rem 0;
 }
-.diagnostic-lists > div {
-  border: 1px solid var(--divider);
-  border-radius: 11px;
-  padding: 0.85rem;
-  background: color-mix(in srgb, var(--surface-raised) 42%, transparent);
-}
-.diagnostic-lists h3,
-.recovery-history h3 {
-  margin: 0 0 0.6rem;
-  color: var(--text-secondary);
-  font-size: 0.78rem;
-}
-.diagnostic-lists ul {
+.diagnostics-toolbar h2 {
   margin: 0;
-  padding-left: 1.1rem;
+  font-size: 1rem;
+  font-weight: 620;
+}
+.diagnostics-toolbar > button {
+  min-height: 2.15rem;
+  padding: 0.42rem 0.7rem;
+}
+.diagnostics-inline-status {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.65rem;
   color: var(--text-muted);
   font-size: 0.7rem;
-  line-height: 1.7;
 }
-.diagnostic-progress {
-  display: grid;
-  grid-template-columns: auto minmax(8rem, 1fr) auto;
-  align-items: center;
-  gap: 0.8rem;
-  margin: 0.8rem 0;
-}
-.diagnostic-progress progress {
-  width: 100%;
+.diagnostics-inline-status progress {
+  width: clamp(7rem, 18vw, 12rem);
   accent-color: var(--accent);
 }
-.recovery-history {
-  margin-top: 1.2rem;
-  border-top: 1px solid var(--divider);
-  padding-top: 1rem;
-}
-.recovery-history ul {
-  display: grid;
-  gap: 0.45rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.recovery-history li {
-  display: grid;
-  grid-template-columns: minmax(12rem, 1fr) auto auto;
-  align-items: center;
-  gap: 0.7rem;
-  border: 1px solid var(--divider);
-  border-radius: 9px;
-  padding: 0.55rem 0.7rem;
-  color: var(--text-muted);
-  font-size: 0.68rem;
+.diagnostics-error {
+  overflow: hidden;
+  color: var(--danger);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .sr-only {
   position: absolute;
@@ -2596,8 +2575,7 @@ button.selected {
 @media (max-width: 760px) {
   .monitoring-grid,
   .connection-toolbar,
-  .log-toolbar,
-  .diagnostic-lists {
+  .log-toolbar {
     grid-template-columns: 1fr;
   }
   .traffic-chart-panel {
@@ -2634,11 +2612,5 @@ button.selected {
     grid-template-columns: 5.5rem 4rem minmax(0, 1fr);
     padding-right: 0.5rem;
     padding-left: 0.5rem;
-  }
-  .recovery-history li {
-    grid-template-columns: 1fr auto;
-  }
-  .recovery-history li > span:last-child {
-    grid-column: 1 / -1;
   }
 }

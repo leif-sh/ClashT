@@ -101,10 +101,10 @@ export function SettingsPage() {
           </button>
         </div>
       </section>
-      <UpdatePanel />
-      <NetworkSettingsPanel />
       <TunSettingsPanel />
+      <NetworkSettingsPanel />
       <DiagnosticExportPanel />
+      <UpdatePanel />
     </div>
   );
 }
