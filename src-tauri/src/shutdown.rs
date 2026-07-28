@@ -15,7 +15,7 @@ use crate::{
 const EXIT_ACTIVE: u8 = 0;
 const EXIT_CLEANING: u8 = 1;
 const EXIT_READY: u8 = 2;
-const EXIT_CLEANUP_TIMEOUT: Duration = Duration::from_secs(25);
+const EXIT_CORE_CLEANUP_TIMEOUT: Duration = Duration::from_secs(25);
 
 #[derive(Default)]
 pub(crate) struct AppExitCoordinator {
@@ -52,14 +52,7 @@ pub(crate) fn request_app_exit(app: &AppHandle) {
     hide_app(app);
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
-        let cleanup_app = app.clone();
-        let cleanup =
-            tauri::async_runtime::spawn_blocking(move || perform_exit_cleanup(&cleanup_app));
-        let outcome = match tokio::time::timeout(EXIT_CLEANUP_TIMEOUT, cleanup).await {
-            Ok(Ok(())) => "completed",
-            Ok(Err(_)) => "failed",
-            Err(_) => "timed_out",
-        };
+        let outcome = perform_exit_cleanup_async(&app).await;
         app.state::<StructuredLogService>().write(
             if outcome == "completed" {
                 "info"
@@ -74,6 +67,32 @@ pub(crate) fn request_app_exit(app: &AppHandle) {
         app.state::<AppExitCoordinator>().mark_ready();
         app.exit(0);
     });
+}
+
+async fn perform_exit_cleanup_async(app: &AppHandle) -> &'static str {
+    let cleanup_app = app.clone();
+    let core_cleanup =
+        tauri::async_runtime::spawn_blocking(move || perform_core_exit_cleanup(&cleanup_app));
+    let core_stopped = match tokio::time::timeout(EXIT_CORE_CLEANUP_TIMEOUT, core_cleanup).await {
+        Ok(Ok(stopped)) => stopped,
+        Ok(Err(_)) | Err(_) => false,
+    };
+    log_core_exit_cleanup(app, core_stopped);
+
+    // Keep service shutdown in its own blocking task. The app must not exit until
+    // this task completes, otherwise the OS can terminate it before the stop
+    // control request reaches clashTService.
+    let service_stopped = matches!(
+        tauri::async_runtime::spawn_blocking(stop_background_service).await,
+        Ok(Ok(()))
+    );
+    log_service_exit_cleanup(app, service_stopped);
+
+    if core_stopped && service_stopped {
+        "completed"
+    } else {
+        "failed"
+    }
 }
 
 pub(crate) fn handle_exit_requested(app: &AppHandle, code: Option<i32>, api: &ExitRequestApi) {
@@ -105,32 +124,35 @@ fn hide_app(app: &AppHandle) {
 }
 
 fn perform_exit_cleanup(app: &AppHandle) {
-    if !app.state::<UpdateInstallGuard>().is_prepared() {
-        let core_stop = run_from_app(app, CoreOperation::AppExit);
-        if core_stop.is_err() {
-            app.state::<StructuredLogService>().write(
-                "error",
-                "application_exit_core_stop",
-                "failed",
-                None,
-                None,
-            );
-        }
-    }
+    let core_stopped = perform_core_exit_cleanup(app);
+    log_core_exit_cleanup(app, core_stopped);
 
-    let service_stop = stop_background_service();
+    let service_stopped = stop_background_service().is_ok();
+    log_service_exit_cleanup(app, service_stopped);
+}
+
+fn perform_core_exit_cleanup(app: &AppHandle) -> bool {
+    app.state::<UpdateInstallGuard>().is_prepared()
+        || run_from_app(app, CoreOperation::AppExit).is_ok()
+}
+
+fn log_core_exit_cleanup(app: &AppHandle, stopped: bool) {
+    if !stopped {
+        app.state::<StructuredLogService>().write(
+            "error",
+            "application_exit_core_stop",
+            "failed",
+            None,
+            None,
+        );
+    }
+}
+
+fn log_service_exit_cleanup(app: &AppHandle, stopped: bool) {
     app.state::<StructuredLogService>().write(
-        if service_stop.is_ok() {
-            "info"
-        } else {
-            "error"
-        },
+        if stopped { "info" } else { "error" },
         "application_exit_service_stop",
-        if service_stop.is_ok() {
-            "stopped"
-        } else {
-            "failed"
-        },
+        if stopped { "stopped" } else { "failed" },
         None,
         None,
     );
