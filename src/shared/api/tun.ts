@@ -30,12 +30,19 @@ export interface EnableTunInput {
   strict_route: boolean;
 }
 
+export interface TunTransitionStatus {
+  phase:
+    "disabled" | "enabling" | "enabled" | "disabling" | "recovery_required";
+  enabled_intent: boolean;
+  recovery_required: boolean;
+}
+
 export function getTunStatus(): Promise<TunStatus> {
   return invoke<TunStatus>("get_tun_status");
 }
 
-export function enableTun(input: EnableTunInput): Promise<void> {
-  return invoke("enable_tun", { input });
+export function enableTun(input: EnableTunInput): Promise<TunTransitionStatus> {
+  return invoke<TunTransitionStatus>("enable_tun", { input });
 }
 
 export function disableTun(): Promise<void> {

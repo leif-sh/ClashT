@@ -1,14 +1,15 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useTunStatus } from "./useTunStatus";
 
 export function TunSettingsPanel() {
   const { t } = useTranslation();
   const tun = useTunStatus();
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [confirmationStep, setConfirmationStep] = useState<1 | 2>(1);
-  const [strictRoute, setStrictRoute] = useState(false);
-  const [fallback, setFallback] = useState(true);
+  const [strictRouteOverride, setStrictRouteOverride] = useState<
+    boolean | null
+  >(null);
+  const strictRoute = strictRouteOverride ?? tun.status.strict_route;
+  const fallback = tun.status.fallback_to_system_proxy;
   const busy = tun.loading || tun.operation !== null;
   const unavailable = ["install_corrupt", "version_mismatch"].includes(
     tun.status.component,
@@ -16,26 +17,6 @@ export function TunSettingsPanel() {
   const active = ["running", "recovering", "preparing"].includes(
     tun.status.phase,
   );
-
-  useEffect(() => {
-    if (!dialog.current?.open) {
-      setStrictRoute(tun.status.strict_route);
-      setFallback(tun.status.fallback_to_system_proxy);
-    }
-  }, [tun.status.fallback_to_system_proxy, tun.status.strict_route]);
-
-  const openConfirmation = () => {
-    setConfirmationStep(1);
-    dialog.current?.showModal();
-  };
-
-  const closeConfirmation = () => dialog.current?.close();
-
-  const resetConfirmation = () => {
-    setConfirmationStep(1);
-    setStrictRoute(tun.status.strict_route);
-    setFallback(tun.status.fallback_to_system_proxy);
-  };
 
   const runRepair = () => {
     void tun.repair();
@@ -129,7 +110,9 @@ export function TunSettingsPanel() {
               <input
                 checked={strictRoute}
                 disabled={busy || active}
-                onChange={(event) => setStrictRoute(event.target.checked)}
+                onChange={(event) =>
+                  setStrictRouteOverride(event.target.checked)
+                }
                 type="checkbox"
               />
               <span>
@@ -192,7 +175,13 @@ export function TunSettingsPanel() {
                 <button
                   className="primary"
                   disabled={busy}
-                  onClick={openConfirmation}
+                  onClick={() =>
+                    void tun.enable({
+                      confirmed: true,
+                      fallback_to_system_proxy: fallback,
+                      strict_route: strictRoute,
+                    })
+                  }
                 >
                   {t("tun.control.enable")}
                 </button>
@@ -203,71 +192,6 @@ export function TunSettingsPanel() {
       )}
 
       <p className="tun-installer-note">{t("tun.installerManaged")}</p>
-
-      <dialog className="tun-dialog" ref={dialog} onClose={resetConfirmation}>
-        <form method="dialog" onSubmit={(event) => event.preventDefault()}>
-          <p className="eyebrow">
-            {t("tun.confirm.step", { current: confirmationStep, total: 2 })}
-          </p>
-          <h2>
-            {confirmationStep === 1
-              ? t("tun.confirm.impactTitle")
-              : t("tun.confirm.fallbackTitle")}
-          </h2>
-          {confirmationStep === 1 ? (
-            <>
-              <p>{t("tun.confirm.impactDescription")}</p>
-              <ul>
-                <li>{t("tun.confirm.impactAdmin")}</li>
-                <li>{t("tun.confirm.impactNetwork")}</li>
-                <li>{t("tun.confirm.impactProxy")}</li>
-              </ul>
-            </>
-          ) : (
-            <label className="tun-checkbox tun-fallback-choice">
-              <input
-                checked={fallback}
-                onChange={(event) => setFallback(event.target.checked)}
-                type="checkbox"
-              />
-              <span>
-                <strong>{t("tun.confirm.fallbackLabel")}</strong>
-                <small>{t("tun.confirm.fallbackDescription")}</small>
-              </span>
-            </label>
-          )}
-          <div className="tun-dialog-actions">
-            <button type="button" onClick={closeConfirmation}>
-              {t("common.cancel")}
-            </button>
-            {confirmationStep === 1 ? (
-              <button
-                className="primary"
-                type="button"
-                onClick={() => setConfirmationStep(2)}
-              >
-                {t("tun.confirm.continue")}
-              </button>
-            ) : (
-              <button
-                className="primary"
-                disabled={busy}
-                type="button"
-                onClick={() => {
-                  closeConfirmation();
-                  void tun.enable({
-                    confirmed: true,
-                    fallback_to_system_proxy: fallback,
-                    strict_route: strictRoute,
-                  });
-                }}
-              >
-                {t("tun.confirm.enable")}
-              </button>
-            )}
-          </div>
-        </form>
-      </dialog>
     </section>
   );
 }

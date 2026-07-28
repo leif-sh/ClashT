@@ -38,63 +38,23 @@ beforeEach(() => {
   listenMock.mockClear();
   invokeMock.mockImplementation((command: string) => {
     if (command === "get_tun_status") return Promise.resolve(ready);
+    if (command === "enable_tun") {
+      return Promise.resolve({
+        phase: "enabled",
+        enabled_intent: true,
+        recovery_required: false,
+      });
+    }
     return Promise.resolve();
   });
-  HTMLDialogElement.prototype.showModal = function showModal() {
-    this.setAttribute("open", "");
-  };
-  HTMLDialogElement.prototype.close = function close() {
-    this.removeAttribute("open");
-    this.dispatchEvent(new Event("close"));
-  };
 });
 
 afterEach(cleanup);
 
 describe("TunSettingsPanel", () => {
-  it("cancels confirmation without invoking the privileged operation", async () => {
+  it("enables directly and reflects the returned running state", async () => {
     render(<TunSettingsPanel />);
     fireEvent.click(await screen.findByRole("button", { name: "Enable TUN" }));
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(invokeMock).not.toHaveBeenCalledWith(
-      "enable_tun",
-      expect.anything(),
-    );
-  });
-
-  it("discards an unconfirmed fallback policy change", async () => {
-    render(<TunSettingsPanel />);
-    fireEvent.click(await screen.findByRole("button", { name: "Enable TUN" }));
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    fireEvent.click(
-      screen.getByRole("checkbox", {
-        name: /Restore system proxy if TUN enable fails/,
-      }),
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-
-    expect(screen.getByText("System proxy fallback on")).toBeInTheDocument();
-    expect(invokeMock).not.toHaveBeenCalledWith(
-      "enable_tun",
-      expect.anything(),
-    );
-  });
-
-  it("requires both confirmation steps before invoking enable", async () => {
-    render(<TunSettingsPanel />);
-    fireEvent.click(await screen.findByRole("button", { name: "Enable TUN" }));
-    expect(
-      screen.getByRole("heading", {
-        name: "Enable privileged traffic capture?",
-      }),
-    ).toBeInTheDocument();
-    expect(invokeMock).not.toHaveBeenCalledWith(
-      "enable_tun",
-      expect.anything(),
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    fireEvent.click(screen.getByRole("button", { name: "Confirm and enable" }));
 
     await waitFor(() =>
       expect(invokeMock).toHaveBeenCalledWith("enable_tun", {
@@ -105,6 +65,15 @@ describe("TunSettingsPanel", () => {
         },
       }),
     );
+    expect(
+      screen.queryByRole("heading", {
+        name: "Enable privileged traffic capture?",
+      }),
+    ).not.toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", { name: "Disable TUN" }),
+    ).toBeEnabled();
+    expect(screen.getByText("Windows service")).toBeInTheDocument();
   });
 
   it("locks controls and gives installer repair guidance for damaged components", async () => {

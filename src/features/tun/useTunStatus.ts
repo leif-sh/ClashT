@@ -92,12 +92,17 @@ export function useTunStatus() {
   }, [refresh]);
 
   const run = useCallback(
-    async (name: string, action: () => Promise<void>) => {
+    async <T>(
+      name: string,
+      action: () => Promise<T>,
+      applyResult?: (result: T) => void,
+    ) => {
       setOperation(name);
       setErrorCode(null);
       try {
-        await action();
+        const result = await action();
         await refresh();
+        applyResult?.(result);
         return true;
       } catch (error) {
         setErrorCode(normalizeCommandError(error).code);
@@ -116,7 +121,26 @@ export function useTunStatus() {
     operation,
     errorCode,
     refresh,
-    enable: (input: EnableTunInput) => run("enable", () => enableTun(input)),
+    enable: (input: EnableTunInput) =>
+      run(
+        "enable",
+        () => enableTun(input),
+        (transition) => {
+          setStatus((current) => ({
+            ...current,
+            component: transition.recovery_required
+              ? "repair_required"
+              : "running",
+            phase: transition.recovery_required
+              ? "recovery_required"
+              : transition.phase === "enabled"
+                ? "running"
+                : "preparing",
+            core_owner:
+              transition.phase === "enabled" ? "service" : current.core_owner,
+          }));
+        },
+      ),
     disable: () => run("disable", disableTun),
     repair: () => run("repair", repairTun),
   };
