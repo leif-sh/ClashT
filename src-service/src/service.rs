@@ -105,6 +105,10 @@ fn run_service() -> windows_service::Result<()> {
     // SCM 回调只入队幂等事件；实际核心与网络操作在线程锁下串行执行，避免回调重入。
     let stop_requested = Arc::new(AtomicBool::new(false));
     let handler_stop = Arc::clone(&stop_requested);
+    let status_handle_slot = Arc::new(Mutex::new(
+        None::<service_control_handler::ServiceStatusHandle>,
+    ));
+    let handler_status = Arc::clone(&status_handle_slot);
     let (runtime_event_tx, runtime_event_rx) = mpsc::channel();
     let handler_events = runtime_event_tx.clone();
     let event_handler = move |event| match event {
@@ -120,6 +124,16 @@ fn run_service() -> windows_service::Result<()> {
         ServiceControl::PowerEvent(_) => ServiceControlHandlerResult::NoError,
         ServiceControl::Stop | ServiceControl::Preshutdown | ServiceControl::Shutdown => {
             if !handler_stop.swap(true, Ordering::AcqRel) {
+                if let Ok(status_handle) = handler_status.lock() {
+                    if let Some(status_handle) = *status_handle {
+                        let _ = status_handle.set_service_status(service_status(
+                            ServiceState::StopPending,
+                            ServiceControlAccept::empty(),
+                            1,
+                            Duration::from_secs(15),
+                        ));
+                    }
+                }
                 let _ = handler_events.send(ServiceRuntimeEvent::Shutdown);
                 wake_server_pipe();
             }
@@ -128,6 +142,10 @@ fn run_service() -> windows_service::Result<()> {
         _ => ServiceControlHandlerResult::NotImplemented,
     };
     let status_handle = service_control_handler::register(SERVICE_NAME, event_handler)?;
+    *status_handle_slot
+        .lock()
+        .map_err(|_| service_runtime_error("service status handle is unavailable"))? =
+        Some(status_handle);
     let mut lifecycle = ServiceLifecycle::default();
     lifecycle
         .transition(ServicePhase::Starting)
@@ -179,7 +197,7 @@ fn run_service() -> windows_service::Result<()> {
     status_handle.set_service_status(service_status(
         ServiceState::StopPending,
         ServiceControlAccept::empty(),
-        1,
+        2,
         Duration::from_secs(15),
     ))?;
 
@@ -482,7 +500,11 @@ fn run_ipc_loop(
         }
 
         let mut pipe = std::fs::File::from(pipe);
-        if let Ok(request) = read_frame(&mut pipe) {
+        if let Ok(Some(request)) = read_frame(&mut pipe, stop_requested) {
+            if stop_requested.load(Ordering::Acquire) {
+                unsafe { DisconnectNamedPipe(raw) };
+                break;
+            }
             if let Ok(mut handler) = handler.lock() {
                 if let Ok(response) = crate::ipc::dispatch_authenticated_frame(
                     secret,
@@ -608,9 +630,56 @@ unsafe extern "system" fn ip_interface_changed(
 }
 
 #[cfg(windows)]
-fn read_frame(reader: &mut impl std::io::Read) -> Result<Vec<u8>, std::io::Error> {
-    use clasht_tun_protocol::MAX_FRAME_BYTES;
+fn read_frame(
+    reader: &mut std::fs::File,
+    stop_requested: &AtomicBool,
+) -> Result<Option<Vec<u8>>, std::io::Error> {
+    use std::{io::Read, os::windows::io::AsRawHandle, thread, time::Instant};
 
+    use clasht_tun_protocol::{IPC_REQUEST_TIMEOUT, MAX_FRAME_BYTES};
+    use windows_sys::Win32::System::Pipes::PeekNamedPipe;
+
+    fn wait_for_bytes(
+        reader: &std::fs::File,
+        minimum: usize,
+        stop_requested: &AtomicBool,
+        deadline: Instant,
+    ) -> Result<bool, std::io::Error> {
+        loop {
+            if stop_requested.load(Ordering::Acquire) {
+                return Ok(false);
+            }
+            let mut available = 0_u32;
+            if unsafe {
+                PeekNamedPipe(
+                    reader.as_raw_handle(),
+                    std::ptr::null_mut(),
+                    0,
+                    std::ptr::null_mut(),
+                    &mut available,
+                    std::ptr::null_mut(),
+                )
+            } == 0
+            {
+                return Err(std::io::Error::last_os_error());
+            }
+            if available as usize >= minimum {
+                return Ok(true);
+            }
+            if Instant::now() >= deadline {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    "named pipe request timed out",
+                ));
+            }
+            thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+
+    let deadline = Instant::now() + IPC_REQUEST_TIMEOUT;
+    if !wait_for_bytes(reader, 4, stop_requested, deadline)? {
+        return Ok(None);
+    }
     let mut prefix = [0_u8; 4];
     reader.read_exact(&mut prefix)?;
     let length = u32::from_le_bytes(prefix) as usize;
@@ -620,10 +689,13 @@ fn read_frame(reader: &mut impl std::io::Read) -> Result<Vec<u8>, std::io::Error
             "named pipe frame exceeds the protocol limit",
         ));
     }
+    if !wait_for_bytes(reader, length, stop_requested, deadline)? {
+        return Ok(None);
+    }
     let mut frame = vec![0_u8; 4 + length];
     frame[..4].copy_from_slice(&prefix);
     reader.read_exact(&mut frame[4..])?;
-    Ok(frame)
+    Ok(Some(frame))
 }
 
 #[cfg(windows)]
@@ -752,5 +824,19 @@ mod tests {
         let (sender, _events) = std::sync::mpsc::channel();
         let notification = super::IpInterfaceNotification::register(sender).unwrap();
         drop(notification);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn pending_pipe_read_stops_without_waiting_for_a_client_frame() {
+        use std::sync::atomic::AtomicBool;
+
+        let pipe = crate::security::create_server_pipe("S-1-5-21-100-200-300-1001").unwrap();
+        let mut pipe = std::fs::File::from(pipe);
+        let stop_requested = AtomicBool::new(true);
+
+        assert!(super::read_frame(&mut pipe, &stop_requested)
+            .unwrap()
+            .is_none());
     }
 }

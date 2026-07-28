@@ -312,6 +312,7 @@ fn ensure_service_running() -> Result<(), AppError> {
         CloseServiceHandle, OpenSCManagerW, OpenServiceW, QueryServiceStatusEx, StartServiceW,
         SC_MANAGER_CONNECT, SC_STATUS_PROCESS_INFO, SERVICE_QUERY_STATUS, SERVICE_RUNNING,
         SERVICE_START, SERVICE_START_PENDING, SERVICE_STATUS_PROCESS, SERVICE_STOPPED,
+        SERVICE_STOP_PENDING,
     };
 
     struct ServiceHandle(windows_sys::Win32::System::Services::SC_HANDLE);
@@ -363,7 +364,7 @@ fn ensure_service_running() -> Result<(), AppError> {
                 }
                 start_requested = true;
             }
-            SERVICE_START_PENDING => {}
+            SERVICE_START_PENDING | SERVICE_STOP_PENDING => {}
             _ => return Err(AppError::TunServiceUnavailable),
         }
         if Instant::now() >= deadline {

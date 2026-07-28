@@ -38,8 +38,8 @@
     "assets": {
       "x86_64-pc-windows-msvc": {
         "binaryFile": "clasht-service-x86_64-pc-windows-msvc.exe",
-        "binarySize": 1144832,
-        "binarySha256": "622B52B9E35C3B78EBE6538898DA32D713C1DA609661F61455559462887430E8"
+        "binarySize": 1147904,
+        "binarySha256": "76C1C03AEDB69CA3F64D9BFC65DA479DE573DF8F5D1FCF2C526CA37AD624DD79"
       }
     }
   }
