@@ -24,7 +24,6 @@
     "keepUrl": "留空以保留当前地址",
     "interval": "更新间隔（分钟）",
     "userAgent": "订阅 User-Agent",
-    "userAgentHelp": "默认使用 mihomo；仅在订阅服务商要求特定客户端标识时修改。",
     "httpWarning": "HTTP 订阅未加密，可能暴露订阅凭据。建议使用 HTTPS。",
     "addSubscription": "添加订阅",
     "importLocal": "导入本地 YAML",

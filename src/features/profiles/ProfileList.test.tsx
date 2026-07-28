@@ -138,7 +138,7 @@ describe("ProfileList", () => {
     expect(onDelete).toHaveBeenCalledWith(profile.id);
   });
 
-  it("updates the User-Agent without requiring a replacement URL", async () => {
+  it("does not expose User-Agent editing and preserves the saved value", async () => {
     const onUpdate = vi.fn().mockResolvedValue(profile);
     render(
       <ProfileList
@@ -150,17 +150,13 @@ describe("ProfileList", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: "编辑" }));
-    fireEvent.change(screen.getByLabelText(/订阅 User-Agent/), {
-      target: { value: "custom-client/1.0" },
+    expect(screen.queryByLabelText(/订阅 User-Agent/)).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/更新间隔/), {
+      target: { value: "120" },
     });
     fireEvent.click(screen.getByRole("button", { name: "保存" }));
 
-    expect(onUpdate).toHaveBeenCalledWith(
-      profile.id,
-      "",
-      60,
-      "custom-client/1.0",
-    );
+    expect(onUpdate).toHaveBeenCalledWith(profile.id, "", 120, "mihomo");
   });
 
   it("shows a sanitized mihomo diagnostic beside the localized error", () => {
@@ -195,9 +191,24 @@ describe("ProfileForm", () => {
     ).toBeDisabled();
   });
 
-  it("uses mihomo as the default subscription User-Agent", () => {
-    render(<ProfileForm busy={false} onCreate={vi.fn()} onImport={vi.fn()} />);
+  it("uses the internal User-Agent without exposing its configuration", () => {
+    const onCreate = vi.fn();
+    render(<ProfileForm busy={false} onCreate={onCreate} onImport={vi.fn()} />);
 
-    expect(screen.getByLabelText(/订阅 User-Agent/)).toHaveValue("mihomo");
+    expect(screen.queryByLabelText(/订阅 User-Agent/)).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("名称"), {
+      target: { value: "Work" },
+    });
+    fireEvent.change(screen.getByLabelText("订阅地址"), {
+      target: { value: "https://example.com/subscription" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "添加订阅" }));
+
+    expect(onCreate).toHaveBeenCalledWith(
+      "Work",
+      "https://example.com/subscription",
+      1440,
+      "mihomo",
+    );
   });
 });

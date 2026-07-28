@@ -254,9 +254,6 @@ function EditProfile({
   const [interval, setInterval] = useState(
     profile.update_interval_minutes ?? 1440,
   );
-  const [userAgent, setUserAgent] = useState(
-    profile.subscription_user_agent ?? "mihomo",
-  );
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -264,14 +261,20 @@ function EditProfile({
     if (profile.source_kind === "subscription") {
       const changed =
         url.length > 0 ||
-        interval !== (profile.update_interval_minutes ?? 1440) ||
-        userAgent !== (profile.subscription_user_agent ?? "mihomo");
+        interval !== (profile.update_interval_minutes ?? 1440);
       if (!changed) {
         onCancel();
         return;
       }
       if (url && !window.confirm(t("profiles.confirmSourceChange"))) return;
-      if (await onUpdate(profile.id, url, interval, userAgent.trim())) {
+      if (
+        await onUpdate(
+          profile.id,
+          url,
+          interval,
+          profile.subscription_user_agent ?? "mihomo",
+        )
+      ) {
         onCancel();
       }
       return;
@@ -311,17 +314,6 @@ function EditProfile({
               max={10080}
               onChange={(event) => setInterval(Number(event.target.value))}
             />
-          </label>
-          <label>
-            {t("profiles.userAgent")}
-            <input
-              value={userAgent}
-              maxLength={256}
-              required
-              placeholder="mihomo"
-              onChange={(event) => setUserAgent(event.target.value)}
-            />
-            <small>{t("profiles.userAgentHelp")}</small>
           </label>
         </>
       )}

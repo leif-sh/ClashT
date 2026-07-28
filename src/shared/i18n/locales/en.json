@@ -24,7 +24,6 @@
     "keepUrl": "Leave blank to keep the current URL",
     "interval": "Update interval (minutes)",
     "userAgent": "Subscription User-Agent",
-    "userAgentHelp": "Defaults to mihomo. Change it only when the provider requires a specific client identifier.",
     "httpWarning": "HTTP subscriptions are not encrypted and may expose credentials. Prefer HTTPS.",
     "addSubscription": "Add subscription",
     "importLocal": "Import local YAML",
