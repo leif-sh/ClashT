@@ -15,11 +15,16 @@ use crate::{
 
 const CORE_STATUS_CHANGED: &str = "core://status-changed";
 
+fn should_stop_core_on_app_exit(owner: CoreOwner) -> bool {
+    owner == CoreOwner::Local
+}
+
 #[derive(Clone, Copy, Eq, PartialEq)]
 pub(crate) enum CoreOperation {
     Start,
     Stop,
     Restart,
+    AppExit,
 }
 
 #[tauri::command]
@@ -95,7 +100,10 @@ pub(crate) fn run_with_coordinator_held(
     let system_proxy = app.state::<Mutex<SystemProxyService>>();
     let (status, proxy_status, monitoring_adapter) = {
         let mut delay_jobs = delay_jobs.lock().map_err(|_| AppError::StateUnavailable)?;
-        if matches!(operation, CoreOperation::Stop | CoreOperation::Restart) {
+        if matches!(
+            operation,
+            CoreOperation::Stop | CoreOperation::Restart | CoreOperation::AppExit
+        ) {
             delay_jobs.cancel_all();
         }
         let network_settings = network_settings
@@ -109,15 +117,26 @@ pub(crate) fn run_with_coordinator_held(
         let mut system_proxy = system_proxy
             .lock()
             .map_err(|_| AppError::StateUnavailable)?;
-        if matches!(operation, CoreOperation::Stop | CoreOperation::Restart) {
+        if matches!(
+            operation,
+            CoreOperation::Stop | CoreOperation::Restart | CoreOperation::AppExit
+        ) {
             system_proxy.restore_for_lifecycle(operation == CoreOperation::Restart)?;
         }
         let status = match operation {
             CoreOperation::Start => manager.start(app, true)?,
             CoreOperation::Stop => manager.stop()?,
             CoreOperation::Restart => manager.restart(app, true)?,
+            CoreOperation::AppExit if !should_stop_core_on_app_exit(manager.owner()) => {
+                manager.status()
+            }
+            CoreOperation::AppExit => match manager.stop() {
+                Ok(status) => status,
+                Err(AppError::CoreAlreadyStopped) => manager.status(),
+                Err(error) => return Err(error),
+            },
         };
-        if manager.is_running() {
+        if operation != CoreOperation::AppExit && manager.is_running() {
             if let Some(profile_id) = profiles.active_profile_id() {
                 replay_selections(&manager, &mut selections, profile_id);
             }
@@ -131,7 +150,11 @@ pub(crate) fn run_with_coordinator_held(
         } else {
             system_proxy.status()?
         };
-        let monitoring_adapter = manager.monitoring_adapter().ok();
+        let monitoring_adapter = if operation == CoreOperation::AppExit {
+            None
+        } else {
+            manager.monitoring_adapter().ok()
+        };
         (status, proxy_status, monitoring_adapter)
     };
 
@@ -147,4 +170,16 @@ pub(crate) fn run_with_coordinator_held(
     emit_status(app, &proxy_status)?;
 
     Ok(status)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::should_stop_core_on_app_exit;
+    use crate::core::CoreOwner;
+
+    #[test]
+    fn app_exit_leaves_service_core_to_windows_service_shutdown() {
+        assert!(should_stop_core_on_app_exit(CoreOwner::Local));
+        assert!(!should_stop_core_on_app_exit(CoreOwner::Service));
+    }
 }

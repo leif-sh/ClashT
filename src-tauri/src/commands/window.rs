@@ -3,6 +3,7 @@ use tauri::AppHandle;
 use crate::{
     desktop::{hide_main_window, show_main_window},
     error::CommandError,
+    shutdown::request_app_exit,
 };
 
 #[tauri::command]
@@ -17,5 +18,5 @@ pub fn hide_main(app: AppHandle) -> Result<(), CommandError> {
 
 #[tauri::command]
 pub fn quit_app(app: AppHandle) {
-    app.exit(0);
+    request_app_exit(&app);
 }

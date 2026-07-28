@@ -13,6 +13,7 @@ mod recovery;
 mod runtime;
 mod security;
 mod settings;
+mod shutdown;
 mod system_proxy;
 mod tun;
 
@@ -33,11 +34,12 @@ use recovery::RecoveryHistoryRepository;
 use runtime::{NetworkSettingsRepository, RuntimeCoordinator};
 use security::ControllerSecret;
 use settings::SettingsRepository;
+use shutdown::{handle_exit_requested, AppExitCoordinator};
 use system_proxy::{
     emit_status, reconcile_from_app, ProxyGuardRepository, RegistryProxyBackend,
     SystemProxyReconciler, SystemProxyService,
 };
-use tun::{stop_background_service, CaptureMode, TunOrchestrator, TunSettingsRepository};
+use tun::{CaptureMode, TunOrchestrator, TunSettingsRepository};
 
 pub fn run() {
     let application = tauri::Builder::default()
@@ -86,6 +88,7 @@ pub fn run() {
 
             app.manage(paths);
             app.manage(UpdateInstallGuard::default());
+            app.manage(AppExitCoordinator::default());
             app.manage(secret);
             app.manage(Mutex::new(settings));
             app.manage(Mutex::new(profiles));
@@ -207,26 +210,8 @@ pub fn run() {
         .expect("failed to build clashT");
 
     application.run(|app, event| {
-        if let tauri::RunEvent::ExitRequested { .. } = event {
-            if !app.state::<UpdateInstallGuard>().is_prepared() {
-                let _ = run_from_app(app, CoreOperation::Stop);
-            }
-            let service_stop = stop_background_service();
-            app.state::<StructuredLogService>().write(
-                if service_stop.is_ok() {
-                    "info"
-                } else {
-                    "error"
-                },
-                "application_exit_service_stop",
-                if service_stop.is_ok() {
-                    "stopped"
-                } else {
-                    "failed"
-                },
-                None,
-                None,
-            );
+        if let tauri::RunEvent::ExitRequested { code, api, .. } = event {
+            handle_exit_requested(app, code, &api);
         } else if matches!(event, tauri::RunEvent::Resumed) {
             let app = app.clone();
             tauri::async_runtime::spawn_blocking(move || {

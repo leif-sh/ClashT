@@ -22,6 +22,7 @@ use crate::{
     proxy::{RuntimeMode, SelectionRepository},
     runtime::{NetworkSettingsRepository, RuntimeCoordinator},
     settings::{Language, SettingsRepository},
+    shutdown::request_app_exit,
     system_proxy::{SystemProxyService, SystemProxyState},
 };
 
@@ -138,7 +139,7 @@ fn handle_menu_event(app: &AppHandle, event: tauri::menu::MenuEvent) {
         MODE_RULE => run_mode(app.clone(), "rule"),
         MODE_GLOBAL => run_mode(app.clone(), "global"),
         MODE_DIRECT => run_mode(app.clone(), "direct"),
-        QUIT => app.exit(0),
+        QUIT => request_app_exit(app),
         id if id.starts_with(RECENT_PREFIX) => {
             let Some(index) = id
                 .strip_prefix(RECENT_PREFIX)
