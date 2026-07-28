@@ -513,7 +513,9 @@ fn run_ipc_loop(
                     Instant::now(),
                     &mut *handler,
                 ) {
-                    let _ = pipe.write_all(&response).and_then(|()| pipe.flush());
+                    let _ = pipe
+                        .write_all(&response)
+                        .and_then(|()| flush_pipe_response(&pipe));
                 }
             }
         }
@@ -627,6 +629,18 @@ unsafe extern "system" fn ip_interface_changed(
         return;
     };
     let _ = sender.send(ServiceRuntimeEvent::NetworkChanged);
+}
+
+#[cfg(windows)]
+fn flush_pipe_response(pipe: &std::fs::File) -> Result<(), std::io::Error> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::FlushFileBuffers;
+
+    if unsafe { FlushFileBuffers(pipe.as_raw_handle()) } == 0 {
+        Err(std::io::Error::last_os_error())
+    } else {
+        Ok(())
+    }
 }
 
 #[cfg(windows)]
@@ -838,5 +852,80 @@ mod tests {
         assert!(super::read_frame(&mut pipe, &stop_requested)
             .unwrap()
             .is_none());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn response_body_is_drained_before_the_server_disconnects() {
+        use std::{
+            fs::File,
+            io::{Read, Write},
+            os::windows::io::{AsRawHandle, FromRawHandle, RawHandle},
+            thread,
+            time::Duration,
+        };
+        use windows_sys::Win32::{
+            Foundation::{GetLastError, ERROR_PIPE_CONNECTED, INVALID_HANDLE_VALUE},
+            Storage::FileSystem::{
+                CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_GENERIC_READ, FILE_GENERIC_WRITE,
+                OPEN_EXISTING, PIPE_ACCESS_DUPLEX,
+            },
+            System::Pipes::{
+                ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_READMODE_BYTE,
+                PIPE_TYPE_MESSAGE, PIPE_WAIT,
+            },
+        };
+
+        let pipe_name = format!(
+            r"\\.\pipe\clashT.flush-test.{}.{}",
+            std::process::id(),
+            uuid::Uuid::new_v4()
+        );
+        let pipe_name: Vec<u16> = pipe_name.encode_utf16().chain(Some(0)).collect();
+        let server_handle = unsafe {
+            CreateNamedPipeW(
+                pipe_name.as_ptr(),
+                PIPE_ACCESS_DUPLEX,
+                PIPE_TYPE_MESSAGE | PIPE_READMODE_BYTE | PIPE_WAIT,
+                1,
+                4096,
+                4096,
+                0,
+                std::ptr::null(),
+            )
+        };
+        assert_ne!(server_handle, INVALID_HANDLE_VALUE);
+        let mut server = unsafe { File::from_raw_handle(server_handle as RawHandle) };
+        let server_thread = thread::spawn(move || {
+            let server_handle = server.as_raw_handle();
+            let connected = unsafe { ConnectNamedPipe(server_handle, std::ptr::null_mut()) };
+            assert!(connected != 0 || unsafe { GetLastError() } == ERROR_PIPE_CONNECTED);
+            let response = clasht_tun_protocol::encode_frame(b"ready").unwrap();
+            server.write_all(&response).unwrap();
+            super::flush_pipe_response(&server).unwrap();
+            unsafe { DisconnectNamedPipe(server_handle) };
+        });
+
+        let client_handle = unsafe {
+            CreateFileW(
+                pipe_name.as_ptr(),
+                FILE_GENERIC_READ | FILE_GENERIC_WRITE,
+                0,
+                std::ptr::null(),
+                OPEN_EXISTING,
+                FILE_ATTRIBUTE_NORMAL,
+                std::ptr::null_mut(),
+            )
+        };
+        assert_ne!(client_handle, INVALID_HANDLE_VALUE);
+        let mut client = unsafe { File::from_raw_handle(client_handle as RawHandle) };
+        let mut prefix = [0_u8; 4];
+        client.read_exact(&mut prefix).unwrap();
+        thread::sleep(Duration::from_millis(50));
+        let mut body = vec![0_u8; u32::from_le_bytes(prefix) as usize];
+        client.read_exact(&mut body).unwrap();
+
+        server_thread.join().unwrap();
+        assert_eq!(body, b"ready");
     }
 }
