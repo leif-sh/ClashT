@@ -8,6 +8,10 @@ mod windows_runtime {
         os::windows::process::CommandExt,
         path::{Path, PathBuf},
         process::{Child, Command, Stdio},
+        sync::{
+            atomic::{AtomicBool, Ordering},
+            Arc,
+        },
         thread,
         time::{Duration, Instant},
     };
@@ -26,7 +30,7 @@ mod windows_runtime {
     };
 
     const HEALTH_TIMEOUT: Duration = Duration::from_secs(10);
-    const STOP_TIMEOUT: Duration = Duration::from_secs(5);
+    const STOP_TIMEOUT: Duration = Duration::from_secs(1);
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
     #[derive(Debug, Error)]
@@ -57,6 +61,7 @@ mod windows_runtime {
         recovery_lease: Option<NetworkLease>,
         last_config: Option<ValidatedConfig>,
         recovery_attempts: u8,
+        stop_requested: Arc<AtomicBool>,
     }
 
     struct ActiveCore {
@@ -67,7 +72,10 @@ mod windows_runtime {
     }
 
     impl PrivilegedCore {
-        pub fn new(paths: &ServiceDataPaths) -> Result<Self, PrivilegedCoreError> {
+        pub fn new(
+            paths: &ServiceDataPaths,
+            stop_requested: Arc<AtomicBool>,
+        ) -> Result<Self, PrivilegedCoreError> {
             let mihomo = crate::installer::verified_mihomo_current()
                 .map_err(|_| PrivilegedCoreError::Asset)?;
             let ledger = LeaseLedger::new(paths.state.join("network-lease.json"));
@@ -88,6 +96,7 @@ mod windows_runtime {
                 recovery_lease: None,
                 last_config: None,
                 recovery_attempts: 0,
+                stop_requested,
             })
         }
 
@@ -154,7 +163,7 @@ mod windows_runtime {
                 let _ = self.rollback_start(&mut child, job, lease_id, &objects_before);
                 return Err(PrivilegedCoreError::Network);
             }
-            if wait_until_healthy(&mut child, &controller_secret).is_err() {
+            if wait_until_healthy(&mut child, &controller_secret, &self.stop_requested).is_err() {
                 return match self.rollback_start(&mut child, job, lease_id, &objects_before) {
                     Ok(()) => Err(PrivilegedCoreError::Health),
                     Err(error) => Err(error),
@@ -415,9 +424,16 @@ mod windows_runtime {
         }
     }
 
-    fn wait_until_healthy(child: &mut Child, secret: &str) -> Result<(), PrivilegedCoreError> {
+    fn wait_until_healthy(
+        child: &mut Child,
+        secret: &str,
+        stop_requested: &AtomicBool,
+    ) -> Result<(), PrivilegedCoreError> {
         let deadline = Instant::now() + HEALTH_TIMEOUT;
         while Instant::now() < deadline {
+            if stop_requested.load(Ordering::Acquire) {
+                return Err(PrivilegedCoreError::Stop);
+            }
             if child
                 .try_wait()
                 .map_err(|_| PrivilegedCoreError::Start)?
@@ -543,9 +559,15 @@ mod windows_runtime {
 
     #[cfg(test)]
     mod tests {
+        use std::{
+            process::{Command, Stdio},
+            sync::atomic::AtomicBool,
+            time::{Duration, Instant},
+        };
+
         use sha2::{Digest, Sha256};
 
-        use super::{commit_config, controller_secret};
+        use super::{commit_config, controller_secret, wait_until_healthy, PrivilegedCoreError};
 
         #[test]
         fn controller_secret_is_read_only_from_the_hardened_config() {
@@ -569,6 +591,26 @@ mod windows_runtime {
                     .count(),
                 1
             );
+        }
+
+        #[test]
+        fn health_wait_is_cancelled_immediately_during_service_shutdown() {
+            let mut child = Command::new("cmd.exe")
+                .args(["/C", "ping 127.0.0.1 -n 30 > NUL"])
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap();
+            let stop_requested = AtomicBool::new(true);
+            let started = Instant::now();
+
+            let result = wait_until_healthy(&mut child, "unused", &stop_requested);
+
+            let _ = child.kill();
+            let _ = child.wait();
+            assert!(matches!(result, Err(PrivilegedCoreError::Stop)));
+            assert!(started.elapsed() < Duration::from_millis(500));
         }
     }
 }

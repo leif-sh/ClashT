@@ -91,6 +91,73 @@ fn service_main(_arguments: Vec<std::ffi::OsString>) {
 }
 
 #[cfg(windows)]
+#[derive(Default)]
+struct ActiveServerPipe {
+    state: std::sync::Mutex<Option<ActiveServerPipeHandle>>,
+}
+
+#[cfg(windows)]
+struct ActiveServerPipeHandle {
+    duplicate: std::fs::File,
+}
+
+#[cfg(windows)]
+impl ActiveServerPipe {
+    fn register<'a>(
+        &'a self,
+        pipe: &std::fs::File,
+    ) -> Result<ActiveServerPipeRegistration<'a>, std::io::Error> {
+        let duplicate = pipe.try_clone()?;
+        let mut state = self
+            .state
+            .lock()
+            .map_err(|_| std::io::Error::other("active server pipe is unavailable"))?;
+        *state = Some(ActiveServerPipeHandle { duplicate });
+        Ok(ActiveServerPipeRegistration { pipe: self })
+    }
+
+    fn interrupt(&self) {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::System::{Pipes::DisconnectNamedPipe, IO::CancelIoEx};
+
+        let duplicate = {
+            let Ok(state) = self.state.lock() else {
+                return;
+            };
+            state
+                .as_ref()
+                .and_then(|active| active.duplicate.try_clone().ok())
+        };
+        let Some(duplicate) = duplicate else {
+            return;
+        };
+        let raw = duplicate.as_raw_handle();
+        unsafe {
+            CancelIoEx(raw, std::ptr::null_mut());
+            DisconnectNamedPipe(raw);
+        }
+    }
+
+    fn clear(&self) {
+        if let Ok(mut state) = self.state.lock() {
+            *state = None;
+        }
+    }
+}
+
+#[cfg(windows)]
+struct ActiveServerPipeRegistration<'a> {
+    pipe: &'a ActiveServerPipe,
+}
+
+#[cfg(windows)]
+impl Drop for ActiveServerPipeRegistration<'_> {
+    fn drop(&mut self) {
+        self.pipe.clear();
+    }
+}
+
+#[cfg(windows)]
 fn run_service() -> windows_service::Result<()> {
     use std::{
         sync::{mpsc, Arc, Mutex},
@@ -105,6 +172,8 @@ fn run_service() -> windows_service::Result<()> {
     // SCM 回调只入队幂等事件；实际核心与网络操作在线程锁下串行执行，避免回调重入。
     let stop_requested = Arc::new(AtomicBool::new(false));
     let handler_stop = Arc::clone(&stop_requested);
+    let active_pipe = Arc::new(ActiveServerPipe::default());
+    let handler_active_pipe = Arc::clone(&active_pipe);
     let status_handle_slot = Arc::new(Mutex::new(
         None::<service_control_handler::ServiceStatusHandle>,
     ));
@@ -135,6 +204,7 @@ fn run_service() -> windows_service::Result<()> {
                     }
                 }
                 let _ = handler_events.send(ServiceRuntimeEvent::Shutdown);
+                handler_active_pipe.interrupt();
                 wake_server_pipe();
             }
             ServiceControlHandlerResult::NoError
@@ -160,12 +230,16 @@ fn run_service() -> windows_service::Result<()> {
     let (data_paths, registered_user_sid) =
         crate::provision::load_current_machine_identity().map_err(service_runtime_error)?;
     let ipc_secret = crate::secret::load(&data_paths.secret).map_err(service_runtime_error)?;
-    let request_handler = Arc::new(Mutex::new(ServiceRequestHandler::new(&data_paths)));
+    let request_handler = Arc::new(Mutex::new(ServiceRequestHandler::new(
+        &data_paths,
+        Arc::clone(&stop_requested),
+    )));
     let interface_notification = IpInterfaceNotification::register(runtime_event_tx.clone())
         .map_err(service_runtime_error)?;
     let recovery_handler = Arc::clone(&request_handler);
+    let recovery_stop = Arc::clone(&stop_requested);
     let recovery_thread = thread::spawn(move || {
-        run_recovery_loop(runtime_event_rx, &recovery_handler);
+        run_recovery_loop(runtime_event_rx, &recovery_handler, &recovery_stop);
     });
 
     lifecycle
@@ -185,6 +259,7 @@ fn run_service() -> windows_service::Result<()> {
         &registered_user_sid,
         ipc_secret.as_bytes(),
         &request_handler,
+        &active_pipe,
     );
     drop(interface_notification);
     let _ = runtime_event_tx.send(ServiceRuntimeEvent::Shutdown);
@@ -201,11 +276,14 @@ fn run_service() -> windows_service::Result<()> {
         Duration::from_secs(15),
     ))?;
 
-    request_handler
+    let cleanup_result = request_handler
         .lock()
-        .map_err(|_| service_runtime_error("service request state is unavailable"))?
-        .stop()
-        .map_err(|_| service_runtime_error("privileged core cleanup failed"))?;
+        .map_err(|_| service_runtime_error("service request state is unavailable"))
+        .and_then(|mut handler| {
+            handler
+                .stop()
+                .map_err(|_| service_runtime_error("privileged core cleanup failed"))
+        });
 
     lifecycle
         .transition(ServicePhase::Stopped)
@@ -217,6 +295,7 @@ fn run_service() -> windows_service::Result<()> {
         Duration::ZERO,
     ))?;
     recovery_result?;
+    cleanup_result?;
     ipc_result
 }
 
@@ -247,8 +326,11 @@ impl Default for ServiceRequestHandler {
 
 impl ServiceRequestHandler {
     #[cfg(windows)]
-    fn new(paths: &crate::provision::ServiceDataPaths) -> Self {
-        match crate::runtime::PrivilegedCore::new(paths) {
+    fn new(
+        paths: &crate::provision::ServiceDataPaths,
+        stop_requested: std::sync::Arc<AtomicBool>,
+    ) -> Self {
+        match crate::runtime::PrivilegedCore::new(paths, stop_requested) {
             Ok(runtime) => Self {
                 phase: ServicePhase::Stopped,
                 runtime: Some(runtime),
@@ -478,6 +560,7 @@ fn run_ipc_loop(
     registered_user_sid: &str,
     secret: &[u8; 32],
     handler: &std::sync::Mutex<ServiceRequestHandler>,
+    active_pipe: &ActiveServerPipe,
 ) -> windows_service::Result<()> {
     use std::{io::Write, os::windows::io::AsRawHandle, time::Instant};
     use windows_sys::Win32::{
@@ -489,9 +572,17 @@ fn run_ipc_loop(
     while !stop_requested.load(Ordering::Acquire) {
         let pipe = crate::security::create_server_pipe(registered_user_sid)
             .map_err(service_runtime_error)?;
+        let mut pipe = std::fs::File::from(pipe);
+        let _registration = active_pipe.register(&pipe).map_err(service_runtime_error)?;
+        if stop_requested.load(Ordering::Acquire) {
+            break;
+        }
         let raw = pipe.as_raw_handle();
         let connected = unsafe { ConnectNamedPipe(raw, std::ptr::null_mut()) };
         if connected == 0 && unsafe { GetLastError() } != ERROR_PIPE_CONNECTED {
+            if stop_requested.load(Ordering::Acquire) {
+                break;
+            }
             return Err(service_runtime_error("named pipe connection failed"));
         }
         if stop_requested.load(Ordering::Acquire) {
@@ -499,7 +590,6 @@ fn run_ipc_loop(
             break;
         }
 
-        let mut pipe = std::fs::File::from(pipe);
         if let Ok(Some(request)) = read_frame(&mut pipe, stop_requested) {
             if stop_requested.load(Ordering::Acquire) {
                 unsafe { DisconnectNamedPipe(raw) };
@@ -535,6 +625,7 @@ enum ServiceRuntimeEvent {
 fn run_recovery_loop(
     events: std::sync::mpsc::Receiver<ServiceRuntimeEvent>,
     handler: &std::sync::Mutex<ServiceRequestHandler>,
+    stop_requested: &AtomicBool,
 ) {
     use std::{sync::mpsc::RecvTimeoutError, time::Instant};
 
@@ -555,6 +646,9 @@ fn run_recovery_loop(
                 Err(_) => break,
             }
         };
+        if stop_requested.load(Ordering::Acquire) {
+            break;
+        }
         let Some(mut handler) = handler.lock().ok() else {
             break;
         };
@@ -927,5 +1021,92 @@ mod tests {
 
         server_thread.join().unwrap();
         assert_eq!(body, b"ready");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn active_pipe_interrupts_a_blocked_response_flush() {
+        use std::{
+            fs::File,
+            io::Write,
+            os::windows::io::{AsRawHandle, FromRawHandle, RawHandle},
+            sync::{mpsc, Arc},
+            thread,
+            time::Duration,
+        };
+        use windows_sys::Win32::{
+            Foundation::{GetLastError, ERROR_PIPE_CONNECTED, INVALID_HANDLE_VALUE},
+            Storage::FileSystem::{
+                CreateFileW, FILE_ATTRIBUTE_NORMAL, FILE_GENERIC_READ, FILE_GENERIC_WRITE,
+                OPEN_EXISTING, PIPE_ACCESS_DUPLEX,
+            },
+            System::Pipes::{
+                ConnectNamedPipe, CreateNamedPipeW, PIPE_READMODE_BYTE, PIPE_TYPE_MESSAGE,
+                PIPE_WAIT,
+            },
+        };
+
+        let pipe_name = format!(
+            r"\\.\pipe\clashT.interrupt-test.{}.{}",
+            std::process::id(),
+            uuid::Uuid::new_v4()
+        );
+        let pipe_name: Vec<u16> = pipe_name.encode_utf16().chain(Some(0)).collect();
+        let server_handle = unsafe {
+            CreateNamedPipeW(
+                pipe_name.as_ptr(),
+                PIPE_ACCESS_DUPLEX,
+                PIPE_TYPE_MESSAGE | PIPE_READMODE_BYTE | PIPE_WAIT,
+                1,
+                4096,
+                4096,
+                0,
+                std::ptr::null(),
+            )
+        };
+        assert_ne!(server_handle, INVALID_HANDLE_VALUE);
+        let server = unsafe { File::from_raw_handle(server_handle as RawHandle) };
+        let active_pipe = Arc::new(super::ActiveServerPipe::default());
+        let server_active_pipe = Arc::clone(&active_pipe);
+        let (flush_started_tx, flush_started_rx) = mpsc::channel();
+        let (flush_result_tx, flush_result_rx) = mpsc::channel();
+        let server_thread = thread::spawn(move || {
+            let _registration = server_active_pipe.register(&server).unwrap();
+            let server_handle = server.as_raw_handle();
+            let mut server = server;
+            let connected = unsafe { ConnectNamedPipe(server_handle, std::ptr::null_mut()) };
+            assert!(connected != 0 || unsafe { GetLastError() } == ERROR_PIPE_CONNECTED);
+            let response = clasht_tun_protocol::encode_frame(b"ready").unwrap();
+            server.write_all(&response).unwrap();
+            flush_started_tx.send(()).unwrap();
+            flush_result_tx
+                .send(super::flush_pipe_response(&server))
+                .unwrap();
+        });
+
+        let client_handle = unsafe {
+            CreateFileW(
+                pipe_name.as_ptr(),
+                FILE_GENERIC_READ | FILE_GENERIC_WRITE,
+                0,
+                std::ptr::null(),
+                OPEN_EXISTING,
+                FILE_ATTRIBUTE_NORMAL,
+                std::ptr::null_mut(),
+            )
+        };
+        assert_ne!(client_handle, INVALID_HANDLE_VALUE);
+        let client = unsafe { File::from_raw_handle(client_handle as RawHandle) };
+        flush_started_rx
+            .recv_timeout(Duration::from_secs(1))
+            .unwrap();
+
+        active_pipe.interrupt();
+
+        let _flush_result = flush_result_rx
+            .recv_timeout(Duration::from_secs(1))
+            .expect("active pipe interruption must unblock the server flush");
+        drop(client);
+        server_thread.join().unwrap();
     }
 }

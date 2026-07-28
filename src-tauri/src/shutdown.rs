@@ -70,6 +70,10 @@ pub(crate) fn request_app_exit(app: &AppHandle) {
 }
 
 async fn perform_exit_cleanup_async(app: &AppHandle) -> &'static str {
+    // Signal the privileged service first so it can stop accepting requests and
+    // tear down the TUN runtime while the desktop process performs its own cleanup.
+    let service_cleanup = tauri::async_runtime::spawn_blocking(stop_background_service);
+
     let cleanup_app = app.clone();
     let core_cleanup =
         tauri::async_runtime::spawn_blocking(move || perform_core_exit_cleanup(&cleanup_app));
@@ -79,13 +83,7 @@ async fn perform_exit_cleanup_async(app: &AppHandle) -> &'static str {
     };
     log_core_exit_cleanup(app, core_stopped);
 
-    // Keep service shutdown in its own blocking task. The app must not exit until
-    // this task completes, otherwise the OS can terminate it before the stop
-    // control request reaches clashTService.
-    let service_stopped = matches!(
-        tauri::async_runtime::spawn_blocking(stop_background_service).await,
-        Ok(Ok(()))
-    );
+    let service_stopped = matches!(service_cleanup.await, Ok(Ok(())));
     log_service_exit_cleanup(app, service_stopped);
 
     if core_stopped && service_stopped {
@@ -124,11 +122,11 @@ fn hide_app(app: &AppHandle) {
 }
 
 fn perform_exit_cleanup(app: &AppHandle) {
-    let core_stopped = perform_core_exit_cleanup(app);
-    log_core_exit_cleanup(app, core_stopped);
-
     let service_stopped = stop_background_service().is_ok();
     log_service_exit_cleanup(app, service_stopped);
+
+    let core_stopped = perform_core_exit_cleanup(app);
+    log_core_exit_cleanup(app, core_stopped);
 }
 
 fn perform_core_exit_cleanup(app: &AppHandle) -> bool {
