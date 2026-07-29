@@ -26,6 +26,7 @@ const profile: Profile = {
   last_success_at: "2026-06-14T00:00:00Z",
   masked_source_url: "https://example.com/…",
   subscription_user_agent: "mihomo",
+  subscription_download_strategy: "prefer_proxy",
   update_interval_minutes: 60,
   suggested_update_interval_minutes: null,
   next_update_at: null,
@@ -156,7 +157,13 @@ describe("ProfileList", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "保存" }));
 
-    expect(onUpdate).toHaveBeenCalledWith(profile.id, "", 120, "mihomo");
+    expect(onUpdate).toHaveBeenCalledWith(
+      profile.id,
+      "",
+      120,
+      "mihomo",
+      "prefer_proxy",
+    );
   });
 
   it("shows a sanitized mihomo diagnostic beside the localized error", () => {
@@ -209,6 +216,31 @@ describe("ProfileForm", () => {
       "https://example.com/subscription",
       1440,
       "mihomo",
+      "prefer_proxy",
+    );
+  });
+
+  it("allows choosing a direct-only download route", () => {
+    const onCreate = vi.fn();
+    render(<ProfileForm busy={false} onCreate={onCreate} onImport={vi.fn()} />);
+
+    fireEvent.change(screen.getByLabelText("名称"), {
+      target: { value: "Direct" },
+    });
+    fireEvent.change(screen.getByLabelText("订阅地址"), {
+      target: { value: "https://example.com/subscription" },
+    });
+    fireEvent.change(screen.getByLabelText("下载通道"), {
+      target: { value: "only_direct" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "添加订阅" }));
+
+    expect(onCreate).toHaveBeenCalledWith(
+      "Direct",
+      "https://example.com/subscription",
+      1440,
+      "mihomo",
+      "only_direct",
     );
   });
 });

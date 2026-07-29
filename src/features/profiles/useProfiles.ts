@@ -14,6 +14,7 @@ import {
   updateSubscription,
   type Profile,
   type ProfileProgress,
+  type SubscriptionDownloadStrategy,
 } from "../../shared/api/profiles";
 import { normalizeCommandError } from "../../shared/api/errors";
 
@@ -142,12 +143,14 @@ export function useProfiles() {
       sourceUrl: string,
       interval: number,
       userAgent: string,
+      strategy: SubscriptionDownloadStrategy,
     ) =>
       run(() =>
         createSubscription({
           name,
           source_url: sourceUrl,
           user_agent: userAgent,
+          subscription_download_strategy: strategy,
           update_interval_minutes: interval,
         }),
       ),
@@ -158,12 +161,14 @@ export function useProfiles() {
       sourceUrl: string,
       interval: number,
       userAgent: string,
+      strategy: SubscriptionDownloadStrategy,
     ) =>
       run(() =>
         updateSubscription({
           id,
           ...(sourceUrl ? { source_url: sourceUrl } : {}),
           user_agent: userAgent,
+          subscription_download_strategy: strategy,
           update_interval_minutes: interval,
         }),
       ),

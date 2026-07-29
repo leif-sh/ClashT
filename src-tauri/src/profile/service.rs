@@ -8,7 +8,7 @@ use crate::{
     profile::{
         generator::ConfigGenerator,
         importer::LocalImporter,
-        model::{ProfileId, ProfileRecord},
+        model::{ProfileId, ProfileRecord, SubscriptionDownloadStrategy},
         repository::ProfileRepository,
         scheduler::{
             is_permanent, public_error_code, public_error_detail, random_sample,
@@ -84,6 +84,26 @@ impl ProfileService {
         )
     }
 
+    pub(crate) fn create_subscription_with_strategy(
+        &mut self,
+        name: &str,
+        source_url: &str,
+        user_agent: &str,
+        strategy: SubscriptionDownloadStrategy,
+        update_interval_minutes: u32,
+        now: DateTime<Utc>,
+    ) -> Result<ProfileRecord, AppError> {
+        validate_user_agent(user_agent)?;
+        self.repository.create_subscription_with_strategy(
+            name,
+            source_url,
+            user_agent,
+            strategy,
+            update_interval_minutes,
+            now,
+        )
+    }
+
     #[allow(dead_code)]
     pub(crate) fn rename(
         &mut self,
@@ -94,19 +114,21 @@ impl ProfileService {
         self.repository.rename(id, name, now)
     }
 
-    pub(crate) fn update_subscription(
+    pub(crate) fn update_subscription_with_strategy(
         &mut self,
         id: ProfileId,
         source_url: Option<&str>,
         user_agent: &str,
+        strategy: Option<SubscriptionDownloadStrategy>,
         update_interval_minutes: u32,
         now: DateTime<Utc>,
     ) -> Result<ProfileRecord, AppError> {
         validate_user_agent(user_agent)?;
-        self.repository.update_subscription(
+        self.repository.update_subscription_with_strategy(
             id,
             source_url,
             user_agent,
+            strategy,
             update_interval_minutes,
             now,
         )
@@ -200,6 +222,7 @@ impl ProfileService {
     pub(crate) fn refresh_source(
         &mut self,
         id: ProfileId,
+        runtime_dir: &Path,
         now: DateTime<Utc>,
     ) -> Result<ProfileRecord, AppError> {
         let source_url = self.repository.subscription_url(id)?;
@@ -208,7 +231,10 @@ impl ProfileService {
             .subscription_user_agent
             .as_deref()
             .unwrap_or(crate::profile::model::DEFAULT_SUBSCRIPTION_USER_AGENT);
-        let download = self.subscription_client.download(&source_url, user_agent)?;
+        let strategy = profile.subscription_download_strategy.unwrap_or_default();
+        let download =
+            self.subscription_client
+                .download(&source_url, user_agent, strategy, runtime_dir)?;
         self.repository.stage_subscription_source(
             id,
             &download.body,
@@ -230,7 +256,7 @@ impl ProfileService {
     where
         F: Fn(&'static str, u8),
     {
-        let result = self.refresh_source(id, now).and_then(|_| {
+        let result = self.refresh_source(id, runtime_dir, now).and_then(|_| {
             on_progress("validating", 60);
             self.prepare_candidate(app, id, runtime_dir, controller_secret, now, || {
                 on_progress("retrying_validation", 70)

@@ -771,6 +771,11 @@ button.primary,
   line-height: 1.45;
 }
 
+.profile-form select,
+.profile-edit select {
+  width: 100%;
+}
+
 .error-detail {
   color: var(--text-secondary);
   overflow-wrap: anywhere;

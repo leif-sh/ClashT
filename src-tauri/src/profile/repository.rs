@@ -13,7 +13,7 @@ use crate::{
     profile::{
         model::{
             PrivateProfileRecord, ProfileId, ProfileIndex, ProfileRecord, ProfileSourceKind,
-            SubscriptionUsage, PROFILE_SCHEMA_VERSION,
+            SubscriptionDownloadStrategy, SubscriptionUsage, PROFILE_SCHEMA_VERSION,
         },
         redaction::mask_url,
         storage::{atomic_write, backup_corrupt_file, recover_interrupted_write},
@@ -135,12 +135,32 @@ impl ProfileRepository {
         update_interval_minutes: u32,
         now: DateTime<Utc>,
     ) -> Result<ProfileRecord, AppError> {
+        self.create_subscription_with_strategy(
+            name,
+            source_url,
+            user_agent,
+            SubscriptionDownloadStrategy::default(),
+            update_interval_minutes,
+            now,
+        )
+    }
+
+    pub(crate) fn create_subscription_with_strategy(
+        &mut self,
+        name: &str,
+        source_url: &str,
+        user_agent: &str,
+        strategy: SubscriptionDownloadStrategy,
+        update_interval_minutes: u32,
+        now: DateTime<Utc>,
+    ) -> Result<ProfileRecord, AppError> {
         let name = validate_name(name)?;
         validate_update_interval(update_interval_minutes)?;
         self.ensure_unique_name(&name, None)?;
         let masked = mask_url(source_url)?;
         let mut profile = ProfileRecord::subscription(name, masked, update_interval_minutes, now);
         profile.subscription_user_agent = Some(user_agent.to_string());
+        profile.subscription_download_strategy = Some(strategy);
         let profile_dir = self.profile_dir(profile.id);
         let private_path = profile_dir.join("private.json");
         fs::create_dir(&profile_dir)?;
@@ -195,6 +215,25 @@ impl ProfileRepository {
         update_interval_minutes: u32,
         now: DateTime<Utc>,
     ) -> Result<ProfileRecord, AppError> {
+        self.update_subscription_with_strategy(
+            id,
+            source_url,
+            user_agent,
+            None,
+            update_interval_minutes,
+            now,
+        )
+    }
+
+    pub(crate) fn update_subscription_with_strategy(
+        &mut self,
+        id: ProfileId,
+        source_url: Option<&str>,
+        user_agent: &str,
+        strategy: Option<SubscriptionDownloadStrategy>,
+        update_interval_minutes: u32,
+        now: DateTime<Utc>,
+    ) -> Result<ProfileRecord, AppError> {
         validate_update_interval(update_interval_minutes)?;
         let masked = source_url.map(mask_url).transpose()?;
         let current = self.get(id)?;
@@ -227,6 +266,9 @@ impl ProfileRepository {
             profile.masked_source_url = Some(masked);
         }
         profile.subscription_user_agent = Some(user_agent.to_string());
+        if let Some(strategy) = strategy {
+            profile.subscription_download_strategy = Some(strategy);
+        }
         profile.update_interval_minutes = Some(update_interval_minutes);
         profile.next_update_at = Some(now);
         profile.consecutive_failures = 0;

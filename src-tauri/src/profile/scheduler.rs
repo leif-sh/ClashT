@@ -273,6 +273,9 @@ pub(crate) fn retry_at(
 }
 
 pub(crate) fn is_permanent(error: &AppError) -> bool {
+    if let AppError::SubscriptionAttemptsFailed { failure, .. } = error {
+        return !matches!(failure, crate::error::SubscriptionFailureClass::Temporary);
+    }
     matches!(
         error,
         AppError::SubscriptionAuthentication
@@ -284,6 +287,13 @@ pub(crate) fn is_permanent(error: &AppError) -> bool {
 
 pub(crate) fn public_error_code(error: &AppError) -> &'static str {
     match error {
+        AppError::SubscriptionAttemptsFailed { failure, .. } => match failure {
+            crate::error::SubscriptionFailureClass::Temporary => "subscription_temporary",
+            crate::error::SubscriptionFailureClass::Authentication => "subscription_authentication",
+            crate::error::SubscriptionFailureClass::Unavailable => "subscription_unavailable",
+            crate::error::SubscriptionFailureClass::TooLarge => "subscription_too_large",
+            crate::error::SubscriptionFailureClass::Empty => "subscription_empty",
+        },
         AppError::SubscriptionAuthentication => "subscription_authentication",
         AppError::SubscriptionUnavailable => "subscription_unavailable",
         AppError::SubscriptionTooLarge => "subscription_too_large",
@@ -300,6 +310,7 @@ pub(crate) fn public_error_code(error: &AppError) -> &'static str {
 pub(crate) fn public_error_detail(error: &AppError) -> Option<&str> {
     match error {
         AppError::CoreConfigTestFailed(detail) => Some(detail),
+        AppError::SubscriptionAttemptsFailed { detail, .. } => Some(detail),
         _ => None,
     }
 }
@@ -307,6 +318,7 @@ pub(crate) fn public_error_detail(error: &AppError) -> Option<&str> {
 pub(crate) fn retry_after_seconds(error: &AppError) -> Option<u64> {
     match error {
         AppError::SubscriptionTemporaryRetry(seconds) => Some(*seconds),
+        AppError::SubscriptionAttemptsFailed { retry_after, .. } => *retry_after,
         _ => None,
     }
 }
@@ -323,7 +335,7 @@ mod tests {
         due_batch, is_paused, is_permanent, retry_at, PauseReason, ProfileScheduler,
         MAX_DELAY_SECONDS,
     };
-    use crate::error::AppError;
+    use crate::error::{AppError, SubscriptionFailureClass};
     use crate::profile::ProfileId;
     use chrono::{TimeZone, Utc};
     use std::{
@@ -362,6 +374,11 @@ mod tests {
         assert!(!is_permanent(&AppError::CoreConfigTestLaunchFailed));
         assert!(!is_permanent(&AppError::CoreConfigTestProcessFailed));
         assert!(!is_permanent(&AppError::SubscriptionTemporary));
+        assert!(is_permanent(&AppError::SubscriptionAttemptsFailed {
+            detail: "direct: HTTP 401".to_string(),
+            retry_after: None,
+            failure: SubscriptionFailureClass::Authentication,
+        }));
     }
 
     #[test]

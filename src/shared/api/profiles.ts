@@ -3,6 +3,8 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 
 export type ProfileSourceKind = "subscription" | "local";
+export type SubscriptionDownloadStrategy =
+  "prefer_proxy" | "prefer_direct" | "only_proxy" | "only_direct";
 export type ProfileStatus =
   "pending" | "ready" | "updating" | "invalid" | "failed" | "disabled";
 
@@ -23,6 +25,7 @@ export interface Profile {
   last_success_at: string | null;
   masked_source_url: string | null;
   subscription_user_agent: string | null;
+  subscription_download_strategy: SubscriptionDownloadStrategy | null;
   update_interval_minutes: number | null;
   suggested_update_interval_minutes: number | null;
   next_update_at: string | null;
@@ -68,6 +71,7 @@ export function createSubscription(input: {
   name: string;
   source_url: string;
   user_agent: string;
+  subscription_download_strategy: SubscriptionDownloadStrategy;
   update_interval_minutes: number;
 }): Promise<Profile> {
   return invoke<Profile>("create_subscription", { input });
@@ -77,6 +81,7 @@ export function updateSubscription(input: {
   id: string;
   source_url?: string;
   user_agent: string;
+  subscription_download_strategy: SubscriptionDownloadStrategy;
   update_interval_minutes: number;
 }): Promise<Profile> {
   return invoke<Profile>("update_subscription", { input });

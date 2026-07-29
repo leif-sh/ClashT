@@ -1,4 +1,10 @@
-use std::{fmt, io::Read, time::Duration};
+use std::{
+    fmt, fs,
+    io::Read,
+    net::{Ipv4Addr, SocketAddrV4, TcpStream},
+    path::Path,
+    time::Duration,
+};
 
 use chrono::{DateTime, Utc};
 use reqwest::{
@@ -8,16 +14,30 @@ use reqwest::{
 };
 
 use crate::{
-    error::AppError,
-    profile::{model::SubscriptionUsage, redaction::mask_url},
+    error::{AppError, SubscriptionFailureClass},
+    profile::{
+        model::{SubscriptionDownloadStrategy, SubscriptionUsage},
+        redaction::mask_url,
+    },
     system_proxy::{RegistryProxyBackend, WindowsProxyBackend},
 };
 
 pub(crate) const MAX_SUBSCRIPTION_BYTES: u64 = 10 * 1024 * 1024;
-const MAX_REDIRECTS: usize = 5;
+const MAX_REDIRECTS: usize = 10;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
-const LOCAL_PROXY_URL: &str = "http://127.0.0.1:7890";
+const PROXY_PROBE_TIMEOUT: Duration = Duration::from_millis(200);
+
+#[derive(Debug, Eq, PartialEq)]
+struct DownloadRoute {
+    label: &'static str,
+    proxy_url: Option<String>,
+}
+
+struct DownloadFailure {
+    error: AppError,
+    reason: String,
+}
 
 pub(crate) struct SubscriptionDownload {
     pub(crate) body: Vec<u8>,
@@ -51,34 +71,72 @@ impl SubscriptionClient {
         &self,
         source_url: &str,
         user_agent: &str,
+        strategy: SubscriptionDownloadStrategy,
+        runtime_dir: &Path,
     ) -> Result<SubscriptionDownload, AppError> {
         mask_url(source_url)?;
         validate_user_agent(user_agent)?;
 
-        let first = self.download_once(source_url, user_agent);
-        if first.is_ok() {
-            return first;
+        let (local_proxy, system_proxy) =
+            if matches!(strategy, SubscriptionDownloadStrategy::OnlyDirect) {
+                (None, None)
+            } else {
+                (local_proxy_url(runtime_dir), system_proxy_url())
+            };
+        let routes = ordered_routes(strategy, local_proxy.clone(), system_proxy.clone());
+        let mut details = Vec::new();
+        let uses_proxy = !matches!(strategy, SubscriptionDownloadStrategy::OnlyDirect);
+        if uses_proxy && local_proxy.is_none() {
+            details.push("core proxy: not running".to_string());
         }
-        let first_error = first.unwrap_err();
-        for proxy_url in proxy_fallbacks() {
-            let client = match build_client(Some(&proxy_url)) {
-                Ok(client) => client,
-                Err(_) => continue,
+        if uses_proxy && system_proxy.is_none() {
+            details.push("system proxy: disabled".to_string());
+        }
+
+        let mut retry_after = None;
+        let mut terminal_error = None;
+        for route in routes {
+            let client = match route.proxy_url.as_deref() {
+                Some(proxy_url) => match build_client(Some(proxy_url)) {
+                    Ok(client) => client,
+                    Err(_) => {
+                        details.push(format!("{}: HTTP client unavailable", route.label));
+                        continue;
+                    }
+                },
+                None => self.client.clone(),
             };
             match download_with_client(&client, source_url, user_agent) {
                 Ok(download) => return Ok(download),
-                Err(_) => continue,
+                Err(failure) => {
+                    if let AppError::SubscriptionTemporaryRetry(seconds) = &failure.error {
+                        retry_after = Some(
+                            retry_after.map_or(*seconds, |current: u64| current.max(*seconds)),
+                        );
+                    }
+                    if !is_retryable(&failure.error) && terminal_error.is_none() {
+                        terminal_error = Some(failure.error);
+                    }
+                    details.push(format!("{}: {}", route.label, failure.reason));
+                }
             }
         }
-        Err(first_error)
-    }
 
-    fn download_once(
-        &self,
-        source_url: &str,
-        user_agent: &str,
-    ) -> Result<SubscriptionDownload, AppError> {
-        download_with_client(&self.client, source_url, user_agent)
+        if details.is_empty() {
+            details.push(match strategy {
+                SubscriptionDownloadStrategy::OnlyProxy => "proxy: no available route".to_string(),
+                _ => "subscription: no available route".to_string(),
+            });
+        }
+
+        Err(AppError::SubscriptionAttemptsFailed {
+            detail: details.join("; "),
+            retry_after,
+            failure: terminal_error
+                .as_ref()
+                .map(subscription_failure_class)
+                .unwrap_or(SubscriptionFailureClass::Temporary),
+        })
     }
 }
 
@@ -94,6 +152,7 @@ fn build_client(proxy_url: Option<&str>) -> Result<Client, AppError> {
         }
     });
     let mut builder = Client::builder()
+        .tls_backend_rustls()
         .no_proxy()
         .connect_timeout(CONNECT_TIMEOUT)
         .timeout(REQUEST_TIMEOUT)
@@ -110,7 +169,7 @@ fn download_with_client(
     client: &Client,
     source_url: &str,
     user_agent: &str,
-) -> Result<SubscriptionDownload, AppError> {
+) -> Result<SubscriptionDownload, DownloadFailure> {
     let response = client
         .get(source_url)
         .header(USER_AGENT, user_agent)
@@ -121,7 +180,10 @@ fn download_with_client(
         .content_length()
         .is_some_and(|length| length > MAX_SUBSCRIPTION_BYTES)
     {
-        return Err(AppError::SubscriptionTooLarge);
+        return Err(DownloadFailure::new(
+            AppError::SubscriptionTooLarge,
+            "response exceeds 10 MiB",
+        ));
     }
 
     let usage = response
@@ -133,7 +195,10 @@ fn download_with_client(
     let suggested_update_minutes = parse_update_interval(response.headers());
     let body = read_limited(response)?;
     if body.is_empty() {
-        return Err(AppError::SubscriptionEmpty);
+        return Err(DownloadFailure::new(
+            AppError::SubscriptionEmpty,
+            "response is empty",
+        ));
     }
 
     Ok(SubscriptionDownload {
@@ -155,18 +220,59 @@ pub(crate) fn validate_user_agent(value: &str) -> Result<(), AppError> {
     Ok(())
 }
 
-fn proxy_fallbacks() -> Vec<String> {
-    ordered_proxy_fallbacks(system_proxy_url())
-}
-
-fn ordered_proxy_fallbacks(system_proxy: Option<String>) -> Vec<String> {
-    let mut proxies = vec![LOCAL_PROXY_URL.to_string()];
-    if let Some(system_proxy) = system_proxy {
-        if !proxies.iter().any(|proxy| proxy == &system_proxy) {
-            proxies.push(system_proxy);
+fn ordered_routes(
+    strategy: SubscriptionDownloadStrategy,
+    local_proxy: Option<String>,
+    system_proxy: Option<String>,
+) -> Vec<DownloadRoute> {
+    let mut proxies = Vec::new();
+    if let Some(proxy_url) = local_proxy {
+        proxies.push(DownloadRoute {
+            label: "core proxy",
+            proxy_url: Some(proxy_url),
+        });
+    }
+    if let Some(proxy_url) = system_proxy {
+        if !proxies
+            .iter()
+            .any(|route| route.proxy_url.as_ref() == Some(&proxy_url))
+        {
+            proxies.push(DownloadRoute {
+                label: "system proxy",
+                proxy_url: Some(proxy_url),
+            });
         }
     }
-    proxies
+    let direct = DownloadRoute {
+        label: "direct",
+        proxy_url: None,
+    };
+    match strategy {
+        SubscriptionDownloadStrategy::PreferProxy => {
+            proxies.push(direct);
+            proxies
+        }
+        SubscriptionDownloadStrategy::PreferDirect => {
+            let mut routes = vec![direct];
+            routes.extend(proxies);
+            routes
+        }
+        SubscriptionDownloadStrategy::OnlyProxy => proxies,
+        SubscriptionDownloadStrategy::OnlyDirect => vec![direct],
+    }
+}
+
+fn local_proxy_url(runtime_dir: &Path) -> Option<String> {
+    let config = fs::read(runtime_dir.join("active.yaml")).ok()?;
+    let document: serde_yaml_ng::Value = serde_yaml_ng::from_slice(&config).ok()?;
+    let port = document
+        .get("mixed-port")
+        .and_then(serde_yaml_ng::Value::as_u64)
+        .and_then(|port| u16::try_from(port).ok())
+        .filter(|port| *port != 0)?;
+    let address = SocketAddrV4::new(Ipv4Addr::LOCALHOST, port);
+    TcpStream::connect_timeout(&address.into(), PROXY_PROBE_TIMEOUT).ok()?;
+    Some(format!("http://127.0.0.1:{port}"))
 }
 
 fn system_proxy_url() -> Option<String> {
@@ -202,28 +308,77 @@ fn parse_proxy_server(value: &str) -> Option<String> {
     }
 }
 
-fn classify_transport_error(error: reqwest::Error) -> AppError {
-    if error.is_redirect() {
-        AppError::SubscriptionUnavailable
-    } else {
-        AppError::SubscriptionTemporary
+impl DownloadFailure {
+    fn new(error: AppError, reason: impl Into<String>) -> Self {
+        Self {
+            error,
+            reason: reason.into(),
+        }
     }
 }
 
-fn classify_status(response: Response) -> Result<Response, AppError> {
+fn is_retryable(error: &AppError) -> bool {
+    matches!(
+        error,
+        AppError::SubscriptionTemporary | AppError::SubscriptionTemporaryRetry(_)
+    )
+}
+
+fn subscription_failure_class(error: &AppError) -> SubscriptionFailureClass {
+    match error {
+        AppError::SubscriptionAuthentication => SubscriptionFailureClass::Authentication,
+        AppError::SubscriptionUnavailable => SubscriptionFailureClass::Unavailable,
+        AppError::SubscriptionTooLarge => SubscriptionFailureClass::TooLarge,
+        AppError::SubscriptionEmpty => SubscriptionFailureClass::Empty,
+        _ => SubscriptionFailureClass::Temporary,
+    }
+}
+
+fn classify_transport_error(error: reqwest::Error) -> DownloadFailure {
+    if error.is_redirect() {
+        DownloadFailure::new(AppError::SubscriptionUnavailable, "redirect was rejected")
+    } else if error.is_timeout() {
+        DownloadFailure::new(AppError::SubscriptionTemporary, "request timed out")
+    } else if error.is_connect() {
+        DownloadFailure::new(AppError::SubscriptionTemporary, "connection failed")
+    } else {
+        DownloadFailure::new(AppError::SubscriptionTemporary, "transport failed")
+    }
+}
+
+fn classify_status(response: Response) -> Result<Response, DownloadFailure> {
     match response.status() {
         status if status.is_success() => Ok(response),
-        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => {
-            Err(AppError::SubscriptionAuthentication)
-        }
-        StatusCode::NOT_FOUND | StatusCode::GONE => Err(AppError::SubscriptionUnavailable),
-        StatusCode::REQUEST_TIMEOUT => Err(AppError::SubscriptionTemporary),
+        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Err(DownloadFailure::new(
+            AppError::SubscriptionAuthentication,
+            format!("HTTP {}", response.status()),
+        )),
+        StatusCode::NOT_FOUND | StatusCode::GONE => Err(DownloadFailure::new(
+            AppError::SubscriptionUnavailable,
+            format!("HTTP {}", response.status()),
+        )),
+        StatusCode::REQUEST_TIMEOUT => Err(DownloadFailure::new(
+            AppError::SubscriptionTemporary,
+            format!("HTTP {}", response.status()),
+        )),
         StatusCode::TOO_MANY_REQUESTS => match parse_retry_after(response.headers()) {
-            Some(seconds) => Err(AppError::SubscriptionTemporaryRetry(seconds)),
-            None => Err(AppError::SubscriptionTemporary),
+            Some(seconds) => Err(DownloadFailure::new(
+                AppError::SubscriptionTemporaryRetry(seconds),
+                "HTTP 429",
+            )),
+            None => Err(DownloadFailure::new(
+                AppError::SubscriptionTemporary,
+                "HTTP 429",
+            )),
         },
-        status if status.is_server_error() => Err(AppError::SubscriptionTemporary),
-        _ => Err(AppError::SubscriptionUnavailable),
+        status if status.is_server_error() => Err(DownloadFailure::new(
+            AppError::SubscriptionTemporary,
+            format!("HTTP {status}"),
+        )),
+        _ => Err(DownloadFailure::new(
+            AppError::SubscriptionUnavailable,
+            format!("HTTP {}", response.status()),
+        )),
     }
 }
 
@@ -235,15 +390,20 @@ fn parse_retry_after(headers: &HeaderMap) -> Option<u64> {
         .filter(|seconds| *seconds <= 6 * 60 * 60)
 }
 
-fn read_limited(mut response: Response) -> Result<Vec<u8>, AppError> {
+fn read_limited(mut response: Response) -> Result<Vec<u8>, DownloadFailure> {
     let mut bytes = Vec::new();
     response
         .by_ref()
         .take(MAX_SUBSCRIPTION_BYTES + 1)
         .read_to_end(&mut bytes)
-        .map_err(|_| AppError::SubscriptionTemporary)?;
+        .map_err(|_| {
+            DownloadFailure::new(AppError::SubscriptionTemporary, "response body read failed")
+        })?;
     if bytes.len() as u64 > MAX_SUBSCRIPTION_BYTES {
-        Err(AppError::SubscriptionTooLarge)
+        Err(DownloadFailure::new(
+            AppError::SubscriptionTooLarge,
+            "response exceeds 10 MiB",
+        ))
     } else {
         Ok(bytes)
     }
@@ -284,14 +444,18 @@ fn parse_update_interval(headers: &HeaderMap) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::{
-        ordered_proxy_fallbacks, parse_proxy_server, parse_retry_after,
-        parse_subscription_userinfo, validate_user_agent, SubscriptionClient,
+        local_proxy_url, ordered_routes, parse_proxy_server, parse_retry_after,
+        parse_subscription_userinfo, validate_user_agent, DownloadRoute, SubscriptionClient,
         MAX_SUBSCRIPTION_BYTES,
     };
-    use crate::error::AppError;
+    use crate::{
+        error::{AppError, SubscriptionFailureClass},
+        profile::model::SubscriptionDownloadStrategy,
+    };
     use std::{
         io::{Read, Write},
         net::TcpListener,
+        path::Path,
         thread,
     };
 
@@ -330,7 +494,12 @@ mod tests {
 
         let result = SubscriptionClient::new()
             .unwrap()
-            .download(&url, "mihomo")
+            .download(
+                &url,
+                "mihomo",
+                SubscriptionDownloadStrategy::OnlyDirect,
+                Path::new("."),
+            )
             .unwrap();
 
         assert_eq!(result.body, b"proxies: []");
@@ -345,31 +514,54 @@ mod tests {
         let unauthorized = serve_once("401 Unauthorized", &[], b"token rejected");
         let unavailable = serve_once("503 Service Unavailable", &[], b"try later");
 
+        let error = SubscriptionClient::new()
+            .unwrap()
+            .download(
+                &unauthorized,
+                "mihomo",
+                SubscriptionDownloadStrategy::OnlyDirect,
+                Path::new("."),
+            )
+            .unwrap_err();
         assert!(matches!(
-            SubscriptionClient::new()
-                .unwrap()
-                .download(&unauthorized, "mihomo")
-                .unwrap_err(),
-            AppError::SubscriptionAuthentication
+            error,
+            AppError::SubscriptionAttemptsFailed {
+                failure: SubscriptionFailureClass::Authentication,
+                ..
+            }
         ));
         assert!(matches!(
             SubscriptionClient::new()
                 .unwrap()
-                .download(&unavailable, "mihomo")
+                .download(
+                    &unavailable,
+                    "mihomo",
+                    SubscriptionDownloadStrategy::OnlyDirect,
+                    Path::new("."),
+                )
                 .unwrap_err(),
-            AppError::SubscriptionTemporary
+            AppError::SubscriptionAttemptsFailed { .. }
         ));
     }
 
     #[test]
     fn rejects_empty_and_oversized_bodies() {
         let empty = serve_once("200 OK", &[], b"");
+        let error = SubscriptionClient::new()
+            .unwrap()
+            .download(
+                &empty,
+                "mihomo",
+                SubscriptionDownloadStrategy::OnlyDirect,
+                Path::new("."),
+            )
+            .unwrap_err();
         assert!(matches!(
-            SubscriptionClient::new()
-                .unwrap()
-                .download(&empty, "mihomo")
-                .unwrap_err(),
-            AppError::SubscriptionEmpty
+            error,
+            AppError::SubscriptionAttemptsFailed {
+                failure: SubscriptionFailureClass::Empty,
+                ..
+            }
         ));
 
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
@@ -385,12 +577,21 @@ mod tests {
             stream.write_all(response.as_bytes()).unwrap();
         });
 
+        let error = SubscriptionClient::new()
+            .unwrap()
+            .download(
+                &format!("http://{address}/subscription"),
+                "mihomo",
+                SubscriptionDownloadStrategy::OnlyDirect,
+                Path::new("."),
+            )
+            .unwrap_err();
         assert!(matches!(
-            SubscriptionClient::new()
-                .unwrap()
-                .download(&format!("http://{address}/subscription"), "mihomo")
-                .unwrap_err(),
-            AppError::SubscriptionTooLarge
+            error,
+            AppError::SubscriptionAttemptsFailed {
+                failure: SubscriptionFailureClass::TooLarge,
+                ..
+            }
         ));
     }
 
@@ -402,12 +603,21 @@ mod tests {
             b"",
         );
 
+        let error = SubscriptionClient::new()
+            .unwrap()
+            .download(
+                &redirect,
+                "mihomo",
+                SubscriptionDownloadStrategy::OnlyDirect,
+                Path::new("."),
+            )
+            .unwrap_err();
         assert!(matches!(
-            SubscriptionClient::new()
-                .unwrap()
-                .download(&redirect, "mihomo")
-                .unwrap_err(),
-            AppError::SubscriptionUnavailable
+            error,
+            AppError::SubscriptionAttemptsFailed {
+                failure: SubscriptionFailureClass::Unavailable,
+                ..
+            }
         ));
     }
 
@@ -424,7 +634,12 @@ mod tests {
 
         let result = SubscriptionClient::new()
             .unwrap()
-            .download(&url, "mihomo")
+            .download(
+                &url,
+                "mihomo",
+                SubscriptionDownloadStrategy::OnlyDirect,
+                Path::new("."),
+            )
             .unwrap();
 
         assert_eq!(result.usage.upload, None);
@@ -449,17 +664,61 @@ mod tests {
     }
 
     #[test]
-    fn orders_local_proxy_before_distinct_system_proxy() {
+    fn orders_routes_by_strategy_and_deduplicates_proxies() {
         assert_eq!(
-            ordered_proxy_fallbacks(Some("http://system.proxy:8080".to_string())),
+            ordered_routes(
+                SubscriptionDownloadStrategy::PreferProxy,
+                Some("http://127.0.0.1:7890".to_string()),
+                Some("http://system.proxy:8080".to_string()),
+            ),
             vec![
-                "http://127.0.0.1:7890".to_string(),
-                "http://system.proxy:8080".to_string(),
+                DownloadRoute {
+                    label: "core proxy",
+                    proxy_url: Some("http://127.0.0.1:7890".to_string()),
+                },
+                DownloadRoute {
+                    label: "system proxy",
+                    proxy_url: Some("http://system.proxy:8080".to_string()),
+                },
+                DownloadRoute {
+                    label: "direct",
+                    proxy_url: None,
+                },
             ]
         );
         assert_eq!(
-            ordered_proxy_fallbacks(Some("http://127.0.0.1:7890".to_string())),
-            vec!["http://127.0.0.1:7890".to_string()]
+            ordered_routes(
+                SubscriptionDownloadStrategy::PreferDirect,
+                Some("http://127.0.0.1:7890".to_string()),
+                Some("http://127.0.0.1:7890".to_string()),
+            ),
+            vec![
+                DownloadRoute {
+                    label: "direct",
+                    proxy_url: None,
+                },
+                DownloadRoute {
+                    label: "core proxy",
+                    proxy_url: Some("http://127.0.0.1:7890".to_string()),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn detects_the_running_core_proxy_from_active_config() {
+        let runtime_dir = tempfile::tempdir().unwrap();
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::fs::write(
+            runtime_dir.path().join("active.yaml"),
+            format!("mixed-port: {port}\n"),
+        )
+        .unwrap();
+
+        assert_eq!(
+            local_proxy_url(runtime_dir.path()).as_deref(),
+            Some(format!("http://127.0.0.1:{port}").as_str())
         );
     }
 
@@ -484,6 +743,8 @@ mod tests {
             .download(
                 &format!("http://{address}/subscription"),
                 "custom-client/1.0",
+                SubscriptionDownloadStrategy::OnlyDirect,
+                Path::new("."),
             )
             .unwrap();
 

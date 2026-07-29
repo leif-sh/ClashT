@@ -24,6 +24,14 @@
     "keepUrl": "Leave blank to keep the current URL",
     "interval": "Update interval (minutes)",
     "userAgent": "Subscription User-Agent",
+    "downloadStrategy": "Download route",
+    "downloadStrategyHelp": "Preferred routes fall back to the other available routes when needed.",
+    "downloadStrategies": {
+      "prefer_proxy": "Prefer current proxy",
+      "prefer_direct": "Prefer direct",
+      "only_proxy": "Proxy only",
+      "only_direct": "Direct only"
+    },
     "httpWarning": "HTTP subscriptions are not encrypted and may expose credentials. Prefer HTTPS.",
     "addSubscription": "Add subscription",
     "importLocal": "Import local YAML",

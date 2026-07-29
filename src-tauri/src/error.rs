@@ -1,6 +1,15 @@
 use serde::Serialize;
 use thiserror::Error;
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum SubscriptionFailureClass {
+    Temporary,
+    Authentication,
+    Unavailable,
+    TooLarge,
+    Empty,
+}
+
 #[derive(Debug, Error)]
 pub enum AppError {
     #[error("core state lock is unavailable")]
@@ -88,6 +97,12 @@ pub enum AppError {
     SubscriptionTemporary,
     #[error("subscription update was rate limited temporarily")]
     SubscriptionTemporaryRetry(u64),
+    #[error("subscription update attempts failed: {detail}")]
+    SubscriptionAttemptsFailed {
+        detail: String,
+        retry_after: Option<u64>,
+        failure: SubscriptionFailureClass,
+    },
     #[error("subscription response is too large")]
     SubscriptionTooLarge,
     #[error("subscription response is empty")]
@@ -253,6 +268,13 @@ impl From<AppError> for CommandError {
             AppError::SubscriptionUnavailable => "subscription_unavailable",
             AppError::SubscriptionTemporary => "subscription_temporary",
             AppError::SubscriptionTemporaryRetry(_) => "subscription_temporary",
+            AppError::SubscriptionAttemptsFailed { failure, .. } => match failure {
+                SubscriptionFailureClass::Temporary => "subscription_temporary",
+                SubscriptionFailureClass::Authentication => "subscription_authentication",
+                SubscriptionFailureClass::Unavailable => "subscription_unavailable",
+                SubscriptionFailureClass::TooLarge => "subscription_too_large",
+                SubscriptionFailureClass::Empty => "subscription_empty",
+            },
             AppError::SubscriptionTooLarge => "subscription_too_large",
             AppError::SubscriptionEmpty => "subscription_empty",
             AppError::LocalProfileInvalid => "local_profile_invalid",
@@ -370,6 +392,9 @@ impl From<AppError> for CommandError {
             AppError::SubscriptionTemporaryRetry(_) => {
                 "the subscription update failed temporarily".to_string()
             }
+            AppError::SubscriptionAttemptsFailed { .. } => {
+                "the subscription update failed on every available route".to_string()
+            }
             AppError::SubscriptionTooLarge => {
                 "the subscription response exceeds the size limit".to_string()
             }
@@ -426,6 +451,7 @@ impl From<AppError> for CommandError {
 
         let detail = match &error {
             AppError::CoreConfigTestFailed(detail) => Some(detail.clone()),
+            AppError::SubscriptionAttemptsFailed { detail, .. } => Some(detail.clone()),
             _ => None,
         };
 
