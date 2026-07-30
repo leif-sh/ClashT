@@ -39,7 +39,7 @@
       "x86_64-pc-windows-msvc": {
         "binaryFile": "clasht-service-x86_64-pc-windows-msvc.exe",
         "binarySize": 1155072,
-        "binarySha256": "860A36F8EA48B392565D223FDB13675E848A9F8F58EE8FD2F0F4ECD63D58A8B7"
+        "binarySha256": "CD74C508C0361A8B533214AACF5350773AFD0D4F468327267037172472B1A01A"
       }
     }
   }

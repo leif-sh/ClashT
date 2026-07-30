@@ -520,16 +520,19 @@ fn service_info(executable: std::path::PathBuf) -> windows_service::service::Ser
 }
 
 #[cfg(windows)]
+const SERVICE_SID_TYPE: windows_service::service::ServiceSidType =
+    windows_service::service::ServiceSidType::Unrestricted;
+
+#[cfg(windows)]
 fn configure_service(
     service: &windows_service::service::Service,
     registered_user_sid: &str,
 ) -> Result<(), InstallerError> {
-    use windows_service::service::ServiceSidType;
     service
         .set_description("Provides the privileged boundary for clashT experimental TUN mode.")
         .map_err(backend_error)?;
     service
-        .set_config_service_sid_info(ServiceSidType::Restricted)
+        .set_config_service_sid_info(SERVICE_SID_TYPE)
         .map_err(backend_error)?;
     crate::security::apply_service_control_dacl(service, registered_user_sid)
         .map_err(|error| InstallerError::Backend(error.to_string()))
@@ -559,6 +562,15 @@ mod tests {
         verify_asset, InstallAction, InstallBackend, InstallerError, RepairBackend,
         UninstallBackend,
     };
+
+    #[cfg(windows)]
+    #[test]
+    fn tun_service_sid_is_unrestricted_for_wintun_adapter_creation() {
+        assert!(matches!(
+            super::SERVICE_SID_TYPE,
+            windows_service::service::ServiceSidType::Unrestricted
+        ));
+    }
 
     #[derive(Default)]
     struct FakeBackend {
