@@ -273,6 +273,23 @@ pub fn created_objects(
     Ok(created)
 }
 
+pub fn tun_network_ready(managed: &BTreeSet<NetworkObjectId>) -> bool {
+    managed.iter().any(|object| {
+        let NetworkObjectId::Adapter { interface_luid, .. } = object else {
+            return false;
+        };
+        managed.iter().any(|candidate| {
+            matches!(
+                candidate,
+                NetworkObjectId::Route {
+                    interface_luid: route_luid,
+                    ..
+                } if route_luid == interface_luid
+            )
+        })
+    })
+}
+
 pub fn cleanup_targets(
     managed: &BTreeSet<NetworkObjectId>,
     current: &BTreeSet<NetworkObjectId>,
@@ -641,6 +658,22 @@ mod tests {
             BTreeSet::from([managed])
         );
         assert!(current.contains(&external));
+    }
+
+    #[test]
+    fn tun_readiness_requires_a_managed_adapter_and_its_route() {
+        let adapter = NetworkObjectId::Adapter {
+            interface_luid: 9,
+            interface_guid: Uuid::new_v4(),
+        };
+        assert!(!tun_network_ready(&BTreeSet::new()));
+        assert!(!tun_network_ready(&BTreeSet::from([adapter.clone()])));
+        assert!(!tun_network_ready(&BTreeSet::from([route(9, 20)])));
+        assert!(!tun_network_ready(&BTreeSet::from([
+            adapter.clone(),
+            route(11, 20),
+        ])));
+        assert!(tun_network_ready(&BTreeSet::from([adapter, route(9, 20)])));
     }
 
     #[test]

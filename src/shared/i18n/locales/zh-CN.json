@@ -75,11 +75,15 @@
     "title": "运行概览",
     "description": "查看核心、活动 Profile、运行模式与 Windows 系统代理的真实状态。",
     "runtimeSummary": "运行状态摘要",
+    "proxyStatus": "代理状态",
     "systemProxy": "系统代理",
     "systemProxyManaged": "Windows 流量正交由 clashT 处理。",
     "systemProxyIdle": "未由 clashT 接管 Windows 系统代理。",
     "systemProxyChangedEnabled": "系统代理仍处于启用状态，但配置已被其他程序修改；可重新启用以交由 clashT 接管。",
     "systemProxyChangedDisabled": "系统代理已被其他程序关闭；可重新启用以交由 clashT 接管。",
+    "tunManaged": "Windows 全局流量正通过 TUN 交由 clashT 处理。",
+    "tunTransitioning": "TUN 正在准备或恢复，尚未宣告流量接管成功。",
+    "tunRecoveryRequired": "TUN 未能安全接管流量，需要修复或回退。",
     "openProxies": "打开代理控制",
     "currentMode": "当前模式",
     "activeProfile": "活动 Profile",
@@ -149,6 +153,11 @@
     },
     "enableSystemProxy": "启用系统代理",
     "disableSystemProxy": "恢复系统代理",
+    "captureState": {
+      "tun": "TUN 已接管",
+      "transitioning": "正在切换",
+      "recoveryRequired": "需要恢复"
+    },
     "systemProxyState": {
       "disabled": "clashT 未启用",
       "unmanaged": "外部代理已启用",

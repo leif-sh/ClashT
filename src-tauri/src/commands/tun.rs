@@ -557,7 +557,7 @@ impl TunTransitionBackend for AppTunBackend<'_> {
         let should_enable = self
             .snapshot
             .map_or(self.requested.resume_system_proxy, |snapshot| {
-                snapshot.system_proxy_was_intended
+                snapshot.system_proxy_was_intended || snapshot.fallback_to_system_proxy
             });
         let service = self.app.state::<Mutex<SystemProxyService>>();
         let mut service = service.lock().map_err(|_| AppError::StateUnavailable)?;

@@ -24,12 +24,13 @@ mod windows_runtime {
         ledger::{LeaseLedger, LeasePhase, NetworkLease},
         network::{
             cleanup_windows_managed_objects, created_objects, snapshot_windows_network_objects,
-            NetworkRecoveryBackend, NetworkRecoveryError,
+            tun_network_ready, NetworkRecoveryBackend, NetworkRecoveryError,
         },
         provision::ServiceDataPaths,
     };
 
     const HEALTH_TIMEOUT: Duration = Duration::from_secs(10);
+    const TUN_READY_TIMEOUT: Duration = Duration::from_secs(5);
     const STOP_TIMEOUT: Duration = Duration::from_secs(1);
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -169,20 +170,22 @@ mod windows_runtime {
                     Err(error) => Err(error),
                 };
             }
-            let objects_after = match snapshot_windows_network_objects() {
-                Ok(objects) => objects,
-                Err(_) => {
-                    let _ = self.rollback_start(&mut child, job, lease_id, &objects_before);
-                    return Err(PrivilegedCoreError::Network);
-                }
-            };
-            lease.managed_objects = match created_objects(&objects_before, &objects_after) {
-                Ok(objects) => objects,
-                Err(_) => {
-                    let _ = self.rollback_start(&mut child, job, lease_id, &objects_before);
-                    return Err(PrivilegedCoreError::Network);
-                }
-            };
+            lease.managed_objects =
+                match wait_until_tun_ready(&mut child, &objects_before, &self.stop_requested) {
+                    Ok(objects) => objects,
+                    Err(error) => {
+                        let _ = self.rollback_start(&mut child, job, lease_id, &objects_before);
+                        return Err(error);
+                    }
+                };
+            if !tun_network_ready(&lease.managed_objects) {
+                let _ = self.rollback_start(&mut child, job, lease_id, &objects_before);
+                return Err(PrivilegedCoreError::Health);
+            }
+            if self.ledger.store(&lease).is_err() {
+                let _ = self.rollback_start(&mut child, job, lease_id, &objects_before);
+                return Err(PrivilegedCoreError::Network);
+            }
             lease.phase = LeasePhase::Active;
             if self.ledger.store(&lease).is_err() {
                 let _ = self.rollback_start(&mut child, job, lease_id, &objects_before);
@@ -376,6 +379,35 @@ mod windows_runtime {
             .filter(|value| !value.is_empty())
             .map(str::to_owned)
             .ok_or(PrivilegedCoreError::Config)
+    }
+
+    fn wait_until_tun_ready(
+        child: &mut Child,
+        objects_before: &BTreeSet<crate::network::NetworkObjectId>,
+        stop_requested: &AtomicBool,
+    ) -> Result<BTreeSet<crate::network::NetworkObjectId>, PrivilegedCoreError> {
+        let deadline = Instant::now() + TUN_READY_TIMEOUT;
+        loop {
+            if stop_requested.load(Ordering::Acquire)
+                || child
+                    .try_wait()
+                    .map_err(|_| PrivilegedCoreError::Health)?
+                    .is_some()
+            {
+                return Err(PrivilegedCoreError::Health);
+            }
+            let objects_after =
+                snapshot_windows_network_objects().map_err(|_| PrivilegedCoreError::Network)?;
+            let managed = created_objects(objects_before, &objects_after)
+                .map_err(|_| PrivilegedCoreError::Network)?;
+            if tun_network_ready(&managed) {
+                return Ok(managed);
+            }
+            if Instant::now() >= deadline {
+                return Err(PrivilegedCoreError::Health);
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
     }
 
     fn commit_config(path: &Path, bytes: &[u8]) -> Result<(), PrivilegedCoreError> {

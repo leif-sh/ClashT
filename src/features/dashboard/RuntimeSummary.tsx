@@ -1,19 +1,18 @@
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
-import {
-  systemProxyDescriptionKey,
-  systemProxyStateKey,
-} from "../network/systemProxyPresentation";
+import { capturePresentation } from "../network/capturePresentation";
 import { useNetworkStatus } from "../network/useNetworkStatus";
 import { useProfiles } from "../profiles/useProfiles";
+import { useTunStatus } from "../tun/useTunStatus";
 
 export function RuntimeSummary() {
   const { t } = useTranslation();
   const network = useNetworkStatus();
   const profiles = useProfiles();
+  const tun = useTunStatus();
   const activeProfile = profiles.profiles.find((profile) => profile.is_active);
   const proxyStatus = network.status.system_proxy;
-  const proxyState = proxyStatus.state;
+  const capture = capturePresentation(proxyStatus, tun.status);
 
   return (
     <section
@@ -21,16 +20,14 @@ export function RuntimeSummary() {
       aria-label={t("dashboard.runtimeSummary")}
     >
       <article
-        className={`panel summary-card summary-proxy status-surface-${proxyState}`}
+        className={`panel summary-card summary-proxy status-surface-${capture.surfaceState}`}
       >
         <div className="summary-card-heading">
           <span className="summary-icon proxy-icon" aria-hidden="true" />
-          <span>{t("dashboard.systemProxy")}</span>
+          <span>{t(capture.labelKey)}</span>
         </div>
-        <strong>
-          {t(`network.systemProxyState.${systemProxyStateKey(proxyStatus)}`)}
-        </strong>
-        <p>{t(`dashboard.${systemProxyDescriptionKey(proxyStatus)}`)}</p>
+        <strong>{t(capture.stateKey)}</strong>
+        <p>{t(capture.descriptionKey)}</p>
         <Link to="/proxies">{t("dashboard.openProxies")}</Link>
       </article>
 

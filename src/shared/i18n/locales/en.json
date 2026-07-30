@@ -75,11 +75,15 @@
     "title": "Runtime overview",
     "description": "See the real core, active profile, runtime mode, and Windows system proxy state.",
     "runtimeSummary": "Runtime status summary",
+    "proxyStatus": "Proxy status",
     "systemProxy": "System proxy",
     "systemProxyManaged": "Windows traffic is routed through clashT.",
     "systemProxyIdle": "clashT does not own the Windows system proxy.",
     "systemProxyChangedEnabled": "The system proxy is still enabled, but another application changed its settings. Enable it again to return control to clashT.",
     "systemProxyChangedDisabled": "Another application turned off the system proxy. Enable it again to return control to clashT.",
+    "tunManaged": "All Windows traffic is captured by clashT through TUN.",
+    "tunTransitioning": "TUN is preparing or recovering and has not claimed traffic capture yet.",
+    "tunRecoveryRequired": "TUN could not capture traffic safely and requires repair or fallback.",
     "openProxies": "Open proxy controls",
     "currentMode": "Current mode",
     "activeProfile": "Active profile",
@@ -149,6 +153,11 @@
     },
     "enableSystemProxy": "Enable system proxy",
     "disableSystemProxy": "Restore system proxy",
+    "captureState": {
+      "tun": "TUN capture active",
+      "transitioning": "Switching",
+      "recoveryRequired": "Recovery required"
+    },
     "systemProxyState": {
       "disabled": "Not enabled by clashT",
       "unmanaged": "External proxy enabled",

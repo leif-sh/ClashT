@@ -258,18 +258,15 @@ impl TunOrchestrator {
         if progress.local_config_replaced && backend.activate_local_config().is_err() {
             failed = true;
         }
-        if !failed && snapshot.local_core_was_running && backend.start_local_core().is_err() {
+        let fallback_to_system_proxy = snapshot.fallback_to_system_proxy;
+        let restore_local_runtime = snapshot.local_core_was_running || fallback_to_system_proxy;
+        if !failed && restore_local_runtime && backend.start_local_core().is_err() {
             failed = true;
         }
-        if !failed && snapshot.local_core_was_running && backend.replay_runtime().is_err() {
+        if !failed && restore_local_runtime && backend.replay_runtime().is_err() {
             failed = true;
         }
-        if !failed
-            && snapshot.local_core_was_running
-            && snapshot.system_proxy_was_intended
-            && snapshot.fallback_to_system_proxy
-            && backend.restore_system_proxy_intent().is_err()
-        {
+        if !failed && fallback_to_system_proxy && backend.restore_system_proxy_intent().is_err() {
             failed = true;
         }
         let mut enabled_intent = progress.enabled_intent_persisted;
@@ -517,6 +514,32 @@ mod tests {
             TunTransitionPhase::RecoveryRequired
         );
         assert!(!backend.actions.contains(&"start_local_core"));
+    }
+
+    #[test]
+    fn failed_tun_start_uses_confirmed_system_proxy_fallback() {
+        let mut backend = FakeBackend {
+            snapshot: Some(RuntimeSnapshot {
+                local_core_was_running: false,
+                system_proxy_was_intended: false,
+                fallback_to_system_proxy: true,
+            }),
+            ..FakeBackend::default()
+        };
+        backend.fail_once.insert("start_service_core");
+        let mut orchestrator = TunOrchestrator::default();
+
+        assert!(orchestrator.enable(&mut backend).is_err());
+        for action in [
+            "activate_local_config",
+            "release_service_owner",
+            "start_local_core",
+            "replay_runtime",
+            "restore_system_proxy_intent",
+        ] {
+            assert!(backend.actions.contains(&action), "{action}");
+        }
+        assert_eq!(orchestrator.status().phase, TunTransitionPhase::Disabled);
     }
 
     #[test]

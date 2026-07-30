@@ -1,7 +1,8 @@
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { systemProxyStateKey } from "../network/systemProxyPresentation";
+import { capturePresentation } from "../network/capturePresentation";
 import { useNetworkStatus } from "../network/useNetworkStatus";
+import { useTunStatus } from "../tun/useTunStatus";
 import { useUpdates } from "../updates/UpdateProvider";
 
 type NavigationIcon =
@@ -68,6 +69,8 @@ function NavIcon({ name }: { name: NavigationIcon }) {
 export function AppShell() {
   const { t } = useTranslation();
   const network = useNetworkStatus();
+  const tun = useTunStatus();
+  const capture = capturePresentation(network.status.system_proxy, tun.status);
   const { state: updateState } = useUpdates();
   const updateLocked = ["preparing", "installing"].includes(updateState.status);
   const { pathname } = useLocation();
@@ -126,16 +129,12 @@ export function AppShell() {
         </nav>
 
         <div
-          className={`sidebar-status status-surface-${network.status.system_proxy.state}`}
+          className={`sidebar-status status-surface-${capture.surfaceState}`}
         >
           <span className="sidebar-status-icon" aria-hidden="true" />
           <div>
-            <small>{t("dashboard.systemProxy")}</small>
-            <strong>
-              {t(
-                `network.systemProxyState.${systemProxyStateKey(network.status.system_proxy)}`,
-              )}
-            </strong>
+            <small>{t(capture.labelKey)}</small>
+            <strong>{t(capture.stateKey)}</strong>
           </div>
         </div>
       </aside>
