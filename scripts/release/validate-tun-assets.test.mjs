@@ -108,6 +108,10 @@ test("rejects incomplete service and Wintun metadata", () => {
 test("requires per-machine NSIS and rollback-aware MSI service hooks", () => {
   const config = {
     version: "0.1.0-1",
+    build: {
+      beforeBuildCommand:
+        "npm run build && powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/tun/prepare-assets.ps1",
+    },
     bundle: {
       targets: ["nsis", "msi"],
       externalBin: ["binaries/mihomo", "binaries/clasht-service"],
@@ -175,6 +179,8 @@ test("requires per-machine NSIS and rollback-aware MSI service hooks", () => {
   );
 
   for (const mutate of [
+    ({ config: copy }) =>
+      (copy.build.beforeBuildCommand += " -ValidateLockedAssetsOnly"),
     ({ config: copy }) =>
       (copy.bundle.windows.nsis.installMode = "currentUser"),
     ({ config: copy }) => copy.bundle.externalBin.pop(),

@@ -90,6 +90,16 @@ export function validateTunInstallerConfig({
   ) {
     throw new Error("client and TUN service versions must match exactly");
   }
+  const beforeBuildCommand = config?.build?.beforeBuildCommand;
+  if (
+    typeof beforeBuildCommand !== "string" ||
+    !beforeBuildCommand.includes("scripts/tun/prepare-assets.ps1") ||
+    beforeBuildCommand.includes("-ValidateLockedAssetsOnly")
+  ) {
+    throw new Error(
+      "Tauri packaging must rebuild and compare the current TUN service",
+    );
+  }
   const bundle = config?.bundle;
   if (
     !Array.isArray(bundle?.targets) ||
