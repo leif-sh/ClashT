@@ -90,6 +90,8 @@ fn parse_proxy_uri(line: &str, index: usize) -> Option<Mapping> {
         parse_url_proxy(line, "vless", index)
     } else if line.starts_with("trojan://") {
         parse_url_proxy(line, "trojan", index)
+    } else if line.starts_with("hysteria2://") || line.starts_with("hy2://") {
+        parse_hysteria2(line, index)
     } else {
         None
     }
@@ -241,6 +243,71 @@ fn parse_url_proxy(line: &str, protocol: &str, index: usize) -> Option<Mapping> 
     }
     apply_transport_from_query(&mut proxy, &query);
     insert(&mut proxy, "udp", Value::Bool(true));
+    Some(proxy)
+}
+
+fn parse_hysteria2(line: &str, index: usize) -> Option<Mapping> {
+    let url = Url::parse(line).ok()?;
+    let server = url.host_str()?.to_owned();
+    let port = url.port()?;
+    let password = percent_decode(url.username())?;
+    if password.is_empty() {
+        return None;
+    }
+    let query = url.query_pairs().into_owned().collect::<HashMap<_, _>>();
+    let name = url
+        .fragment()
+        .and_then(percent_decode)
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| format!("hysteria2-{index}"));
+    let mut proxy = Mapping::new();
+
+    insert(&mut proxy, "name", text(name));
+    insert(&mut proxy, "type", text("hysteria2"));
+    insert(&mut proxy, "server", text(server));
+    insert(&mut proxy, "port", number(port));
+    insert(&mut proxy, "password", text(password));
+    copy_first_query(&query, &mut proxy, &["sni", "peer"], "sni");
+    copy_first_query(&query, &mut proxy, &["mport", "ports"], "ports");
+    copy_first_query(
+        &query,
+        &mut proxy,
+        &["hop-interval", "hopInterval"],
+        "hop-interval",
+    );
+    copy_first_query(&query, &mut proxy, &["upmbps", "up"], "up");
+    copy_first_query(&query, &mut proxy, &["downmbps", "down"], "down");
+    copy_first_query(&query, &mut proxy, &["obfs"], "obfs");
+    copy_first_query(
+        &query,
+        &mut proxy,
+        &["obfs-password", "obfsParam"],
+        "obfs-password",
+    );
+    copy_first_query(
+        &query,
+        &mut proxy,
+        &["pinSHA256", "fingerprint"],
+        "fingerprint",
+    );
+    if query
+        .get("insecure")
+        .or_else(|| query.get("allowInsecure"))
+        .is_some_and(|value| value == "1" || value.eq_ignore_ascii_case("true"))
+    {
+        insert(&mut proxy, "skip-cert-verify", Value::Bool(true));
+    }
+    if let Some(alpn) = query.get("alpn").filter(|value| !value.is_empty()) {
+        let protocols = alpn
+            .split(',')
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(text)
+            .collect::<Vec<_>>();
+        if !protocols.is_empty() {
+            insert(&mut proxy, "alpn", Value::Sequence(protocols));
+        }
+    }
     Some(proxy)
 }
 
@@ -428,6 +495,21 @@ fn copy_query(
     }
 }
 
+fn copy_first_query(
+    query: &HashMap<String, String>,
+    target: &mut Mapping,
+    sources: &[&str],
+    destination: &str,
+) {
+    if let Some(value) = sources
+        .iter()
+        .find_map(|source| query.get(*source))
+        .filter(|value| !value.is_empty())
+    {
+        insert(target, destination, text(value));
+    }
+}
+
 fn insert(mapping: &mut Mapping, name: &str, value: Value) {
     mapping.insert(key(name), value);
 }
@@ -506,5 +588,21 @@ mod tests {
 
         assert_eq!(proxies[0]["name"], text("Same"));
         assert_eq!(proxies[1]["name"], text("Same (2)"));
+    }
+
+    #[test]
+    fn converts_mixed_hysteria2_and_vless_subscription() {
+        let lines = "hysteria2://secret@hy.example.com:443?sni=hy.example.com&insecure=1&obfs=salamander&obfs-password=mask&upmbps=30&downmbps=200#HY2\nvless://00000000-0000-0000-0000-000000000002@vl.example.com:443?security=tls&type=ws&sni=vl.example.com&path=%2Fws#VLESS";
+        let normalized = normalize_subscription_payload(STANDARD.encode(lines).as_bytes()).unwrap();
+        let document: Value = serde_yaml_ng::from_slice(&normalized).unwrap();
+        let proxies = document["proxies"].as_sequence().unwrap();
+
+        assert_eq!(proxies.len(), 2);
+        assert_eq!(proxies[0]["type"], text("hysteria2"));
+        assert_eq!(proxies[0]["password"], text("secret"));
+        assert_eq!(proxies[0]["obfs"], text("salamander"));
+        assert_eq!(proxies[0]["obfs-password"], text("mask"));
+        assert_eq!(proxies[0]["skip-cert-verify"], Value::Bool(true));
+        assert_eq!(proxies[1]["type"], text("vless"));
     }
 }
