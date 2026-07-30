@@ -137,6 +137,7 @@ trait ProvisionStorage {
     fn apply_acl(&mut self, path: &Path, sddl: &str) -> Result<(), ProvisionError>;
     fn remove_file(&mut self, path: &Path);
     fn remove_directory(&mut self, path: &Path);
+    fn remove_directory_all(&mut self, path: &Path);
 }
 
 #[cfg(windows)]
@@ -551,27 +552,8 @@ fn remove_managed_data_with_storage(
             return Err(ProvisionError::UnsafePath);
         }
     }
-    let files = [
-        paths.runtime.join("tun-active.yaml"),
-        paths.state.join("network-lease.json"),
-        paths.logs.join("mihomo-tun.log"),
-        paths.install_receipt.clone(),
-        paths.secret.clone(),
-        paths.identity.clone(),
-    ];
-    for path in &files {
-        if preflight_file(storage, path)? {
-            storage.remove_file(path);
-        }
-    }
-    ensure_absent(storage, files.iter())?;
-    for path in [&paths.runtime, &paths.state, &paths.logs, &paths.root] {
-        storage.remove_directory(path);
-    }
-    ensure_absent(
-        storage,
-        [&paths.runtime, &paths.state, &paths.logs, &paths.root].into_iter(),
-    )
+    storage.remove_directory_all(&paths.root);
+    ensure_absent(storage, std::iter::once(&paths.root))
 }
 
 fn preflight_existing(
@@ -810,6 +792,10 @@ impl ProvisionStorage for WindowsProvisionStorage {
     fn remove_directory(&mut self, path: &Path) {
         let _ = std::fs::remove_dir(path);
     }
+
+    fn remove_directory_all(&mut self, path: &Path) {
+        let _ = std::fs::remove_dir_all(path);
+    }
 }
 
 #[cfg(windows)]
@@ -993,6 +979,12 @@ mod tests {
                 self.objects.remove(path);
                 self.removed.insert(path.to_path_buf());
             }
+        }
+
+        fn remove_directory_all(&mut self, path: &Path) {
+            self.objects
+                .retain(|candidate, _| !candidate.starts_with(path));
+            self.removed.insert(path.to_path_buf());
         }
     }
 
@@ -1206,34 +1198,25 @@ mod tests {
     }
 
     #[test]
-    fn uninstall_removes_only_the_fixed_managed_data_and_rejects_unknown_objects() {
+    fn uninstall_removes_the_fixed_managed_root_with_all_runtime_files() {
         let mut storage = FakeStorage::default();
         let paths = provision(&mut storage).unwrap();
         for path in [
             paths.runtime.join("tun-active.yaml"),
+            paths.runtime.join("cache.db"),
             paths.state.join("network-lease.json"),
+            paths.state.join("additional-runtime-state"),
             paths.logs.join("mihomo-tun.log"),
         ] {
             storage
                 .objects
-                .insert(path, (PathKind::File, b"managed".to_vec()));
+                .insert(path, (PathKind::File, b"runtime".to_vec()));
         }
         remove_managed_data_with_storage(&mut storage, &paths).unwrap();
         assert!(!storage
             .objects
             .keys()
             .any(|path| path.starts_with(&paths.root)));
-
-        let paths = provision(&mut storage).unwrap();
-        let unknown = paths.state.join("not-managed.txt");
-        storage
-            .objects
-            .insert(unknown.clone(), (PathKind::File, b"keep".to_vec()));
-        assert_eq!(
-            remove_managed_data_with_storage(&mut storage, &paths),
-            Err(ProvisionError::Storage)
-        );
-        assert!(storage.objects.contains_key(&unknown));
     }
 
     #[test]
