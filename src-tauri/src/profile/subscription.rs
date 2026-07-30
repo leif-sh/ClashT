@@ -15,7 +15,10 @@ use reqwest::{
 
 use crate::{
     error::{AppError, SubscriptionFailureClass},
-    profile::{model::SubscriptionUsage, redaction::mask_url},
+    profile::{
+        base64_subscription::normalize_subscription_payload, model::SubscriptionUsage,
+        redaction::mask_url,
+    },
     system_proxy::{RegistryProxyBackend, WindowsProxyBackend},
 };
 
@@ -196,38 +199,14 @@ fn download_with_client(
             "response is empty",
         ));
     }
-    validate_subscription_payload(&body)?;
+    let body = normalize_subscription_payload(&body)
+        .map_err(|reason| DownloadFailure::new(AppError::SubscriptionUnavailable, reason))?;
 
     Ok(SubscriptionDownload {
         body,
         usage,
         suggested_update_minutes,
     })
-}
-
-fn validate_subscription_payload(body: &[u8]) -> Result<(), DownloadFailure> {
-    let value: serde_yaml_ng::Value = serde_yaml_ng::from_slice(body).map_err(|_| {
-        DownloadFailure::new(
-            AppError::SubscriptionUnavailable,
-            "response is not valid YAML",
-        )
-    })?;
-    let Some(mapping) = value.as_mapping() else {
-        return Err(DownloadFailure::new(
-            AppError::SubscriptionUnavailable,
-            "response is not a YAML mapping",
-        ));
-    };
-    let has_proxy_source = ["proxies", "proxy-providers"]
-        .into_iter()
-        .any(|key| mapping.contains_key(serde_yaml_ng::Value::String(key.to_string())));
-    if !has_proxy_source {
-        return Err(DownloadFailure::new(
-            AppError::SubscriptionUnavailable,
-            "response does not contain proxies or proxy-providers",
-        ));
-    }
-    Ok(())
 }
 
 pub(crate) fn validate_user_agent(value: &str) -> Result<(), AppError> {

@@ -510,9 +510,11 @@ dependencies = [
 name = "clasht"
 version = "0.1.0-1"
 dependencies = [
+ "base64 0.22.1",
  "chrono",
  "clasht-tun-protocol",
  "getrandom 0.4.2",
+ "percent-encoding",
  "reqwest",
  "semver",
  "serde",

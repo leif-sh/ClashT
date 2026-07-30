@@ -1,3 +1,4 @@
+mod base64_subscription;
 mod generator;
 mod importer;
 mod model;
