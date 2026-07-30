@@ -11,8 +11,8 @@ mod switcher;
 mod validator;
 
 pub(crate) use model::{
-    ProfileId, ProfileRecord, ProfileSourceKind, ProfileStatus, SubscriptionDownloadStrategy,
-    SubscriptionUsage, DEFAULT_SUBSCRIPTION_USER_AGENT,
+    ProfileId, ProfileRecord, ProfileSourceKind, ProfileStatus, SubscriptionUsage,
+    DEFAULT_SUBSCRIPTION_USER_AGENT,
 };
 pub(crate) use redaction::sanitize_mihomo_error;
 pub(crate) use scheduler::{PauseReason, ProfileScheduler};

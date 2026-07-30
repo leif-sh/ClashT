@@ -8,7 +8,7 @@ use crate::{
     profile::{
         generator::ConfigGenerator,
         importer::LocalImporter,
-        model::{ProfileId, ProfileRecord, SubscriptionDownloadStrategy},
+        model::{ProfileId, ProfileRecord},
         repository::ProfileRepository,
         scheduler::{
             is_permanent, public_error_code, public_error_detail, random_sample,
@@ -84,26 +84,6 @@ impl ProfileService {
         )
     }
 
-    pub(crate) fn create_subscription_with_strategy(
-        &mut self,
-        name: &str,
-        source_url: &str,
-        user_agent: &str,
-        strategy: SubscriptionDownloadStrategy,
-        update_interval_minutes: u32,
-        now: DateTime<Utc>,
-    ) -> Result<ProfileRecord, AppError> {
-        validate_user_agent(user_agent)?;
-        self.repository.create_subscription_with_strategy(
-            name,
-            source_url,
-            user_agent,
-            strategy,
-            update_interval_minutes,
-            now,
-        )
-    }
-
     #[allow(dead_code)]
     pub(crate) fn rename(
         &mut self,
@@ -114,21 +94,19 @@ impl ProfileService {
         self.repository.rename(id, name, now)
     }
 
-    pub(crate) fn update_subscription_with_strategy(
+    pub(crate) fn update_subscription(
         &mut self,
         id: ProfileId,
         source_url: Option<&str>,
         user_agent: &str,
-        strategy: Option<SubscriptionDownloadStrategy>,
         update_interval_minutes: u32,
         now: DateTime<Utc>,
     ) -> Result<ProfileRecord, AppError> {
         validate_user_agent(user_agent)?;
-        self.repository.update_subscription_with_strategy(
+        self.repository.update_subscription(
             id,
             source_url,
             user_agent,
-            strategy,
             update_interval_minutes,
             now,
         )
@@ -231,10 +209,9 @@ impl ProfileService {
             .subscription_user_agent
             .as_deref()
             .unwrap_or(crate::profile::model::DEFAULT_SUBSCRIPTION_USER_AGENT);
-        let strategy = profile.subscription_download_strategy.unwrap_or_default();
-        let download =
-            self.subscription_client
-                .download(&source_url, user_agent, strategy, runtime_dir)?;
+        let download = self
+            .subscription_client
+            .download(&source_url, user_agent, runtime_dir)?;
         self.repository.stage_subscription_source(
             id,
             &download.body,

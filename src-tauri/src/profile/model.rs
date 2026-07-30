@@ -49,16 +49,6 @@ pub(crate) enum ProfileStatus {
     Disabled,
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum SubscriptionDownloadStrategy {
-    #[default]
-    PreferProxy,
-    PreferDirect,
-    OnlyProxy,
-    OnlyDirect,
-}
-
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 pub(crate) struct SubscriptionUsage {
     pub upload: Option<u64>,
@@ -79,8 +69,6 @@ pub(crate) struct ProfileRecord {
     pub masked_source_url: Option<String>,
     #[serde(default)]
     pub subscription_user_agent: Option<String>,
-    #[serde(default)]
-    pub subscription_download_strategy: Option<SubscriptionDownloadStrategy>,
     pub update_interval_minutes: Option<u32>,
     #[serde(default)]
     pub suggested_update_interval_minutes: Option<u32>,
@@ -113,7 +101,6 @@ impl ProfileRecord {
             last_success_at: None,
             masked_source_url: Some(masked_source_url),
             subscription_user_agent: Some(DEFAULT_SUBSCRIPTION_USER_AGENT.to_string()),
-            subscription_download_strategy: Some(SubscriptionDownloadStrategy::default()),
             update_interval_minutes: Some(update_interval_minutes),
             suggested_update_interval_minutes: None,
             next_update_at: Some(now),
@@ -138,7 +125,6 @@ impl ProfileRecord {
             last_success_at: None,
             masked_source_url: None,
             subscription_user_agent: None,
-            subscription_download_strategy: None,
             update_interval_minutes: None,
             suggested_update_interval_minutes: None,
             next_update_at: None,
@@ -197,10 +183,7 @@ impl fmt::Debug for PrivateProfileRecord {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        PrivateProfileRecord, ProfileId, ProfileIndex, ProfileRecord, PROFILE_SCHEMA_VERSION,
-    };
-    use chrono::Utc;
+    use super::{PrivateProfileRecord, ProfileId, ProfileIndex, PROFILE_SCHEMA_VERSION};
     use std::str::FromStr;
 
     #[test]
@@ -226,24 +209,6 @@ mod tests {
         assert_eq!(index.schema_version, PROFILE_SCHEMA_VERSION);
         assert!(index.active_profile_id.is_none());
         assert!(index.profiles.is_empty());
-    }
-
-    #[test]
-    fn older_subscription_records_without_a_download_strategy_still_load() {
-        let record = ProfileRecord::subscription(
-            "Work".to_string(),
-            "https://example.com/…".to_string(),
-            60,
-            Utc::now(),
-        );
-        let mut value = serde_json::to_value(record).unwrap();
-        value
-            .as_object_mut()
-            .unwrap()
-            .remove("subscription_download_strategy");
-
-        let decoded: ProfileRecord = serde_json::from_value(value).unwrap();
-        assert!(decoded.subscription_download_strategy.is_none());
     }
 
     #[test]

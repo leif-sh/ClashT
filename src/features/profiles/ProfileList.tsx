@@ -1,10 +1,6 @@
 import { useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import type {
-  Profile,
-  ProfileProgress,
-  SubscriptionDownloadStrategy,
-} from "../../shared/api/profiles";
+import type { Profile, ProfileProgress } from "../../shared/api/profiles";
 
 interface Props {
   profiles: Profile[];
@@ -15,7 +11,6 @@ interface Props {
     url: string,
     interval: number,
     userAgent: string,
-    strategy: SubscriptionDownloadStrategy,
   ) => Promise<unknown>;
   onRefresh: (id: string) => Promise<unknown>;
   onSwitch: (id: string) => Promise<unknown>;
@@ -130,16 +125,6 @@ export function ProfileList({
                   <div>
                     <dt>{t("profiles.userAgent")}</dt>
                     <dd>{profile.subscription_user_agent}</dd>
-                  </div>
-                )}
-                {profile.subscription_download_strategy && (
-                  <div>
-                    <dt>{t("profiles.downloadStrategy")}</dt>
-                    <dd>
-                      {t(
-                        `profiles.downloadStrategies.${profile.subscription_download_strategy}`,
-                      )}
-                    </dd>
                   </div>
                 )}
               </dl>
@@ -269,9 +254,6 @@ function EditProfile({
   const [interval, setInterval] = useState(
     profile.update_interval_minutes ?? 1440,
   );
-  const [strategy, setStrategy] = useState<SubscriptionDownloadStrategy>(
-    profile.subscription_download_strategy ?? "prefer_proxy",
-  );
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -279,8 +261,7 @@ function EditProfile({
     if (profile.source_kind === "subscription") {
       const changed =
         url.length > 0 ||
-        interval !== (profile.update_interval_minutes ?? 1440) ||
-        strategy !== (profile.subscription_download_strategy ?? "prefer_proxy");
+        interval !== (profile.update_interval_minutes ?? 1440);
       if (!changed) {
         onCancel();
         return;
@@ -292,7 +273,6 @@ function EditProfile({
           url,
           interval,
           profile.subscription_user_agent ?? "mihomo",
-          strategy,
         )
       ) {
         onCancel();
@@ -334,30 +314,6 @@ function EditProfile({
               max={10080}
               onChange={(event) => setInterval(Number(event.target.value))}
             />
-          </label>
-          <label>
-            {t("profiles.downloadStrategy")}
-            <select
-              aria-label={t("profiles.downloadStrategy")}
-              value={strategy}
-              onChange={(event) =>
-                setStrategy(event.target.value as SubscriptionDownloadStrategy)
-              }
-            >
-              <option value="prefer_proxy">
-                {t("profiles.downloadStrategies.prefer_proxy")}
-              </option>
-              <option value="prefer_direct">
-                {t("profiles.downloadStrategies.prefer_direct")}
-              </option>
-              <option value="only_proxy">
-                {t("profiles.downloadStrategies.only_proxy")}
-              </option>
-              <option value="only_direct">
-                {t("profiles.downloadStrategies.only_direct")}
-              </option>
-            </select>
-            <small>{t("profiles.downloadStrategyHelp")}</small>
           </label>
         </>
       )}

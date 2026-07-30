@@ -15,10 +15,7 @@ use reqwest::{
 
 use crate::{
     error::{AppError, SubscriptionFailureClass},
-    profile::{
-        model::{SubscriptionDownloadStrategy, SubscriptionUsage},
-        redaction::mask_url,
-    },
+    profile::{model::SubscriptionUsage, redaction::mask_url},
     system_proxy::{RegistryProxyBackend, WindowsProxyBackend},
 };
 
@@ -71,28 +68,30 @@ impl SubscriptionClient {
         &self,
         source_url: &str,
         user_agent: &str,
-        strategy: SubscriptionDownloadStrategy,
         runtime_dir: &Path,
+    ) -> Result<SubscriptionDownload, AppError> {
+        let local_proxy = local_proxy_url(runtime_dir);
+        let system_proxy = system_proxy_url();
+        let routes = ordered_routes(local_proxy.clone(), system_proxy.clone());
+        let mut details = Vec::new();
+        if local_proxy.is_none() {
+            details.push("core proxy: not running".to_string());
+        }
+        if system_proxy.is_none() {
+            details.push("system proxy: disabled".to_string());
+        }
+        self.download_with_routes(source_url, user_agent, routes, details)
+    }
+
+    fn download_with_routes(
+        &self,
+        source_url: &str,
+        user_agent: &str,
+        routes: Vec<DownloadRoute>,
+        mut details: Vec<String>,
     ) -> Result<SubscriptionDownload, AppError> {
         mask_url(source_url)?;
         validate_user_agent(user_agent)?;
-
-        let (local_proxy, system_proxy) =
-            if matches!(strategy, SubscriptionDownloadStrategy::OnlyDirect) {
-                (None, None)
-            } else {
-                (local_proxy_url(runtime_dir), system_proxy_url())
-            };
-        let routes = ordered_routes(strategy, local_proxy.clone(), system_proxy.clone());
-        let mut details = Vec::new();
-        let uses_proxy = !matches!(strategy, SubscriptionDownloadStrategy::OnlyDirect);
-        if uses_proxy && local_proxy.is_none() {
-            details.push("core proxy: not running".to_string());
-        }
-        if uses_proxy && system_proxy.is_none() {
-            details.push("system proxy: disabled".to_string());
-        }
-
         let mut retry_after = None;
         let mut terminal_error = None;
         for route in routes {
@@ -123,10 +122,7 @@ impl SubscriptionClient {
         }
 
         if details.is_empty() {
-            details.push(match strategy {
-                SubscriptionDownloadStrategy::OnlyProxy => "proxy: no available route".to_string(),
-                _ => "subscription: no available route".to_string(),
-            });
+            details.push("subscription: no available route".to_string());
         }
 
         Err(AppError::SubscriptionAttemptsFailed {
@@ -200,12 +196,38 @@ fn download_with_client(
             "response is empty",
         ));
     }
+    validate_subscription_payload(&body)?;
 
     Ok(SubscriptionDownload {
         body,
         usage,
         suggested_update_minutes,
     })
+}
+
+fn validate_subscription_payload(body: &[u8]) -> Result<(), DownloadFailure> {
+    let value: serde_yaml_ng::Value = serde_yaml_ng::from_slice(body).map_err(|_| {
+        DownloadFailure::new(
+            AppError::SubscriptionUnavailable,
+            "response is not valid YAML",
+        )
+    })?;
+    let Some(mapping) = value.as_mapping() else {
+        return Err(DownloadFailure::new(
+            AppError::SubscriptionUnavailable,
+            "response is not a YAML mapping",
+        ));
+    };
+    let has_proxy_source = ["proxies", "proxy-providers"]
+        .into_iter()
+        .any(|key| mapping.contains_key(serde_yaml_ng::Value::String(key.to_string())));
+    if !has_proxy_source {
+        return Err(DownloadFailure::new(
+            AppError::SubscriptionUnavailable,
+            "response does not contain proxies or proxy-providers",
+        ));
+    }
+    Ok(())
 }
 
 pub(crate) fn validate_user_agent(value: &str) -> Result<(), AppError> {
@@ -220,46 +242,29 @@ pub(crate) fn validate_user_agent(value: &str) -> Result<(), AppError> {
     Ok(())
 }
 
-fn ordered_routes(
-    strategy: SubscriptionDownloadStrategy,
-    local_proxy: Option<String>,
-    system_proxy: Option<String>,
-) -> Vec<DownloadRoute> {
-    let mut proxies = Vec::new();
+fn ordered_routes(local_proxy: Option<String>, system_proxy: Option<String>) -> Vec<DownloadRoute> {
+    let mut routes = vec![DownloadRoute {
+        label: "direct",
+        proxy_url: None,
+    }];
     if let Some(proxy_url) = local_proxy {
-        proxies.push(DownloadRoute {
+        routes.push(DownloadRoute {
             label: "core proxy",
             proxy_url: Some(proxy_url),
         });
     }
     if let Some(proxy_url) = system_proxy {
-        if !proxies
+        if !routes
             .iter()
             .any(|route| route.proxy_url.as_ref() == Some(&proxy_url))
         {
-            proxies.push(DownloadRoute {
+            routes.push(DownloadRoute {
                 label: "system proxy",
                 proxy_url: Some(proxy_url),
             });
         }
     }
-    let direct = DownloadRoute {
-        label: "direct",
-        proxy_url: None,
-    };
-    match strategy {
-        SubscriptionDownloadStrategy::PreferProxy => {
-            proxies.push(direct);
-            proxies
-        }
-        SubscriptionDownloadStrategy::PreferDirect => {
-            let mut routes = vec![direct];
-            routes.extend(proxies);
-            routes
-        }
-        SubscriptionDownloadStrategy::OnlyProxy => proxies,
-        SubscriptionDownloadStrategy::OnlyDirect => vec![direct],
-    }
+    routes
 }
 
 fn local_proxy_url(runtime_dir: &Path) -> Option<String> {
@@ -448,14 +453,10 @@ mod tests {
         parse_subscription_userinfo, validate_user_agent, DownloadRoute, SubscriptionClient,
         MAX_SUBSCRIPTION_BYTES,
     };
-    use crate::{
-        error::{AppError, SubscriptionFailureClass},
-        profile::model::SubscriptionDownloadStrategy,
-    };
+    use crate::error::{AppError, SubscriptionFailureClass};
     use std::{
         io::{Read, Write},
         net::TcpListener,
-        path::Path,
         thread,
     };
 
@@ -494,12 +495,7 @@ mod tests {
 
         let result = SubscriptionClient::new()
             .unwrap()
-            .download(
-                &url,
-                "mihomo",
-                SubscriptionDownloadStrategy::OnlyDirect,
-                Path::new("."),
-            )
+            .download_with_routes(&url, "mihomo", direct_routes(), Vec::new())
             .unwrap();
 
         assert_eq!(result.body, b"proxies: []");
@@ -516,12 +512,7 @@ mod tests {
 
         let error = SubscriptionClient::new()
             .unwrap()
-            .download(
-                &unauthorized,
-                "mihomo",
-                SubscriptionDownloadStrategy::OnlyDirect,
-                Path::new("."),
-            )
+            .download_with_routes(&unauthorized, "mihomo", direct_routes(), Vec::new())
             .unwrap_err();
         assert!(matches!(
             error,
@@ -533,12 +524,7 @@ mod tests {
         assert!(matches!(
             SubscriptionClient::new()
                 .unwrap()
-                .download(
-                    &unavailable,
-                    "mihomo",
-                    SubscriptionDownloadStrategy::OnlyDirect,
-                    Path::new("."),
-                )
+                .download_with_routes(&unavailable, "mihomo", direct_routes(), Vec::new())
                 .unwrap_err(),
             AppError::SubscriptionAttemptsFailed { .. }
         ));
@@ -549,12 +535,7 @@ mod tests {
         let empty = serve_once("200 OK", &[], b"");
         let error = SubscriptionClient::new()
             .unwrap()
-            .download(
-                &empty,
-                "mihomo",
-                SubscriptionDownloadStrategy::OnlyDirect,
-                Path::new("."),
-            )
+            .download_with_routes(&empty, "mihomo", direct_routes(), Vec::new())
             .unwrap_err();
         assert!(matches!(
             error,
@@ -579,11 +560,11 @@ mod tests {
 
         let error = SubscriptionClient::new()
             .unwrap()
-            .download(
+            .download_with_routes(
                 &format!("http://{address}/subscription"),
                 "mihomo",
-                SubscriptionDownloadStrategy::OnlyDirect,
-                Path::new("."),
+                direct_routes(),
+                Vec::new(),
             )
             .unwrap_err();
         assert!(matches!(
@@ -605,12 +586,7 @@ mod tests {
 
         let error = SubscriptionClient::new()
             .unwrap()
-            .download(
-                &redirect,
-                "mihomo",
-                SubscriptionDownloadStrategy::OnlyDirect,
-                Path::new("."),
-            )
+            .download_with_routes(&redirect, "mihomo", direct_routes(), Vec::new())
             .unwrap_err();
         assert!(matches!(
             error,
@@ -634,12 +610,7 @@ mod tests {
 
         let result = SubscriptionClient::new()
             .unwrap()
-            .download(
-                &url,
-                "mihomo",
-                SubscriptionDownloadStrategy::OnlyDirect,
-                Path::new("."),
-            )
+            .download_with_routes(&url, "mihomo", direct_routes(), Vec::new())
             .unwrap();
 
         assert_eq!(result.usage.upload, None);
@@ -664,14 +635,17 @@ mod tests {
     }
 
     #[test]
-    fn orders_routes_by_strategy_and_deduplicates_proxies() {
+    fn orders_direct_then_core_then_system_and_deduplicates_proxies() {
         assert_eq!(
             ordered_routes(
-                SubscriptionDownloadStrategy::PreferProxy,
                 Some("http://127.0.0.1:7890".to_string()),
                 Some("http://system.proxy:8080".to_string()),
             ),
             vec![
+                DownloadRoute {
+                    label: "direct",
+                    proxy_url: None,
+                },
                 DownloadRoute {
                     label: "core proxy",
                     proxy_url: Some("http://127.0.0.1:7890".to_string()),
@@ -680,15 +654,10 @@ mod tests {
                     label: "system proxy",
                     proxy_url: Some("http://system.proxy:8080".to_string()),
                 },
-                DownloadRoute {
-                    label: "direct",
-                    proxy_url: None,
-                },
             ]
         );
         assert_eq!(
             ordered_routes(
-                SubscriptionDownloadStrategy::PreferDirect,
                 Some("http://127.0.0.1:7890".to_string()),
                 Some("http://127.0.0.1:7890".to_string()),
             ),
@@ -703,6 +672,48 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn invalid_success_response_falls_back_to_the_running_core_proxy() {
+        let origin_url = serve_once(
+            "200 OK",
+            &[("content-type", "application/json")],
+            b"error: access denied",
+        );
+        let proxy = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let proxy_port = proxy.local_addr().unwrap().port();
+        thread::spawn(move || {
+            let (mut stream, _) = proxy.accept().unwrap();
+            let mut request = [0_u8; 2048];
+            let _ = stream.read(&mut request);
+            stream
+                .write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 11\r\nConnection: close\r\n\r\nproxies: []",
+                )
+                .unwrap();
+        });
+
+        let result = SubscriptionClient::new()
+            .unwrap()
+            .download_with_routes(
+                &origin_url,
+                "mihomo",
+                vec![
+                    DownloadRoute {
+                        label: "direct",
+                        proxy_url: None,
+                    },
+                    DownloadRoute {
+                        label: "core proxy",
+                        proxy_url: Some(format!("http://127.0.0.1:{proxy_port}")),
+                    },
+                ],
+                Vec::new(),
+            )
+            .unwrap();
+
+        assert_eq!(result.body, b"proxies: []");
     }
 
     #[test]
@@ -740,11 +751,11 @@ mod tests {
 
         SubscriptionClient::new()
             .unwrap()
-            .download(
+            .download_with_routes(
                 &format!("http://{address}/subscription"),
                 "custom-client/1.0",
-                SubscriptionDownloadStrategy::OnlyDirect,
-                Path::new("."),
+                direct_routes(),
+                Vec::new(),
             )
             .unwrap();
 
@@ -779,5 +790,12 @@ mod tests {
             stream.write_all(&body).unwrap();
         });
         format!("http://{address}/subscription?token=private")
+    }
+
+    fn direct_routes() -> Vec<DownloadRoute> {
+        vec![DownloadRoute {
+            label: "direct",
+            proxy_url: None,
+        }]
     }
 }

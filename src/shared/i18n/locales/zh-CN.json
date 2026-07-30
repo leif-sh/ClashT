@@ -24,14 +24,6 @@
     "keepUrl": "留空以保留当前地址",
     "interval": "更新间隔（分钟）",
     "userAgent": "订阅 User-Agent",
-    "downloadStrategy": "下载通道",
-    "downloadStrategyHelp": "“优先”策略会在首选通道失败后尝试其他可用通道。",
-    "downloadStrategies": {
-      "prefer_proxy": "优先当前代理",
-      "prefer_direct": "优先直连",
-      "only_proxy": "仅使用代理",
-      "only_direct": "仅使用直连"
-    },
     "httpWarning": "HTTP 订阅未加密，可能暴露订阅凭据。建议使用 HTTPS。",
     "addSubscription": "添加订阅",
     "importLocal": "导入本地 YAML",

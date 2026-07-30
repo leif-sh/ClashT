@@ -12,7 +12,7 @@ use crate::{
     paths::AppPaths,
     profile::{
         ProfileId, ProfileRecord, ProfileService, ProfileSourceKind, ProfileStatus,
-        SubscriptionDownloadStrategy, SubscriptionUsage, DEFAULT_SUBSCRIPTION_USER_AGENT,
+        SubscriptionUsage, DEFAULT_SUBSCRIPTION_USER_AGENT,
     },
     proxy::{replay_selections, DelayJobRegistry, SelectionRepository},
     runtime::{NetworkSettingsRepository, RuntimeCoordinator, RuntimeMaterializer},
@@ -37,7 +37,6 @@ pub struct ProfileDto {
     last_success_at: Option<String>,
     masked_source_url: Option<String>,
     subscription_user_agent: Option<String>,
-    subscription_download_strategy: Option<SubscriptionDownloadStrategy>,
     update_interval_minutes: Option<u32>,
     suggested_update_interval_minutes: Option<u32>,
     next_update_at: Option<String>,
@@ -63,10 +62,6 @@ impl ProfileDto {
             last_success_at: record.last_success_at.map(|value| value.to_rfc3339()),
             masked_source_url: record.masked_source_url,
             subscription_user_agent: record.subscription_user_agent,
-            subscription_download_strategy: record.subscription_download_strategy.or_else(|| {
-                (record.source_kind == ProfileSourceKind::Subscription)
-                    .then(SubscriptionDownloadStrategy::default)
-            }),
             update_interval_minutes: record.update_interval_minutes,
             suggested_update_interval_minutes: record.suggested_update_interval_minutes,
             next_update_at: record.next_update_at.map(|value| value.to_rfc3339()),
@@ -87,7 +82,6 @@ pub struct CreateSubscriptionInput {
     name: String,
     source_url: String,
     user_agent: Option<String>,
-    subscription_download_strategy: Option<SubscriptionDownloadStrategy>,
     update_interval_minutes: u32,
 }
 
@@ -96,7 +90,6 @@ pub struct UpdateSubscriptionInput {
     id: String,
     source_url: Option<String>,
     user_agent: Option<String>,
-    subscription_download_strategy: Option<SubscriptionDownloadStrategy>,
     update_interval_minutes: u32,
 }
 
@@ -186,14 +179,13 @@ fn create_subscription_from_app(
         let id = {
             let mut profiles = profiles.lock().map_err(|_| AppError::StateUnavailable)?;
             profiles
-                .create_subscription_with_strategy(
+                .create_subscription(
                     &input.name,
                     &input.source_url,
                     input
                         .user_agent
                         .as_deref()
                         .unwrap_or(DEFAULT_SUBSCRIPTION_USER_AGENT),
-                    input.subscription_download_strategy.unwrap_or_default(),
                     input.update_interval_minutes,
                     Utc::now(),
                 )?
@@ -306,14 +298,13 @@ pub fn update_subscription(
     }
     let id = parse_id(&input.id)?;
     let mut service = service.lock().map_err(|_| AppError::StateUnavailable)?;
-    let record = service.update_subscription_with_strategy(
+    let record = service.update_subscription(
         id,
         input.source_url.as_deref(),
         input
             .user_agent
             .as_deref()
             .unwrap_or(DEFAULT_SUBSCRIPTION_USER_AGENT),
-        input.subscription_download_strategy,
         input.update_interval_minutes,
         Utc::now(),
     )?;
