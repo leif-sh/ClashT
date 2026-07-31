@@ -3,12 +3,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 export type CatalogSource = "controller" | "validated_config";
 export type ProxyGroupKind =
-  | "select"
-  | "url_test"
-  | "fallback"
-  | "load_balance"
-  | "global"
-  | "other";
+  "select" | "url_test" | "fallback" | "load_balance" | "global" | "other";
 export type ProxyAvailability = "unknown" | "available" | "timeout" | "failed";
 
 export interface ProxyNode {
