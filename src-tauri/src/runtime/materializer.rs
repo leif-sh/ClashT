@@ -1,4 +1,4 @@
-use std::{fs, path::Path};
+use std::{fs, net::IpAddr, path::Path};
 
 use serde_yaml_ng::{Mapping, Value};
 
@@ -78,6 +78,7 @@ impl RuntimeMaterializer {
             Value::String("tun".into()),
             Value::Mapping(materialize_tun(tun_settings)),
         );
+        materialize_tun_bypass_rules(root, settings, tun_settings)?;
 
         let bytes = serde_yaml_ng::to_string(&document)
             .map_err(|_| AppError::InvalidRuntimeConfig)?
@@ -116,6 +117,94 @@ fn materialize_tun(settings: &TunSettings) -> Mapping {
         );
     }
     tun
+}
+
+fn materialize_tun_bypass_rules(
+    root: &mut Mapping,
+    settings: &NetworkSettings,
+    tun_settings: &TunSettings,
+) -> Result<(), AppError> {
+    if tun_settings.capture_mode != CaptureMode::Tun || settings.bypass.is_empty() {
+        return Ok(());
+    }
+
+    let rules_key = Value::String("rules".into());
+    let existing = match root.get(&rules_key) {
+        Some(Value::Sequence(rules)) => rules.clone(),
+        Some(_) => return Err(AppError::InvalidRuntimeConfig),
+        None => Vec::new(),
+    };
+    let mut rules = settings
+        .bypass
+        .iter()
+        .map(|entry| bypass_rule(entry).map(Value::String))
+        .collect::<Result<Vec<_>, _>>()?;
+    rules.extend(existing);
+    root.insert(rules_key, Value::Sequence(rules));
+    Ok(())
+}
+
+fn bypass_rule(entry: &str) -> Result<String, AppError> {
+    if entry.contains(',') {
+        return Err(AppError::InvalidNetworkSettings);
+    }
+    if entry.eq_ignore_ascii_case("<local>") {
+        return Ok("DOMAIN-REGEX,^[^.]+$,DIRECT".into());
+    }
+    if let Some(cidr) = ip_cidr(entry) {
+        return Ok(format!("{cidr},DIRECT,no-resolve"));
+    }
+    if let Ok(address) = entry.parse::<IpAddr>() {
+        return Ok(match address {
+            IpAddr::V4(address) => format!("IP-CIDR,{address}/32,DIRECT,no-resolve"),
+            IpAddr::V6(address) => format!("IP-CIDR6,{address}/128,DIRECT,no-resolve"),
+        });
+    }
+    if let Some(cidr) = ipv4_wildcard_cidr(entry) {
+        return Ok(format!("IP-CIDR,{cidr},DIRECT,no-resolve"));
+    }
+    let rule_type = if entry.contains(['*', '?']) {
+        "DOMAIN-WILDCARD"
+    } else if entry.starts_with('.') {
+        "DOMAIN-SUFFIX"
+    } else {
+        "DOMAIN"
+    };
+    Ok(format!(
+        "{rule_type},{},DIRECT",
+        entry.strip_prefix('.').unwrap_or(entry)
+    ))
+}
+
+fn ip_cidr(entry: &str) -> Option<String> {
+    let (address, prefix) = entry.split_once('/')?;
+    let address = address.parse::<IpAddr>().ok()?;
+    let prefix = prefix.parse::<u8>().ok()?;
+    match address {
+        IpAddr::V4(address) if prefix <= 32 => Some(format!("IP-CIDR,{address}/{prefix}")),
+        IpAddr::V6(address) if prefix <= 128 => Some(format!("IP-CIDR6,{address}/{prefix}")),
+        _ => None,
+    }
+}
+
+fn ipv4_wildcard_cidr(entry: &str) -> Option<String> {
+    let parts = entry.split('.').collect::<Vec<_>>();
+    let wildcard = parts.iter().position(|part| *part == "*")?;
+    if wildcard == 0 || parts.len() > 4 || parts[wildcard..].iter().any(|part| *part != "*") {
+        return None;
+    }
+    let mut octets = [0_u8; 4];
+    for (index, part) in parts[..wildcard].iter().enumerate() {
+        octets[index] = part.parse().ok()?;
+    }
+    Some(format!(
+        "{}.{}.{}.{}/{}",
+        octets[0],
+        octets[1],
+        octets[2],
+        octets[3],
+        wildcard * 8
+    ))
 }
 
 #[cfg(test)]
@@ -224,6 +313,86 @@ mod tests {
         assert!(value["tun"]["device"].is_null());
         assert!(value["tun"]["mtu"].is_null());
         assert!(value["tun"]["route-address"].is_null());
+    }
+
+    #[test]
+    fn tun_mode_prepends_program_bypass_as_direct_rules() {
+        let root = tempdir().unwrap();
+        let generated = root.path().join("generated.yaml");
+        let candidate = root.path().join("candidate-active.yaml");
+        fs::write(
+            &generated,
+            "rules:\n  - DOMAIN,example.com,Proxy\n  - MATCH,Proxy\n",
+        )
+        .unwrap();
+        let settings = NetworkSettings {
+            bypass: vec![
+                "localhost".into(),
+                "127.*".into(),
+                "<local>".into(),
+                ".internal.example".into(),
+                "*.corp.example".into(),
+                "10.0.0.0/8".into(),
+                "::1".into(),
+            ],
+            ..NetworkSettings::default()
+        };
+        let tun_settings = TunSettings {
+            capture_mode: CaptureMode::Tun,
+            ..TunSettings::default()
+        };
+
+        RuntimeMaterializer::materialize(
+            &generated,
+            &candidate,
+            &settings,
+            &tun_settings,
+            "expected",
+        )
+        .unwrap();
+        let value: serde_yaml_ng::Value =
+            serde_yaml_ng::from_slice(&fs::read(candidate).unwrap()).unwrap();
+        let rules = value["rules"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .map(|rule| rule.as_str().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            rules,
+            [
+                "DOMAIN,localhost,DIRECT",
+                "IP-CIDR,127.0.0.0/8,DIRECT,no-resolve",
+                "DOMAIN-REGEX,^[^.]+$,DIRECT",
+                "DOMAIN-SUFFIX,internal.example,DIRECT",
+                "DOMAIN-WILDCARD,*.corp.example,DIRECT",
+                "IP-CIDR,10.0.0.0/8,DIRECT,no-resolve",
+                "IP-CIDR6,::1/128,DIRECT,no-resolve",
+                "DOMAIN,example.com,Proxy",
+                "MATCH,Proxy",
+            ]
+        );
+    }
+
+    #[test]
+    fn system_proxy_mode_preserves_profile_rules_without_program_bypass() {
+        let root = tempdir().unwrap();
+        let generated = root.path().join("generated.yaml");
+        let candidate = root.path().join("candidate-active.yaml");
+        fs::write(&generated, "rules:\n  - MATCH,Proxy\n").unwrap();
+
+        RuntimeMaterializer::materialize(
+            &generated,
+            &candidate,
+            &NetworkSettings::default(),
+            &TunSettings::default(),
+            "expected",
+        )
+        .unwrap();
+        let value: serde_yaml_ng::Value =
+            serde_yaml_ng::from_slice(&fs::read(candidate).unwrap()).unwrap();
+        assert_eq!(value["rules"][0].as_str(), Some("MATCH,Proxy"));
+        assert_eq!(value["rules"].as_sequence().unwrap().len(), 1);
     }
 
     #[test]
