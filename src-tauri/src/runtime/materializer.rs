@@ -78,7 +78,7 @@ impl RuntimeMaterializer {
             Value::String("tun".into()),
             Value::Mapping(materialize_tun(tun_settings)),
         );
-        materialize_tun_bypass_rules(root, settings, tun_settings)?;
+        materialize_tun_routing_rules(root, settings, tun_settings)?;
 
         let bytes = serde_yaml_ng::to_string(&document)
             .map_err(|_| AppError::InvalidRuntimeConfig)?
@@ -119,12 +119,12 @@ fn materialize_tun(settings: &TunSettings) -> Mapping {
     tun
 }
 
-fn materialize_tun_bypass_rules(
+fn materialize_tun_routing_rules(
     root: &mut Mapping,
     settings: &NetworkSettings,
     tun_settings: &TunSettings,
 ) -> Result<(), AppError> {
-    if tun_settings.capture_mode != CaptureMode::Tun || settings.bypass.is_empty() {
+    if tun_settings.capture_mode != CaptureMode::Tun {
         return Ok(());
     }
 
@@ -134,12 +134,20 @@ fn materialize_tun_bypass_rules(
         Some(_) => return Err(AppError::InvalidRuntimeConfig),
         None => Vec::new(),
     };
+    let has_terminal_match = existing.iter().any(|rule| {
+        rule.as_str()
+            .and_then(|rule| rule.split(',').next())
+            .is_some_and(|kind| kind.eq_ignore_ascii_case("MATCH"))
+    });
     let mut rules = settings
         .bypass
         .iter()
         .map(|entry| bypass_rule(entry).map(Value::String))
         .collect::<Result<Vec<_>, _>>()?;
     rules.extend(existing);
+    if !has_terminal_match {
+        rules.push(Value::String("MATCH,GLOBAL".into()));
+    }
     root.insert(rules_key, Value::Sequence(rules));
     Ok(())
 }
@@ -396,6 +404,38 @@ mod tests {
     }
 
     #[test]
+    fn tun_mode_routes_unmatched_traffic_through_the_current_global_selection() {
+        let root = tempdir().unwrap();
+        let generated = root.path().join("generated.yaml");
+        let candidate = root.path().join("candidate-active.yaml");
+        fs::write(
+            &generated,
+            "proxies:\n  - {name: Node, type: socks5, server: 127.0.0.1, port: 1080}\n",
+        )
+        .unwrap();
+        let tun_settings = TunSettings {
+            capture_mode: CaptureMode::Tun,
+            ..TunSettings::default()
+        };
+
+        RuntimeMaterializer::materialize(
+            &generated,
+            &candidate,
+            &NetworkSettings::default(),
+            &tun_settings,
+            "expected",
+        )
+        .unwrap();
+        let value: serde_yaml_ng::Value =
+            serde_yaml_ng::from_slice(&fs::read(candidate).unwrap()).unwrap();
+        let rules = value["rules"].as_sequence().unwrap();
+        assert_eq!(
+            rules.last().and_then(serde_yaml_ng::Value::as_str),
+            Some("MATCH,GLOBAL")
+        );
+    }
+
+    #[test]
     fn rejects_a_generated_config_larger_than_four_mib() {
         let root = tempdir().unwrap();
         let generated = root.path().join("generated.yaml");
@@ -417,7 +457,11 @@ mod tests {
     fn every_mode_and_lan_combination_passes_fixed_mihomo_validation() {
         let root = tempdir().unwrap();
         let generated = root.path().join("generated.yaml");
-        fs::write(&generated, "rules:\n  - MATCH,DIRECT\n").unwrap();
+        fs::write(
+            &generated,
+            "proxies:\n  - {name: Node, type: socks5, server: 127.0.0.1, port: 1080}\n",
+        )
+        .unwrap();
         let binary = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("binaries")
             .join("mihomo-x86_64-pc-windows-msvc.exe");
