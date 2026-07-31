@@ -94,10 +94,10 @@ export function validateTunInstallerConfig({
   if (
     typeof beforeBuildCommand !== "string" ||
     !beforeBuildCommand.includes("scripts/tun/prepare-assets.ps1") ||
-    beforeBuildCommand.includes("-ValidateLockedAssetsOnly")
+    !beforeBuildCommand.includes("-ValidateLockedAssetsOnly")
   ) {
     throw new Error(
-      "Tauri packaging must rebuild and compare the current TUN service",
+      "Tauri packaging must validate the locked TUN service without rebuilding it",
     );
   }
   const bundle = config?.bundle;

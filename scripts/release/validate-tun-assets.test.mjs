@@ -110,7 +110,7 @@ test("requires per-machine NSIS and rollback-aware MSI service hooks", () => {
     version: "0.1.0-1",
     build: {
       beforeBuildCommand:
-        "npm run build && powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/tun/prepare-assets.ps1",
+        "npm run build && powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/tun/prepare-assets.ps1 -ValidateLockedAssetsOnly",
     },
     bundle: {
       targets: ["nsis", "msi"],
@@ -180,7 +180,10 @@ test("requires per-machine NSIS and rollback-aware MSI service hooks", () => {
 
   for (const mutate of [
     ({ config: copy }) =>
-      (copy.build.beforeBuildCommand += " -ValidateLockedAssetsOnly"),
+      (copy.build.beforeBuildCommand = copy.build.beforeBuildCommand.replace(
+        " -ValidateLockedAssetsOnly",
+        "",
+      )),
     ({ config: copy }) =>
       (copy.bundle.windows.nsis.installMode = "currentUser"),
     ({ config: copy }) => copy.bundle.externalBin.pop(),
