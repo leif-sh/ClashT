@@ -56,14 +56,19 @@ impl RuntimeMaterializer {
             Value::String(format!("127.0.0.1:{CONTROLLER_PORT}")),
         );
         insert(root, "secret", Value::String(controller_secret.into()));
+        let tun_enabled = tun_settings.capture_mode == CaptureMode::Tun;
         insert(
             root,
             "mode",
             Value::String(
-                match settings.mode {
-                    RuntimeMode::Rule => "rule",
-                    RuntimeMode::Global => "global",
-                    RuntimeMode::Direct => "direct",
+                if tun_enabled {
+                    "rule"
+                } else {
+                    match settings.mode {
+                        RuntimeMode::Rule => "rule",
+                        RuntimeMode::Global => "global",
+                        RuntimeMode::Direct => "direct",
+                    }
                 }
                 .into(),
             ),
@@ -78,6 +83,12 @@ impl RuntimeMaterializer {
             Value::String("tun".into()),
             Value::Mapping(materialize_tun(tun_settings)),
         );
+        if tun_enabled {
+            root.insert(
+                Value::String("dns".into()),
+                Value::Mapping(materialize_tun_dns()),
+            );
+        }
         materialize_tun_routing_rules(root, settings, tun_settings)?;
 
         let bytes = serde_yaml_ng::to_string(&document)
@@ -117,6 +128,53 @@ fn materialize_tun(settings: &TunSettings) -> Mapping {
         );
     }
     tun
+}
+
+fn materialize_tun_dns() -> Mapping {
+    let mut dns = Mapping::new();
+    insert(&mut dns, "enable", Value::Bool(true));
+    insert(&mut dns, "ipv6", Value::Bool(false));
+    insert(&mut dns, "prefer-h3", Value::Bool(false));
+    insert(&mut dns, "use-hosts", Value::Bool(true));
+    insert(&mut dns, "use-system-hosts", Value::Bool(true));
+    insert(&mut dns, "respect-rules", Value::Bool(true));
+    insert(&mut dns, "enhanced-mode", Value::String("fake-ip".into()));
+    insert(
+        &mut dns,
+        "fake-ip-range",
+        Value::String("198.18.0.1/16".into()),
+    );
+    insert(
+        &mut dns,
+        "default-nameserver",
+        string_sequence(&["223.5.5.5", "119.29.29.29"]),
+    );
+    insert(
+        &mut dns,
+        "proxy-server-nameserver",
+        string_sequence(&["223.5.5.5", "119.29.29.29"]),
+    );
+    insert(&mut dns, "direct-nameserver", string_sequence(&["system"]));
+    insert(
+        &mut dns,
+        "direct-nameserver-follow-policy",
+        Value::Bool(false),
+    );
+    insert(
+        &mut dns,
+        "nameserver",
+        string_sequence(&["https://1.1.1.1/dns-query", "https://1.0.0.1/dns-query"]),
+    );
+    dns
+}
+
+fn string_sequence(values: &[&str]) -> Value {
+    Value::Sequence(
+        values
+            .iter()
+            .map(|value| Value::String((*value).into()))
+            .collect(),
+    )
 }
 
 fn materialize_tun_routing_rules(
@@ -295,7 +353,7 @@ mod tests {
         let candidate = root.path().join("candidate-active.yaml");
         fs::write(
             &generated,
-            "tun:\n  enable: false\n  device: attacker\n  stack: system\n  mtu: 1\n  route-address: [0.0.0.0/0]\nrules: [MATCH,DIRECT]\n",
+            "mode: global\ntun:\n  enable: false\n  device: attacker\n  stack: system\n  mtu: 1\n  route-address: [0.0.0.0/0]\ndns:\n  enable: false\n  enhanced-mode: redir-host\n  nameserver: [system]\nrules: [MATCH,DIRECT]\n",
         )
         .unwrap();
         let tun_settings = TunSettings {
@@ -303,11 +361,15 @@ mod tests {
             strict_route: true,
             ..TunSettings::default()
         };
+        let settings = NetworkSettings {
+            mode: RuntimeMode::Global,
+            ..NetworkSettings::default()
+        };
 
         RuntimeMaterializer::materialize(
             &generated,
             &candidate,
-            &NetworkSettings::default(),
+            &settings,
             &tun_settings,
             "expected",
         )
@@ -321,6 +383,38 @@ mod tests {
         assert!(value["tun"]["device"].is_null());
         assert!(value["tun"]["mtu"].is_null());
         assert!(value["tun"]["route-address"].is_null());
+        assert_eq!(value["mode"].as_str(), Some("rule"));
+        assert_eq!(value["dns"]["enable"].as_bool(), Some(true));
+        assert_eq!(value["dns"]["ipv6"].as_bool(), Some(false));
+        assert_eq!(value["dns"]["prefer-h3"].as_bool(), Some(false));
+        assert_eq!(value["dns"]["respect-rules"].as_bool(), Some(true));
+        assert_eq!(value["dns"]["enhanced-mode"].as_str(), Some("fake-ip"));
+        assert_eq!(
+            value["dns"]["fake-ip-range"].as_str(),
+            Some("198.18.0.1/16")
+        );
+        assert_eq!(
+            value["dns"]["nameserver"]
+                .as_sequence()
+                .unwrap()
+                .iter()
+                .map(|server| server.as_str().unwrap())
+                .collect::<Vec<_>>(),
+            ["https://1.1.1.1/dns-query", "https://1.0.0.1/dns-query"]
+        );
+        assert_eq!(
+            value["dns"]["proxy-server-nameserver"]
+                .as_sequence()
+                .unwrap()
+                .iter()
+                .map(|server| server.as_str().unwrap())
+                .collect::<Vec<_>>(),
+            ["223.5.5.5", "119.29.29.29"]
+        );
+        assert_eq!(
+            value["dns"]["direct-nameserver"][0].as_str(),
+            Some("system")
+        );
     }
 
     #[test]
@@ -387,7 +481,11 @@ mod tests {
         let root = tempdir().unwrap();
         let generated = root.path().join("generated.yaml");
         let candidate = root.path().join("candidate-active.yaml");
-        fs::write(&generated, "rules:\n  - MATCH,Proxy\n").unwrap();
+        fs::write(
+            &generated,
+            "dns:\n  enable: false\n  nameserver: [system]\nrules:\n  - MATCH,Proxy\n",
+        )
+        .unwrap();
 
         RuntimeMaterializer::materialize(
             &generated,
@@ -401,6 +499,8 @@ mod tests {
             serde_yaml_ng::from_slice(&fs::read(candidate).unwrap()).unwrap();
         assert_eq!(value["rules"][0].as_str(), Some("MATCH,Proxy"));
         assert_eq!(value["rules"].as_sequence().unwrap().len(), 1);
+        assert_eq!(value["dns"]["enable"].as_bool(), Some(false));
+        assert_eq!(value["dns"]["nameserver"][0].as_str(), Some("system"));
     }
 
     #[test]
