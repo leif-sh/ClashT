@@ -29,7 +29,7 @@ describe("capturePresentation", () => {
     ).toEqual({
       surfaceState: "managed",
       labelKey: "dashboard.proxyStatus",
-      stateKey: "network.captureState.tun",
+      stateKey: "common.enabled",
       descriptionKey: "dashboard.tunManaged",
     });
   });

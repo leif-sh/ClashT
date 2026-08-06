@@ -1,5 +1,7 @@
+import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { getAppInfo } from "../../shared/api/app";
 import { capturePresentation } from "../network/capturePresentation";
 import { useNetworkStatus } from "../network/useNetworkStatus";
 import { useTunStatus } from "../tun/useTunStatus";
@@ -72,6 +74,7 @@ export function AppShell() {
   const tun = useTunStatus();
   const capture = capturePresentation(network.status.system_proxy, tun.status);
   const { state: updateState } = useUpdates();
+  const [version, setVersion] = useState<string>();
   const updateLocked = ["preparing", "installing"].includes(updateState.status);
   const { pathname } = useLocation();
   const page: PageKey = pathname.startsWith("/profiles")
@@ -87,6 +90,18 @@ export function AppShell() {
             : pathname.startsWith("/dashboard")
               ? "dashboard"
               : "notFound";
+
+  useEffect(() => {
+    let active = true;
+    void getAppInfo()
+      .then((info) => {
+        if (active) setVersion(info.version);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
 
   return (
     <div className="app-shell">
@@ -149,8 +164,7 @@ export function AppShell() {
           </div>
           <p>{t(`${page}.description`)}</p>
           <span className="topbar-stage">
-            <span aria-hidden="true" />
-            {t("app.stage")}
+            <span aria-hidden="true" />v{version ?? t("common.unknown")}
           </span>
         </header>
 

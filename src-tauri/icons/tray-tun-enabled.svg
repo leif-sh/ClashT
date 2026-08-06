@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-labelledby="title">
+  <title id="title">clashT TUN enabled tray icon</title>
+  <defs>
+    <linearGradient id="orbit" x1="48" y1="42" x2="205" y2="218" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ffd28a"/>
+      <stop offset=".52" stop-color="#f4a63a"/>
+      <stop offset="1" stop-color="#df7818"/>
+    </linearGradient>
+    <linearGradient id="core" x1="90" y1="77" x2="158" y2="196" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ffe0a8"/>
+      <stop offset=".55" stop-color="#f2a13a"/>
+      <stop offset="1" stop-color="#d96f14"/>
+    </linearGradient>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="4" result="blur"/>
+      <feFlood flood-color="#f4a63a" flood-opacity=".48"/>
+      <feComposite in2="blur" operator="in"/>
+      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <g filter="url(#glow)">
+    <path d="M197 72a82 82 0 0 0-134 22 82 82 0 0 0 14 91" fill="none" stroke="url(#orbit)" stroke-linecap="round" stroke-width="22"/>
+    <path d="M79 187a82 82 0 0 0 119-11" fill="none" stroke="url(#orbit)" stroke-linecap="round" stroke-width="22"/>
+    <path d="m64 85 1 27 23-14" fill="url(#orbit)"/>
+    <path d="m204 163-28 2 15 23" fill="url(#orbit)"/>
+    <path d="M77 78h104l-13 24h-29v89l-13 14-13-14v-89H89z" fill="url(#core)" stroke="#ffebc9" stroke-linejoin="round" stroke-width="3"/>
+    <path d="M91 102h22v16H82z" fill="#e68120" fill-opacity=".66"/>
+    <path d="M139 102h29l-9 16h-20z" fill="#c95f0d" fill-opacity=".76"/>
+  </g>
+</svg>

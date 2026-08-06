@@ -24,6 +24,7 @@ use crate::{
     settings::{Language, SettingsRepository},
     shutdown::request_app_exit,
     system_proxy::{SystemProxyService, SystemProxyState},
+    tun::{TunOrchestrator, TunTransitionPhase},
 };
 
 const SHOW: &str = "show";
@@ -37,6 +38,7 @@ const MODE_DIRECT: &str = "mode_direct";
 const RECENT_PREFIX: &str = "recent_";
 const QUIT: &str = "quit";
 const PROXY_ENABLED_ICON_RGBA: &[u8] = include_bytes!("../../icons/tray-proxy-enabled.rgba");
+const TUN_ENABLED_ICON_RGBA: &[u8] = include_bytes!("../../icons/tray-tun-enabled.rgba");
 
 #[derive(Clone, Debug)]
 struct RecentAction {
@@ -55,12 +57,14 @@ struct TraySnapshot {
     core_running: bool,
     mode: RuntimeMode,
     proxy_state: SystemProxyState,
+    tun_phase: TunTransitionPhase,
     recent: Vec<RecentAction>,
 }
 
 pub fn setup_tray(app: &App) -> Result<(), AppError> {
     app.manage(Mutex::new(TrayActionRegistry::default()));
     let menu = build_menu(app.handle())?;
+    let tun_enabled = tun_is_enabled(app.handle())?;
     let proxy_managed = system_proxy_is_managed(app.handle())?;
     let mut builder = TrayIconBuilder::with_id("main")
         .menu(&menu)
@@ -69,7 +73,9 @@ pub fn setup_tray(app: &App) -> Result<(), AppError> {
         .on_tray_icon_event(handle_tray_icon_event)
         .on_menu_event(handle_menu_event);
 
-    if proxy_managed {
+    if tun_enabled {
+        builder = builder.icon(tun_enabled_icon());
+    } else if proxy_managed {
         builder = builder.icon(proxy_enabled_icon());
     } else if let Some(icon) = app.default_window_icon() {
         builder = builder.icon(icon.clone());
@@ -86,6 +92,7 @@ pub fn setup_tray(app: &App) -> Result<(), AppError> {
         "proxy://catalog-changed",
         "proxy://selection-changed",
         "system-proxy://status-changed",
+        "tun://status-changed",
     ] {
         let handle = app.handle().clone();
         app.listen(event, move |_| {
@@ -194,13 +201,25 @@ fn refresh_tray(app: &AppHandle) -> Result<(), AppError> {
     let tray = app.tray_by_id("main").ok_or(AppError::DesktopIntegration)?;
     tray.set_menu(Some(menu))
         .map_err(|_| AppError::DesktopIntegration)?;
-    let icon = if system_proxy_is_managed(app)? {
+    let icon = if tun_is_enabled(app)? {
+        Some(tun_enabled_icon())
+    } else if system_proxy_is_managed(app)? {
         Some(proxy_enabled_icon())
     } else {
         app.default_window_icon().cloned()
     };
     tray.set_icon(icon)
         .map_err(|_| AppError::DesktopIntegration)
+}
+
+fn tun_is_enabled(app: &AppHandle) -> Result<bool, AppError> {
+    Ok(app
+        .state::<Mutex<TunOrchestrator>>()
+        .lock()
+        .map_err(|_| AppError::StateUnavailable)?
+        .status()
+        .phase
+        == TunTransitionPhase::Enabled)
 }
 
 fn system_proxy_is_managed(app: &AppHandle) -> Result<bool, AppError> {
@@ -215,6 +234,10 @@ fn system_proxy_is_managed(app: &AppHandle) -> Result<bool, AppError> {
 
 fn proxy_enabled_icon() -> Image<'static> {
     Image::new(PROXY_ENABLED_ICON_RGBA, 64, 64)
+}
+
+fn tun_enabled_icon() -> Image<'static> {
+    Image::new(TUN_ENABLED_ICON_RGBA, 64, 64)
 }
 
 fn build_menu(app: &AppHandle) -> Result<Menu<tauri::Wry>, AppError> {
@@ -267,6 +290,12 @@ fn build_menu(app: &AppHandle) -> Result<Menu<tauri::Wry>, AppError> {
             snapshot.proxy_state,
             SystemProxyState::GuardCorrupt | SystemProxyState::RecoveryRequired
         ),
+    )?;
+    let tun_status = item(
+        app,
+        "tun_status",
+        tun_status_label(snapshot.tun_phase, en),
+        false,
     )?;
     let rule = checked_item(
         app,
@@ -351,6 +380,7 @@ fn build_menu(app: &AppHandle) -> Result<Menu<tauri::Wry>, AppError> {
             &start,
             &stop,
             &proxy,
+            &tun_status,
             &mode_menu,
             &recent_menu,
             &separator2,
@@ -405,11 +435,18 @@ fn tray_snapshot(app: &AppHandle) -> Result<TraySnapshot, AppError> {
         .map_err(|_| AppError::StateUnavailable)?
         .status()?
         .state;
+    let tun_phase = app
+        .state::<Mutex<TunOrchestrator>>()
+        .lock()
+        .map_err(|_| AppError::StateUnavailable)?
+        .status()
+        .phase;
     Ok(TraySnapshot {
         language,
         core_running,
         mode,
         proxy_state,
+        tun_phase,
         recent,
     })
 }
@@ -451,10 +488,24 @@ fn proxy_label(state: SystemProxyState, en: bool) -> &'static str {
     }
 }
 
+fn tun_status_label(phase: TunTransitionPhase, en: bool) -> &'static str {
+    match (phase, en) {
+        (TunTransitionPhase::Enabled, true) => "TUN: Enabled",
+        (TunTransitionPhase::Enabled, false) => "TUN：已开启",
+        (TunTransitionPhase::Enabling | TunTransitionPhase::Disabling, true) => "TUN: Switching",
+        (TunTransitionPhase::Enabling | TunTransitionPhase::Disabling, false) => "TUN：切换中",
+        (TunTransitionPhase::RecoveryRequired, true) => "TUN: Recovery required",
+        (TunTransitionPhase::RecoveryRequired, false) => "TUN：需要恢复",
+        (TunTransitionPhase::Disabled, true) => "TUN: Disabled",
+        (TunTransitionPhase::Disabled, false) => "TUN：未开启",
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::proxy_label;
+    use super::{proxy_label, tun_status_label};
     use crate::system_proxy::SystemProxyState;
+    use crate::tun::TunTransitionPhase;
 
     #[test]
     fn proxy_action_describes_the_safe_next_step_in_both_languages() {
@@ -473,6 +524,22 @@ mod tests {
         assert_eq!(
             proxy_label(SystemProxyState::OwnershipLost, true),
             "System proxy: Changed externally"
+        );
+    }
+
+    #[test]
+    fn tun_status_reports_enabled_and_recovery_states_in_both_languages() {
+        assert_eq!(
+            tun_status_label(TunTransitionPhase::Enabled, false),
+            "TUN：已开启"
+        );
+        assert_eq!(
+            tun_status_label(TunTransitionPhase::Disabled, true),
+            "TUN: Disabled"
+        );
+        assert_eq!(
+            tun_status_label(TunTransitionPhase::RecoveryRequired, false),
+            "TUN：需要恢复"
         );
     }
 }

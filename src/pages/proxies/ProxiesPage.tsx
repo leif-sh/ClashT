@@ -2,19 +2,27 @@ import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { NetworkQuickControls } from "../../features/network/NetworkQuickControls";
 import { useProxyCatalog } from "../../features/proxies/useProxyCatalog";
-import type { ProxyAvailability } from "../../shared/api/proxy";
-
-type SortMode = "name" | "delay";
+import {
+  loadProxyViewPreferences,
+  saveProxyViewPreferences,
+  type ProxySortMode,
+} from "./proxyViewPreferences";
 
 export function ProxiesPage() {
   const { t } = useTranslation();
   const proxies = useProxyCatalog();
   const [preferredGroup, setPreferredGroup] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-  const [availability, setAvailability] = useState<"all" | ProxyAvailability>(
-    "all",
+  const [viewPreferences, setViewPreferences] = useState(
+    loadProxyViewPreferences,
   );
-  const [sort, setSort] = useState<SortMode>("name");
+  const { availability, sort } = viewPreferences;
+
+  const updateViewPreferences = (next: Partial<typeof viewPreferences>) => {
+    const preferences = { ...viewPreferences, ...next };
+    setViewPreferences(preferences);
+    saveProxyViewPreferences(preferences);
+  };
 
   const group =
     proxies.catalog?.groups.find((item) => item.name === preferredGroup) ??
@@ -84,7 +92,9 @@ export function ProxiesPage() {
             <select
               value={availability}
               onChange={(event) =>
-                setAvailability(event.target.value as typeof availability)
+                updateViewPreferences({
+                  availability: event.target.value as typeof availability,
+                })
               }
             >
               <option value="all">{t("proxies.filters.all")}</option>
@@ -100,7 +110,11 @@ export function ProxiesPage() {
             <span>{t("proxies.sort")}</span>
             <select
               value={sort}
-              onChange={(event) => setSort(event.target.value as SortMode)}
+              onChange={(event) =>
+                updateViewPreferences({
+                  sort: event.target.value as ProxySortMode,
+                })
+              }
             >
               <option value="name">{t("proxies.sorts.name")}</option>
               <option value="delay">{t("proxies.sorts.delay")}</option>
