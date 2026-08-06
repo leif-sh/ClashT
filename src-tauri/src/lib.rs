@@ -163,7 +163,7 @@ pub fn run() {
             commands::core::stop_core,
             commands::core::restart_core,
             commands::network::get_network_status,
-            commands::network::set_runtime_mode,
+            commands::network::set_routing_policy,
             commands::network::set_allow_lan,
             commands::network::update_proxy_bypass,
             commands::network::enable_system_proxy,

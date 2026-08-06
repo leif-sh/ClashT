@@ -73,7 +73,7 @@
   "dashboard": {
     "eyebrow": "CLASHT / NETWORK",
     "title": "Runtime overview",
-    "description": "See the real core, active profile, runtime mode, and Windows system proxy state.",
+    "description": "See the real core, active profile, traffic capture, and routing policy state.",
     "runtimeSummary": "Runtime status summary",
     "proxyStatus": "Proxy status",
     "systemProxy": "System proxy",
@@ -86,6 +86,7 @@
     "tunRecoveryRequired": "TUN could not capture traffic safely and requires repair or fallback.",
     "openProxies": "Open proxy controls",
     "currentMode": "Current mode",
+    "currentRoutingPolicy": "Routing policy",
     "activeProfile": "Active profile",
     "profileCount": "{{count}} profiles",
     "manageProfiles": "Manage profiles"
@@ -140,6 +141,28 @@
   "network": {
     "quickTitle": "Runtime policy",
     "settingsTitle": "Network and system proxy",
+    "routingPolicy": "Routing policy",
+    "routingPolicyDescription": "Routing decides how captured traffic exits; system proxy and TUN only decide what is captured.",
+    "recommended": "Recommended",
+    "globalUnavailable": "The active profile has no available proxy outbound, so global proxy is unavailable.",
+    "policies": {
+      "smart": {
+        "name": "Smart routing",
+        "description": "Keep profile rules, route mainland China sites and addresses directly, and send the rest to GLOBAL."
+      },
+      "follow_profile": {
+        "name": "Follow profile",
+        "description": "Use the active profile rules exactly without adding regional routing rules."
+      },
+      "global_proxy": {
+        "name": "Global proxy",
+        "description": "Send all captured traffic through the global proxy policy."
+      },
+      "direct": {
+        "name": "Direct",
+        "description": "Send all captured traffic directly without a proxy."
+      }
+    },
     "mode": "Runtime mode",
     "modes": {
       "rule": "Rule",
@@ -215,12 +238,12 @@
     "healthUnavailable": "No timestamp recorded",
     "recoveryAttempts": "Recovery attempts: {{count}}",
     "routing": {
-      "title": "Domestic direct",
+      "title": "Routing data",
       "checking": "Checking rule data",
       "enabled": "Enabled",
       "waiting": "Waiting for TUN",
       "version": "Rule data {{version}}",
-      "description": "Traffic remains captured by TUN and connects directly after a China rule matches."
+      "description": "TUN only controls transparent capture; the routing policy independently decides the exit path."
     },
     "policy": {
       "autoRoute": "Automatic route",
@@ -486,6 +509,8 @@
     "delay_test_timeout": "The node delay test timed out.",
     "delay_job_not_found": "The delay test job has ended or no longer exists.",
     "invalid_runtime_mode": "The runtime mode is invalid.",
+    "invalid_routing_policy": "The routing policy is invalid.",
+    "global_proxy_unavailable": "The active profile has no available proxy outbound, so global proxy is unavailable.",
     "invalid_network_settings": "Network settings are invalid or unsupported.",
     "invalid_proxy_bypass": "The bypass list contains invalid entries or exceeds its limits.",
     "lan_confirmation_required": "Confirm the LAN exposure warning before enabling access.",

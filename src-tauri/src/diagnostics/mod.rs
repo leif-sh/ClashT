@@ -42,6 +42,20 @@ pub struct DiagnosticProgressDto {
     pub error_code: Option<&'static str>,
 }
 
+#[derive(Clone, Debug, Serialize)]
+pub struct RoutingDiagnosticDto {
+    pub schema_version: u16,
+    pub routing_policy: &'static str,
+    pub effective_core_mode: &'static str,
+    pub capture_mode: &'static str,
+}
+
+pub struct DiagnosticStatusSnapshot {
+    pub core: CoreStatus,
+    pub tun: TunStatusDto,
+    pub routing: RoutingDiagnosticDto,
+}
+
 pub struct DiagnosticExportRegistry {
     tasks: Mutex<HashMap<Uuid, Arc<AtomicBool>>>,
     changed: Condvar,
@@ -113,6 +127,7 @@ pub fn preview() -> DiagnosticPreviewDto {
         included: vec![
             "environment.json",
             "runtime-status.json",
+            "network/status.json",
             "recovery-history.json",
             "client-log-tail.ndjson",
             "tun/status.json",
@@ -135,15 +150,20 @@ pub fn preview() -> DiagnosticPreviewDto {
 
 pub fn export_bundle(
     destination: &Path,
-    status: CoreStatus,
-    tun_status: TunStatusDto,
+    status: DiagnosticStatusSnapshot,
     recovery: Vec<RecoveryRecordDto>,
     client_log: Vec<u8>,
     known_secret: &str,
     cancel: &AtomicBool,
 ) -> Result<(), AppError> {
     validate_destination(destination)?;
-    let entries = build_entries(status, tun_status, recovery, client_log)?;
+    let entries = build_entries(
+        status.core,
+        status.tun,
+        status.routing,
+        recovery,
+        client_log,
+    )?;
     let total = entries.iter().map(|(_, bytes)| bytes.len()).sum::<usize>();
     if total > MAX_BUNDLE_BYTES {
         return Err(AppError::DiagnosticSizeLimit);
@@ -187,6 +207,7 @@ pub fn export_bundle(
 fn build_entries(
     status: CoreStatus,
     tun_status: TunStatusDto,
+    routing_status: RoutingDiagnosticDto,
     recovery: Vec<RecoveryRecordDto>,
     mut client_log: Vec<u8>,
 ) -> Result<Vec<(String, Vec<u8>)>, AppError> {
@@ -196,6 +217,7 @@ fn build_entries(
     let mut entries = vec![
         ("environment.json".to_string(), serde_json::to_vec_pretty(&serde_json::json!({ "app": "clashT", "version": env!("CARGO_PKG_VERSION"), "os": std::env::consts::OS, "arch": std::env::consts::ARCH, "generated_at": Utc::now() })).map_err(|_| AppError::DiagnosticDestinationInvalid)?),
         ("runtime-status.json".to_string(), serde_json::to_vec_pretty(&status).map_err(|_| AppError::DiagnosticDestinationInvalid)?),
+        ("network/status.json".to_string(), serde_json::to_vec_pretty(&routing_status).map_err(|_| AppError::DiagnosticDestinationInvalid)?),
         ("recovery-history.json".to_string(), serde_json::to_vec_pretty(&recovery).map_err(|_| AppError::DiagnosticDestinationInvalid)?),
         ("client-log-tail.ndjson".to_string(), client_log),
         (
@@ -349,6 +371,15 @@ mod tests {
         }
     }
 
+    fn routing_status() -> RoutingDiagnosticDto {
+        RoutingDiagnosticDto {
+            schema_version: 2,
+            routing_policy: "smart",
+            effective_core_mode: "rule",
+            capture_mode: "system_proxy",
+        }
+    }
+
     #[test]
     fn rejects_sensitive_content() {
         let cases = [
@@ -394,8 +425,11 @@ mod tests {
         let path = dir.path().join("bundle.zip");
         export_bundle(
             &path,
-            CoreStatus::default(),
-            tun_status(),
+            DiagnosticStatusSnapshot {
+                core: CoreStatus::default(),
+                tun: tun_status(),
+                routing: routing_status(),
+            },
             Vec::new(),
             b"{\"event\":\"startup\"}\n".to_vec(),
             "known-secret",
@@ -418,9 +452,25 @@ mod tests {
 
     #[test]
     fn tun_entries_contain_only_sanitized_schema_fields() {
-        let entries =
-            build_entries(CoreStatus::default(), tun_status(), Vec::new(), Vec::new()).unwrap();
+        let entries = build_entries(
+            CoreStatus::default(),
+            tun_status(),
+            routing_status(),
+            Vec::new(),
+            Vec::new(),
+        )
+        .unwrap();
         let expected = [
+            (
+                "network/status.json",
+                [
+                    "capture_mode",
+                    "effective_core_mode",
+                    "routing_policy",
+                    "schema_version",
+                ]
+                .as_slice(),
+            ),
             (
                 "tun/status.json",
                 [
@@ -461,8 +511,11 @@ mod tests {
         let path = dir.path().join("cancelled.zip");
         let error = export_bundle(
             &path,
-            CoreStatus::default(),
-            tun_status(),
+            DiagnosticStatusSnapshot {
+                core: CoreStatus::default(),
+                tun: tun_status(),
+                routing: routing_status(),
+            },
             Vec::new(),
             Vec::new(),
             "secret",

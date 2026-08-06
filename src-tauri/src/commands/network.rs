@@ -10,9 +10,11 @@ use crate::{
     error::{AppError, CommandError},
     paths::AppPaths,
     profile::ProfileService,
-    proxy::{replay_selections, DelayJobRegistry, RuntimeMode, SelectionRepository},
+    proxy::{replay_selections, DelayJobRegistry, SelectionRepository},
+    routing_assets::ensure_runtime_routing_assets,
     runtime::{
-        NetworkSettings, NetworkSettingsRepository, RuntimeCoordinator, RuntimeMaterializer,
+        NetworkSettings, NetworkSettingsRepository, RoutingPolicy, RuntimeCoordinator,
+        RuntimeMaterializer,
     },
     security::ControllerSecret,
     system_proxy::{emit_status, SystemProxyService, SystemProxyStatus},
@@ -20,19 +22,21 @@ use crate::{
 };
 
 const SETTINGS_CHANGED: &str = "network://settings-changed";
-const MODE_CHANGED: &str = "network://mode-changed";
+const ROUTING_POLICY_CHANGED: &str = "network://routing-policy-changed";
 
 #[derive(Clone, Debug, Serialize)]
 pub struct NetworkSettingsDto {
-    mode: &'static str,
+    routing_policy: &'static str,
+    effective_core_mode: &'static str,
+    global_proxy_available: bool,
     allow_lan: bool,
     bypass: Vec<String>,
     system_proxy: SystemProxyStatus,
 }
 
 #[derive(Debug, Deserialize)]
-pub struct SetRuntimeModeInput {
-    pub(crate) mode: String,
+pub struct SetRoutingPolicyInput {
+    pub(crate) routing_policy: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -48,6 +52,7 @@ pub struct UpdateProxyBypassInput {
 
 #[tauri::command(async)]
 pub fn get_network_status(
+    app: AppHandle,
     repository: State<'_, Mutex<NetworkSettingsRepository>>,
     system_proxy: State<'_, Mutex<SystemProxyService>>,
     coordinator: State<'_, Mutex<RuntimeCoordinator>>,
@@ -61,7 +66,7 @@ pub fn get_network_status(
         .lock()
         .map_err(|_| AppError::StateUnavailable)?
         .reconcile()?;
-    Ok(dto(&settings, proxy_status))
+    Ok(dto(&settings, proxy_status, global_proxy_available(&app)))
 }
 
 #[tauri::command]
@@ -181,7 +186,7 @@ pub fn update_proxy_bypass(
         }
         (next, status)
     };
-    let result = dto(&next, status.clone());
+    let result = dto(&next, status.clone(), global_proxy_available(&app));
     app.emit(SETTINGS_CHANGED, &result)
         .map_err(|_| AppError::StateUnavailable)?;
     emit_status(&app, &status)?;
@@ -189,18 +194,24 @@ pub fn update_proxy_bypass(
 }
 
 #[tauri::command]
-pub async fn set_runtime_mode(
+pub async fn set_routing_policy(
     app: AppHandle,
-    input: SetRuntimeModeInput,
+    input: SetRoutingPolicyInput,
 ) -> Result<NetworkSettingsDto, CommandError> {
     ensure_mutations_allowed(&app)?;
-    let mode = match input.mode.as_str() {
-        "rule" => RuntimeMode::Rule,
-        "global" => RuntimeMode::Global,
-        "direct" => RuntimeMode::Direct,
-        _ => return Err(AppError::InvalidRuntimeMode.into()),
+    let policy = match input.routing_policy.as_str() {
+        "smart" => RoutingPolicy::Smart,
+        "follow_profile" => RoutingPolicy::FollowProfile,
+        "global_proxy" => RoutingPolicy::GlobalProxy,
+        "direct" => RoutingPolicy::Direct,
+        _ => return Err(AppError::InvalidRoutingPolicy.into()),
     };
-    apply(app, move |settings| settings.mode = mode, MODE_CHANGED).await
+    apply(
+        app,
+        move |settings| settings.routing_policy = policy,
+        ROUTING_POLICY_CHANGED,
+    )
+    .await
 }
 
 #[tauri::command]
@@ -266,6 +277,13 @@ where
         if !next.validate() {
             return Err(AppError::InvalidNetworkSettings);
         }
+        let global_proxy_available = profile_supports_global_proxy(&generated)?;
+        if next.routing_policy == RoutingPolicy::GlobalProxy && !global_proxy_available {
+            return Err(AppError::GlobalProxyUnavailable);
+        }
+        if next.routing_policy == RoutingPolicy::Smart {
+            ensure_runtime_routing_assets(&app, &paths.runtime)?;
+        }
         let candidate = paths.runtime.join("candidate-active.yaml");
         let tun_settings = app
             .state::<Mutex<crate::tun::TunSettingsRepository>>()
@@ -296,7 +314,7 @@ where
             .lock()
             .map_err(|_| AppError::StateUnavailable)?
             .status()?;
-        Ok::<_, AppError>(dto(&next, proxy_status))
+        Ok::<_, AppError>(dto(&next, proxy_status, global_proxy_available))
     })
     .await
     .map_err(|_| CommandError::from(AppError::StateUnavailable))??;
@@ -307,17 +325,58 @@ where
     Ok(result)
 }
 
-fn dto(settings: &NetworkSettings, system_proxy: SystemProxyStatus) -> NetworkSettingsDto {
+fn dto(
+    settings: &NetworkSettings,
+    system_proxy: SystemProxyStatus,
+    global_proxy_available: bool,
+) -> NetworkSettingsDto {
     NetworkSettingsDto {
-        mode: match settings.mode {
-            RuntimeMode::Rule => "rule",
-            RuntimeMode::Global => "global",
-            RuntimeMode::Direct => "direct",
+        routing_policy: match settings.routing_policy {
+            RoutingPolicy::Smart => "smart",
+            RoutingPolicy::FollowProfile => "follow_profile",
+            RoutingPolicy::GlobalProxy => "global_proxy",
+            RoutingPolicy::Direct => "direct",
         },
+        effective_core_mode: match settings.routing_policy.mihomo_mode() {
+            crate::proxy::RuntimeMode::Rule => "rule",
+            crate::proxy::RuntimeMode::Global => "global",
+            crate::proxy::RuntimeMode::Direct => "direct",
+        },
+        global_proxy_available,
         allow_lan: settings.allow_lan,
         bypass: settings.bypass.clone(),
         system_proxy,
     }
+}
+
+fn global_proxy_available(app: &AppHandle) -> bool {
+    let profiles = app.state::<Mutex<ProfileService>>();
+    let Ok(profiles) = profiles.lock() else {
+        return false;
+    };
+    let Some(id) = profiles.active_profile_id() else {
+        return false;
+    };
+    profiles
+        .generated_config_path(id)
+        .ok()
+        .and_then(|path| profile_supports_global_proxy(&path).ok())
+        .unwrap_or(false)
+}
+
+fn profile_supports_global_proxy(path: &std::path::Path) -> Result<bool, AppError> {
+    let bytes = std::fs::read(path).map_err(AppError::FileAccess)?;
+    let root: serde_yaml_ng::Value =
+        serde_yaml_ng::from_slice(&bytes).map_err(|_| AppError::InvalidProfileYaml)?;
+    let proxies = root
+        .get("proxies")
+        .and_then(serde_yaml_ng::Value::as_sequence)
+        .is_some_and(|items| !items.is_empty());
+    let providers = root
+        .get("proxy-providers")
+        .and_then(serde_yaml_ng::Value::as_mapping)
+        .is_some_and(|items| !items.is_empty());
+    Ok(proxies || providers)
 }
 
 #[cfg(test)]
@@ -326,16 +385,15 @@ mod tests {
     use crate::{
         core::CoreOwner,
         error::AppError,
-        proxy::RuntimeMode,
-        runtime::NetworkSettings,
+        runtime::{NetworkSettings, RoutingPolicy},
         system_proxy::{SystemProxyState, SystemProxyStatus},
         tun::{TunTransitionPhase, TunTransitionStatus},
     };
 
     #[test]
-    fn network_dto_uses_stable_mode_values() {
+    fn network_dto_uses_stable_routing_values() {
         let settings = NetworkSettings {
-            mode: RuntimeMode::Direct,
+            routing_policy: RoutingPolicy::Direct,
             ..NetworkSettings::default()
         };
         let value = serde_json::to_value(dto(
@@ -344,9 +402,11 @@ mod tests {
                 state: SystemProxyState::Disabled,
                 enabled: false,
             },
+            false,
         ))
         .unwrap();
-        assert_eq!(value["mode"], "direct");
+        assert_eq!(value["routing_policy"], "direct");
+        assert_eq!(value["effective_core_mode"], "direct");
         assert_eq!(value["allow_lan"], false);
     }
 

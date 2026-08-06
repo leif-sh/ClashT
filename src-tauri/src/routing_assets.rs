@@ -2,8 +2,10 @@ use std::{fs::File, io::Read, path::Path};
 
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
+use tauri::{AppHandle, Manager};
 
 use crate::error::AppError;
+use crate::profile::storage::atomic_write;
 
 const EMBEDDED_MANIFEST: &str = include_str!("../resources/routing/manifest.json");
 
@@ -56,6 +58,41 @@ pub(crate) fn verify_routing_assets(directory: &Path) -> Result<String, AppError
     Ok(expected.version)
 }
 
+pub(crate) fn provision_routing_assets(
+    source_directory: &Path,
+    runtime_directory: &Path,
+) -> Result<String, AppError> {
+    let version = verify_routing_assets(source_directory)?;
+    let manifest: RoutingManifest =
+        serde_json::from_str(EMBEDDED_MANIFEST).map_err(|_| AppError::RoutingAssetsInvalid)?;
+    for asset in &manifest.assets {
+        let destination = runtime_directory.join(&asset.filename);
+        if verify_asset(&destination, asset.size, &asset.sha256).is_err() {
+            let bytes = std::fs::read(source_directory.join(&asset.filename))
+                .map_err(|_| AppError::RoutingAssetsInvalid)?;
+            atomic_write(&destination, &bytes).map_err(|_| AppError::RoutingAssetsInvalid)?;
+            verify_asset(&destination, asset.size, &asset.sha256)?;
+        }
+    }
+    atomic_write(
+        &runtime_directory.join("routing-manifest.json"),
+        EMBEDDED_MANIFEST.as_bytes(),
+    )
+    .map_err(|_| AppError::RoutingAssetsInvalid)?;
+    Ok(version)
+}
+
+pub(crate) fn ensure_runtime_routing_assets(
+    app: &AppHandle,
+    runtime_directory: &Path,
+) -> Result<String, AppError> {
+    let resources = app
+        .path()
+        .resource_dir()
+        .map_err(|_| AppError::RoutingAssetsInvalid)?;
+    provision_routing_assets(&resources.join("routing"), runtime_directory)
+}
+
 fn verify_asset(path: &Path, size: u64, expected_sha256: &str) -> Result<(), AppError> {
     let metadata = std::fs::symlink_metadata(path).map_err(|_| AppError::RoutingAssetsInvalid)?;
     if !metadata.is_file() || metadata.file_type().is_symlink() || metadata.len() != size {
@@ -90,7 +127,7 @@ fn verify_asset(path: &Path, size: u64, expected_sha256: &str) -> Result<(), App
 
 #[cfg(test)]
 mod tests {
-    use super::verify_routing_assets;
+    use super::{provision_routing_assets, verify_routing_assets};
 
     #[test]
     fn checked_in_routing_bundle_matches_the_embedded_manifest() {
@@ -107,5 +144,20 @@ mod tests {
     fn missing_routing_bundle_is_rejected() {
         let root = tempfile::tempdir().unwrap();
         assert!(verify_routing_assets(root.path()).is_err());
+    }
+
+    #[test]
+    fn provisions_the_checked_bundle_into_a_clean_runtime_directory() {
+        let source = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("resources")
+            .join("routing");
+        let runtime = tempfile::tempdir().unwrap();
+        assert_eq!(
+            provision_routing_assets(&source, runtime.path()).unwrap(),
+            "2026-08-06.0728"
+        );
+        assert!(runtime.path().join("GeoSite.dat").is_file());
+        assert!(runtime.path().join("Country.mmdb").is_file());
+        assert!(runtime.path().join("routing-manifest.json").is_file());
     }
 }

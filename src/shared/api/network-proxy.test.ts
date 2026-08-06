@@ -5,7 +5,7 @@ const { invoke } = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn() }));
 
-import { setAllowLan, setRuntimeMode, updateProxyBypass } from "./network";
+import { setAllowLan, setRoutingPolicy, updateProxyBypass } from "./network";
 import { cancelDelayTest, selectProxy, startDelayTest } from "./proxy";
 
 beforeEach(() => invoke.mockReset());
@@ -14,12 +14,12 @@ describe("network command contracts", () => {
   it("keeps persisted field names explicit", async () => {
     invoke.mockResolvedValue({});
 
-    await setRuntimeMode("global");
+    await setRoutingPolicy("global_proxy");
     await setAllowLan(true, true);
     await updateProxyBypass(["localhost", "10.0.0.0/8"]);
 
-    expect(invoke).toHaveBeenNthCalledWith(1, "set_runtime_mode", {
-      input: { mode: "global" },
+    expect(invoke).toHaveBeenNthCalledWith(1, "set_routing_policy", {
+      input: { routing_policy: "global_proxy" },
     });
     expect(invoke).toHaveBeenNthCalledWith(2, "set_allow_lan", {
       input: { allow_lan: true, confirmed: true },

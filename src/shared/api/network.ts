@@ -2,6 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 export type RuntimeMode = "rule" | "global" | "direct";
+export type RoutingPolicy =
+  "smart" | "follow_profile" | "global_proxy" | "direct";
 export type SystemProxyState =
   | "disabled"
   | "unmanaged"
@@ -16,7 +18,9 @@ export interface SystemProxyStatus {
 }
 
 export interface NetworkStatus {
-  mode: RuntimeMode;
+  routing_policy: RoutingPolicy;
+  effective_core_mode: RuntimeMode;
+  global_proxy_available: boolean;
   allow_lan: boolean;
   bypass: string[];
   system_proxy: SystemProxyStatus;
@@ -26,8 +30,12 @@ export function getNetworkStatus(): Promise<NetworkStatus> {
   return invoke<NetworkStatus>("get_network_status");
 }
 
-export function setRuntimeMode(mode: RuntimeMode): Promise<NetworkStatus> {
-  return invoke<NetworkStatus>("set_runtime_mode", { input: { mode } });
+export function setRoutingPolicy(
+  routingPolicy: RoutingPolicy,
+): Promise<NetworkStatus> {
+  return invoke<NetworkStatus>("set_routing_policy", {
+    input: { routing_policy: routingPolicy },
+  });
 }
 
 export function setAllowLan(
@@ -59,10 +67,10 @@ export function onNetworkSettingsChanged(
   });
 }
 
-export function onRuntimeModeChanged(
+export function onRoutingPolicyChanged(
   handler: (status: NetworkStatus) => void,
 ): Promise<UnlistenFn> {
-  return listen<NetworkStatus>("network://mode-changed", (event) => {
+  return listen<NetworkStatus>("network://routing-policy-changed", (event) => {
     handler(event.payload);
   });
 }

@@ -1,9 +1,14 @@
 import { useTranslation } from "react-i18next";
-import type { RuntimeMode } from "../../shared/api/network";
+import type { RoutingPolicy } from "../../shared/api/network";
 import { systemProxyStateKey } from "./systemProxyPresentation";
 import { useNetworkStatus } from "./useNetworkStatus";
 
-const modes: RuntimeMode[] = ["rule", "global", "direct"];
+const policies: RoutingPolicy[] = [
+  "smart",
+  "follow_profile",
+  "global_proxy",
+  "direct",
+];
 
 export function NetworkQuickControls() {
   const { t } = useTranslation();
@@ -37,16 +42,28 @@ export function NetworkQuickControls() {
       ) : null}
 
       <div className="network-quick-actions">
-        <div className="segmented" aria-label={t("network.mode")}>
-          {modes.map((mode) => (
+        <div className="segmented" aria-label={t("network.routingPolicy")}>
+          {policies.map((policy) => (
             <button
-              aria-pressed={network.status.mode === mode}
-              className={network.status.mode === mode ? "selected" : ""}
-              disabled={busy}
-              key={mode}
-              onClick={() => void network.setMode(mode)}
+              aria-pressed={network.status.routing_policy === policy}
+              className={
+                network.status.routing_policy === policy ? "selected" : ""
+              }
+              disabled={
+                busy ||
+                (policy === "global_proxy" &&
+                  !network.status.global_proxy_available)
+              }
+              key={policy}
+              onClick={() => void network.setPolicy(policy)}
+              title={
+                policy === "global_proxy" &&
+                !network.status.global_proxy_available
+                  ? t("network.globalUnavailable")
+                  : undefined
+              }
             >
-              {t(`network.modes.${mode}`)}
+              {t(`network.policies.${policy}.name`)}
             </button>
           ))}
         </div>

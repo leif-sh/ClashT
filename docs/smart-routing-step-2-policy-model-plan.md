@@ -10,7 +10,7 @@
 >
 > 前端规范：`design/FRONTEND_DESIGN_PROMPT.md`
 >
-> 状态：待实施
+> 状态：开发完成，Windows 人工矩阵待验收
 
 ## 1. 目标
 
@@ -295,13 +295,13 @@ git diff --check
 
 ## 11. 验收标准
 
-- [ ] CaptureMode 与 RoutingPolicy 是两个独立、单一事实来源。
-- [ ] TUN 不再无条件强制 `rule`，四种策略与实际 Mihomo mode 一致。
-- [ ] 新安装默认智能分流，旧用户升级后流量行为不被静默改变。
-- [ ] Smart 在两种捕获方式下具有相同的国内直连语义。
-- [ ] FollowProfile 不注入 CN 规则，不改写订阅终结语义。
-- [ ] 失败切换完整回滚，UI、设置文件、活动配置和核心状态一致。
-- [ ] Dashboard 不再把“开启 TUN”表达为“全部经过代理节点”。
+- [x] CaptureMode 与 RoutingPolicy 是两个独立、单一事实来源。
+- [x] TUN 不再无条件强制 `rule`，四种策略与实际 Mihomo mode 一致。
+- [x] 新安装默认智能分流，旧用户升级后流量行为不被静默改变。
+- [x] Smart 在两种捕获方式下具有相同的国内直连语义。
+- [x] FollowProfile 不注入 CN 规则，不改写订阅终结语义。
+- [x] 失败切换完整回滚，UI、设置文件、活动配置和核心状态一致。
+- [x] Dashboard 不再把“开启 TUN”表达为“全部经过代理节点”。
 - [ ] 自动化与 Windows 人工矩阵通过，证据进入 `docs/validation/smart-routing-step-2/`。
 
 ## 12. 风险与应对

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import type { RoutingPolicy } from "../../shared/api/network";
 import { systemProxyStateKey } from "./systemProxyPresentation";
 import { useNetworkStatus } from "./useNetworkStatus";
 
@@ -10,6 +11,12 @@ export function NetworkSettingsPanel() {
   const [bypassEdited, setBypassEdited] = useState(false);
   const busy = network.loading || network.operation !== null;
   const bypass = bypassEdited ? bypassDraft : network.status.bypass.join("\n");
+  const policies: RoutingPolicy[] = [
+    "smart",
+    "follow_profile",
+    "global_proxy",
+    "direct",
+  ];
 
   const toggleLan = () => {
     const next = !network.status.allow_lan;
@@ -44,6 +51,45 @@ export function NetworkSettingsPanel() {
           })}
         </p>
       ) : null}
+
+      <fieldset className="routing-policy-fieldset" disabled={busy}>
+        <legend>{t("network.routingPolicy")}</legend>
+        <p>{t("network.routingPolicyDescription")}</p>
+        <div className="routing-policy-grid">
+          {policies.map((policy) => {
+            const unavailable =
+              policy === "global_proxy" &&
+              !network.status.global_proxy_available;
+            return (
+              <label
+                className={
+                  network.status.routing_policy === policy
+                    ? "routing-policy-card selected"
+                    : "routing-policy-card"
+                }
+                key={policy}
+              >
+                <input
+                  checked={network.status.routing_policy === policy}
+                  disabled={unavailable}
+                  name="routing-policy"
+                  onChange={() => void network.setPolicy(policy)}
+                  type="radio"
+                  value={policy}
+                />
+                <span className="routing-policy-card-heading">
+                  <strong>{t(`network.policies.${policy}.name`)}</strong>
+                  {policy === "smart" ? (
+                    <small>{t("network.recommended")}</small>
+                  ) : null}
+                </span>
+                <span>{t(`network.policies.${policy}.description`)}</span>
+                {unavailable ? <em>{t("network.globalUnavailable")}</em> : null}
+              </label>
+            );
+          })}
+        </div>
+      </fieldset>
 
       <div className="setting-row">
         <div>

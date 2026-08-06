@@ -9,11 +9,12 @@ use crate::{
     core::CoreManager,
     diagnostics::{
         self, DiagnosticExportRegistry, DiagnosticExportTaskDto, DiagnosticPreviewDto,
-        DiagnosticProgressDto,
+        DiagnosticProgressDto, DiagnosticStatusSnapshot, RoutingDiagnosticDto,
     },
     error::{AppError, CommandError},
     logging::StructuredLogService,
     recovery::RecoveryHistoryRepository,
+    runtime::{NetworkSettingsRepository, RoutingPolicy},
     security::ControllerSecret,
     tun::{TunOrchestrator, TunSettingsRepository},
 };
@@ -40,6 +41,29 @@ pub fn export_diagnostic_bundle(
         .lock()
         .map_err(|_| AppError::StateUnavailable)?
         .get();
+    let network = app
+        .state::<Mutex<NetworkSettingsRepository>>()
+        .lock()
+        .map_err(|_| AppError::StateUnavailable)?
+        .get();
+    let routing_status = RoutingDiagnosticDto {
+        schema_version: network.schema_version,
+        routing_policy: match network.routing_policy {
+            RoutingPolicy::Smart => "smart",
+            RoutingPolicy::FollowProfile => "follow_profile",
+            RoutingPolicy::GlobalProxy => "global_proxy",
+            RoutingPolicy::Direct => "direct",
+        },
+        effective_core_mode: match network.routing_policy.mihomo_mode() {
+            crate::proxy::RuntimeMode::Rule => "rule",
+            crate::proxy::RuntimeMode::Global => "global",
+            crate::proxy::RuntimeMode::Direct => "direct",
+        },
+        capture_mode: match settings.capture_mode {
+            crate::tun::CaptureMode::SystemProxy => "system_proxy",
+            crate::tun::CaptureMode::Tun => "tun",
+        },
+    };
     let transition = app
         .state::<Mutex<TunOrchestrator>>()
         .lock()
@@ -77,7 +101,16 @@ pub fn export_diagnostic_bundle(
             },
         );
         let result = diagnostics::export_bundle(
-            &path, status, tun_status, recovery, client_log, &secret, &cancel,
+            &path,
+            DiagnosticStatusSnapshot {
+                core: status,
+                tun: tun_status,
+                routing: routing_status,
+            },
+            recovery,
+            client_log,
+            &secret,
+            &cancel,
         );
         let progress = match result {
             Ok(()) => DiagnosticProgressDto {

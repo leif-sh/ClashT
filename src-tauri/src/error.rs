@@ -134,6 +134,10 @@ pub enum AppError {
     #[error("mihomo returned an unsupported runtime mode")]
     #[allow(dead_code)]
     InvalidRuntimeMode,
+    #[error("routing policy is invalid")]
+    InvalidRoutingPolicy,
+    #[error("global proxy routing requires an available proxy outbound")]
+    GlobalProxyUnavailable,
     #[error("network settings are invalid")]
     InvalidNetworkSettings,
     #[error("TUN settings are invalid")]
@@ -289,6 +293,8 @@ impl From<AppError> for CommandError {
             AppError::ProxySelectionUnconfirmed => "proxy_selection_unconfirmed",
             AppError::DelayTestTimeout => "delay_test_timeout",
             AppError::InvalidRuntimeMode => "invalid_runtime_mode",
+            AppError::InvalidRoutingPolicy => "invalid_routing_policy",
+            AppError::GlobalProxyUnavailable => "global_proxy_unavailable",
             AppError::InvalidNetworkSettings => "invalid_network_settings",
             AppError::InvalidTunSettings => "invalid_tun_settings",
             AppError::LanConfirmationRequired => "lan_confirmation_required",
@@ -424,6 +430,11 @@ impl From<AppError> for CommandError {
             AppError::DelayTestTimeout => "the proxy delay test timed out".to_string(),
             AppError::InvalidRuntimeMode => {
                 "mihomo returned an unsupported runtime mode".to_string()
+            }
+            AppError::InvalidRoutingPolicy => "the requested routing policy is invalid".to_string(),
+            AppError::GlobalProxyUnavailable => {
+                "select a profile with an available proxy before using global proxy routing"
+                    .to_string()
             }
             AppError::InvalidNetworkSettings => {
                 "network settings are invalid or unsupported".to_string()

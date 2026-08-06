@@ -15,7 +15,8 @@ use crate::{
         SubscriptionUsage, DEFAULT_SUBSCRIPTION_USER_AGENT,
     },
     proxy::{replay_selections, DelayJobRegistry, SelectionRepository},
-    runtime::{NetworkSettingsRepository, RuntimeCoordinator, RuntimeMaterializer},
+    routing_assets::ensure_runtime_routing_assets,
+    runtime::{NetworkSettingsRepository, RoutingPolicy, RuntimeCoordinator, RuntimeMaterializer},
     security::ControllerSecret,
 };
 
@@ -235,10 +236,14 @@ fn create_subscription_from_app(
                 .lock()
                 .map_err(|_| AppError::StateUnavailable)?
                 .get();
+            let network_settings = network_settings.get();
+            if network_settings.routing_policy == RoutingPolicy::Smart {
+                ensure_runtime_routing_assets(app, &paths.runtime)?;
+            }
             RuntimeMaterializer::materialize(
                 &generated,
                 &candidate,
-                &network_settings.get(),
+                &network_settings,
                 &tun_settings,
                 secret.value(),
             )?;
@@ -428,10 +433,14 @@ pub async fn switch_profile(app: AppHandle, id: String) -> Result<ProfileDto, Co
                 .lock()
                 .map_err(|_| AppError::StateUnavailable)?
                 .get();
+            let network_settings = network_settings.get();
+            if network_settings.routing_policy == RoutingPolicy::Smart {
+                ensure_runtime_routing_assets(&app, &paths.runtime)?;
+            }
             RuntimeMaterializer::materialize(
                 &generated,
                 &candidate,
-                &network_settings.get(),
+                &network_settings,
                 &tun_settings,
                 secret.value(),
             )?;

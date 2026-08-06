@@ -17,7 +17,8 @@ use crate::{
     paths::AppPaths,
     profile::{ProfileId, ProfileService},
     proxy::{replay_selections, DelayJobRegistry, SelectionRepository},
-    runtime::{NetworkSettingsRepository, RuntimeCoordinator, RuntimeMaterializer},
+    routing_assets::ensure_runtime_routing_assets,
+    runtime::{NetworkSettingsRepository, RoutingPolicy, RuntimeCoordinator, RuntimeMaterializer},
     security::ControllerSecret,
 };
 
@@ -185,6 +186,9 @@ fn run_scheduled_update(
                 .lock()
                 .map_err(|_| AppError::StateUnavailable)?
                 .get();
+            if network_settings.routing_policy == RoutingPolicy::Smart {
+                ensure_runtime_routing_assets(app, &paths.runtime)?;
+            }
             RuntimeMaterializer::materialize(
                 &generated,
                 &candidate,

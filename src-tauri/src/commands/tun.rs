@@ -15,8 +15,8 @@ use crate::{
     paths::AppPaths,
     profile::{storage::atomic_write, PauseReason, ProfileScheduler, ProfileService},
     proxy::{replay_selections, DelayJobRegistry, SelectionRepository},
-    routing_assets::verify_routing_assets,
-    runtime::{NetworkSettingsRepository, RuntimeCoordinator, RuntimeMaterializer},
+    routing_assets::{ensure_runtime_routing_assets, verify_routing_assets},
+    runtime::{NetworkSettingsRepository, RoutingPolicy, RuntimeCoordinator, RuntimeMaterializer},
     security::ControllerSecret,
     system_proxy::{emit_status, SystemProxyService},
     tun::{
@@ -394,6 +394,9 @@ impl<'a> AppTunBackend<'a> {
             .lock()
             .map_err(|_| AppError::StateUnavailable)?
             .get();
+        if network.routing_policy == RoutingPolicy::Smart {
+            ensure_runtime_routing_assets(self.app, &self.app.state::<AppPaths>().runtime)?;
+        }
         let secret = self.app.state::<ControllerSecret>();
         RuntimeMaterializer::materialize(&generated, path, &network, settings, secret.value())
     }

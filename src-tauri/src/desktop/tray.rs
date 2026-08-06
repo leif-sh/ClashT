@@ -11,7 +11,7 @@ use crate::{
     commands::{
         core::{run_from_app, CoreOperation},
         network::{
-            disable_system_proxy, enable_system_proxy, set_runtime_mode, SetRuntimeModeInput,
+            disable_system_proxy, enable_system_proxy, set_routing_policy, SetRoutingPolicyInput,
         },
         proxy::{select_proxy, SelectProxyInput},
     },
@@ -19,8 +19,8 @@ use crate::{
     desktop::{hide_main_window, show_main_window},
     error::AppError,
     profile::ProfileService,
-    proxy::{RuntimeMode, SelectionRepository},
-    runtime::{NetworkSettingsRepository, RuntimeCoordinator},
+    proxy::SelectionRepository,
+    runtime::{NetworkSettingsRepository, RoutingPolicy, RuntimeCoordinator},
     settings::{Language, SettingsRepository},
     shutdown::request_app_exit,
     system_proxy::{SystemProxyService, SystemProxyState},
@@ -32,9 +32,10 @@ const HIDE: &str = "hide";
 const START_CORE: &str = "start_core";
 const STOP_CORE: &str = "stop_core";
 const TOGGLE_SYSTEM_PROXY: &str = "toggle_system_proxy";
-const MODE_RULE: &str = "mode_rule";
-const MODE_GLOBAL: &str = "mode_global";
-const MODE_DIRECT: &str = "mode_direct";
+const POLICY_SMART: &str = "policy_smart";
+const POLICY_FOLLOW_PROFILE: &str = "policy_follow_profile";
+const POLICY_GLOBAL_PROXY: &str = "policy_global_proxy";
+const POLICY_DIRECT: &str = "policy_direct";
 const RECENT_PREFIX: &str = "recent_";
 const QUIT: &str = "quit";
 const TRAY_ICON_SIZE: u32 = 256;
@@ -56,7 +57,7 @@ struct TrayActionRegistry {
 struct TraySnapshot {
     language: Language,
     core_running: bool,
-    mode: RuntimeMode,
+    routing_policy: RoutingPolicy,
     proxy_state: SystemProxyState,
     tun_phase: TunTransitionPhase,
     recent: Vec<RecentAction>,
@@ -88,7 +89,7 @@ pub fn setup_tray(app: &App) -> Result<(), AppError> {
     for event in [
         "app://settings-changed",
         "core://status-changed",
-        "network://mode-changed",
+        "network://routing-policy-changed",
         "network://settings-changed",
         "proxy://catalog-changed",
         "proxy://selection-changed",
@@ -144,9 +145,10 @@ fn handle_menu_event(app: &AppHandle, event: tauri::menu::MenuEvent) {
                 }
             });
         }
-        MODE_RULE => run_mode(app.clone(), "rule"),
-        MODE_GLOBAL => run_mode(app.clone(), "global"),
-        MODE_DIRECT => run_mode(app.clone(), "direct"),
+        POLICY_SMART => run_policy(app.clone(), "smart"),
+        POLICY_FOLLOW_PROFILE => run_policy(app.clone(), "follow_profile"),
+        POLICY_GLOBAL_PROXY => run_policy(app.clone(), "global_proxy"),
+        POLICY_DIRECT => run_policy(app.clone(), "direct"),
         QUIT => request_app_exit(app),
         id if id.starts_with(RECENT_PREFIX) => {
             let Some(index) = id
@@ -185,12 +187,12 @@ fn run_core(app: AppHandle, operation: CoreOperation) {
     });
 }
 
-fn run_mode(app: AppHandle, mode: &'static str) {
+fn run_policy(app: AppHandle, routing_policy: &'static str) {
     tauri::async_runtime::spawn(async move {
-        let _ = set_runtime_mode(
+        let _ = set_routing_policy(
             app,
-            SetRuntimeModeInput {
-                mode: mode.to_owned(),
+            SetRoutingPolicyInput {
+                routing_policy: routing_policy.to_owned(),
             },
         )
         .await;
@@ -298,29 +300,35 @@ fn build_menu(app: &AppHandle) -> Result<Menu<tauri::Wry>, AppError> {
         tun_status_label(snapshot.tun_phase, en),
         false,
     )?;
-    let rule = checked_item(
+    let smart = checked_item(
         app,
-        MODE_RULE,
-        if en { "Rule" } else { "规则" },
-        snapshot.mode == RuntimeMode::Rule,
+        POLICY_SMART,
+        if en { "Smart routing" } else { "智能分流" },
+        snapshot.routing_policy == RoutingPolicy::Smart,
+    )?;
+    let follow_profile = checked_item(
+        app,
+        POLICY_FOLLOW_PROFILE,
+        if en { "Follow profile" } else { "跟随配置" },
+        snapshot.routing_policy == RoutingPolicy::FollowProfile,
     )?;
     let global = checked_item(
         app,
-        MODE_GLOBAL,
-        if en { "Global" } else { "全局" },
-        snapshot.mode == RuntimeMode::Global,
+        POLICY_GLOBAL_PROXY,
+        if en { "Global proxy" } else { "全局代理" },
+        snapshot.routing_policy == RoutingPolicy::GlobalProxy,
     )?;
     let direct = checked_item(
         app,
-        MODE_DIRECT,
+        POLICY_DIRECT,
         if en { "Direct" } else { "直连" },
-        snapshot.mode == RuntimeMode::Direct,
+        snapshot.routing_policy == RoutingPolicy::Direct,
     )?;
     let mode_menu = Submenu::with_items(
         app,
-        if en { "Mode" } else { "运行模式" },
+        if en { "Routing" } else { "分流策略" },
         true,
-        &[&rule, &global, &direct],
+        &[&smart, &follow_profile, &global, &direct],
     )
     .map_err(|_| AppError::DesktopIntegration)?;
 
@@ -400,12 +408,12 @@ fn tray_snapshot(app: &AppHandle) -> Result<TraySnapshot, AppError> {
         .language;
     let coordinator = app.state::<Mutex<RuntimeCoordinator>>();
     let _coordinator = coordinator.lock().map_err(|_| AppError::StateUnavailable)?;
-    let mode = app
+    let routing_policy = app
         .state::<Mutex<NetworkSettingsRepository>>()
         .lock()
         .map_err(|_| AppError::StateUnavailable)?
         .get()
-        .mode;
+        .routing_policy;
     let selections = app.state::<Mutex<SelectionRepository>>();
     let profiles = app.state::<Mutex<ProfileService>>();
     let selections = selections.lock().map_err(|_| AppError::StateUnavailable)?;
@@ -445,7 +453,7 @@ fn tray_snapshot(app: &AppHandle) -> Result<TraySnapshot, AppError> {
     Ok(TraySnapshot {
         language,
         core_running,
-        mode,
+        routing_policy,
         proxy_state,
         tun_phase,
         recent,

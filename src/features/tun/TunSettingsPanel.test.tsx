@@ -178,15 +178,15 @@ describe("TunSettingsPanel", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("shows domestic direct as waiting while TUN is off", async () => {
+  it("shows routing data as waiting while TUN is off", async () => {
     render(<TunSettingsPanel />);
 
-    expect(await screen.findByText("Domestic direct")).toBeInTheDocument();
+    expect(await screen.findByText("Routing data")).toBeInTheDocument();
     expect(screen.getByText("Waiting for TUN")).toBeInTheDocument();
     expect(screen.getByText("Rule data 2026-08-06.0728")).toBeInTheDocument();
   });
 
-  it("shows domestic direct as enabled only when TUN is running", async () => {
+  it("shows routing data as enabled only when TUN is running", async () => {
     invokeMock.mockImplementation((command: string) => {
       if (command === "get_tun_status") {
         return Promise.resolve({
@@ -200,7 +200,7 @@ describe("TunSettingsPanel", () => {
     });
     render(<TunSettingsPanel />);
 
-    expect(await screen.findByText("Domestic direct")).toBeInTheDocument();
+    expect(await screen.findByText("Routing data")).toBeInTheDocument();
     expect(screen.getByText("Enabled")).toBeInTheDocument();
   });
 

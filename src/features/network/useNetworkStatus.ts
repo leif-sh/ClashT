@@ -4,18 +4,20 @@ import {
   enableSystemProxy,
   getNetworkStatus,
   onNetworkSettingsChanged,
-  onRuntimeModeChanged,
+  onRoutingPolicyChanged,
   onSystemProxyStatusChanged,
   setAllowLan,
-  setRuntimeMode,
+  setRoutingPolicy,
   updateProxyBypass,
   type NetworkStatus,
-  type RuntimeMode,
+  type RoutingPolicy,
 } from "../../shared/api/network";
 import { normalizeCommandError } from "../../shared/api/errors";
 
 const initialStatus: NetworkStatus = {
-  mode: "rule",
+  routing_policy: "smart",
+  effective_core_mode: "rule",
+  global_proxy_available: false,
   allow_lan: false,
   bypass: [],
   system_proxy: { state: "disabled", enabled: false },
@@ -63,7 +65,7 @@ export function useNetworkStatus() {
         if (!disposed) setLoading(false);
       });
     capture(onNetworkSettingsChanged(setStatus));
-    capture(onRuntimeModeChanged(setStatus));
+    capture(onRoutingPolicyChanged(setStatus));
     capture(
       onSystemProxyStatusChanged((systemProxy) => {
         setStatus((current) => ({
@@ -121,7 +123,8 @@ export function useNetworkStatus() {
     operation,
     errorCode,
     refresh,
-    setMode: (mode: RuntimeMode) => run("mode", () => setRuntimeMode(mode)),
+    setPolicy: (policy: RoutingPolicy) =>
+      run("routingPolicy", () => setRoutingPolicy(policy)),
     setLan: (enabled: boolean, confirmed: boolean) =>
       run("lan", () => setAllowLan(enabled, confirmed)),
     saveBypass: (bypass: string[]) =>

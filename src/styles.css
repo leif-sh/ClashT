@@ -1503,6 +1503,97 @@ button.selected {
   padding: 0.65rem 0.2rem;
 }
 
+.routing-policy-fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0.9rem 0.2rem 1.1rem;
+  border: 0;
+  border-bottom: 1px solid var(--divider);
+}
+
+.routing-policy-fieldset > legend {
+  padding: 0;
+  color: var(--text);
+  font-size: 0.88rem;
+  font-weight: 650;
+}
+
+.routing-policy-fieldset > p {
+  margin: 0.35rem 0 0.8rem;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+}
+
+.routing-policy-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+.routing-policy-card {
+  display: grid;
+  gap: 0.45rem;
+  min-height: 7rem;
+  padding: 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  color: var(--text-muted);
+  background: color-mix(in srgb, var(--surface-raised) 58%, transparent);
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    background 120ms ease;
+}
+
+.routing-policy-card:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.routing-policy-card.selected {
+  border-color: color-mix(in srgb, var(--accent) 62%, var(--border));
+  background: color-mix(in srgb, var(--accent) 11%, var(--surface-raised));
+  box-shadow: inset 0 1px rgb(255 255 255 / 5%);
+}
+
+.routing-policy-card:has(input:disabled) {
+  cursor: not-allowed;
+  opacity: 0.52;
+}
+
+.routing-policy-card input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.routing-policy-card-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  color: var(--text);
+}
+
+.routing-policy-card-heading small {
+  padding: 0.16rem 0.42rem;
+  border: 1px solid color-mix(in srgb, var(--success) 30%, var(--border));
+  border-radius: 999px;
+  color: var(--success);
+  font-size: 0.65rem;
+}
+
+.routing-policy-card > span:not(.routing-policy-card-heading),
+.routing-policy-card em {
+  font-size: 0.75rem;
+  font-style: normal;
+  line-height: 1.45;
+}
+
+.routing-policy-card em {
+  color: var(--warning);
+}
+
 .bypass-editor {
   border-top: 1px solid var(--divider);
   padding: 0.75rem 0.2rem 0.2rem;
@@ -2611,6 +2702,10 @@ button.selected {
 }
 
 @media (max-width: 760px) {
+  .routing-policy-grid {
+    grid-template-columns: 1fr;
+  }
+
   .monitoring-grid,
   .connection-toolbar,
   .log-toolbar {

@@ -2,13 +2,33 @@ use serde::{Deserialize, Serialize};
 
 use crate::proxy::RuntimeMode;
 
-pub(crate) const NETWORK_SETTINGS_VERSION: u16 = 1;
+pub(crate) const NETWORK_SETTINGS_VERSION: u16 = 2;
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum RoutingPolicy {
+    #[default]
+    Smart,
+    FollowProfile,
+    GlobalProxy,
+    Direct,
+}
+
+impl RoutingPolicy {
+    pub(crate) const fn mihomo_mode(self) -> RuntimeMode {
+        match self {
+            Self::Smart | Self::FollowProfile => RuntimeMode::Rule,
+            Self::GlobalProxy => RuntimeMode::Global,
+            Self::Direct => RuntimeMode::Direct,
+        }
+    }
+}
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(default)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct NetworkSettings {
     pub(crate) schema_version: u16,
-    pub(crate) mode: RuntimeMode,
+    pub(crate) routing_policy: RoutingPolicy,
     pub(crate) allow_lan: bool,
     pub(crate) bypass: Vec<String>,
 }
@@ -17,7 +37,7 @@ impl Default for NetworkSettings {
     fn default() -> Self {
         Self {
             schema_version: NETWORK_SETTINGS_VERSION,
-            mode: RuntimeMode::Rule,
+            routing_policy: RoutingPolicy::Smart,
             allow_lan: false,
             bypass: vec!["localhost".into(), "127.*".into(), "<local>".into()],
         }

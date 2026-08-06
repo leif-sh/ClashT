@@ -6,14 +6,14 @@ use crate::{
     error::AppError,
     profile::storage::atomic_write,
     proxy::RuntimeMode,
-    runtime::NetworkSettings,
+    runtime::{NetworkSettings, RoutingPolicy},
     tun::{CaptureMode, TunSettings},
 };
 
 const MIXED_PORT: u16 = 7890;
 const CONTROLLER_PORT: u16 = 9090;
 const MAX_CONFIG_BYTES: usize = 4 * 1024 * 1024;
-const MANAGED_TUN_DIRECT_RULES: [&str; 8] = [
+const MANAGED_SMART_DIRECT_RULES: [&str; 8] = [
     "IP-CIDR,10.0.0.0/8,DIRECT,no-resolve",
     "IP-CIDR,172.16.0.0/12,DIRECT,no-resolve",
     "IP-CIDR,192.168.0.0/16,DIRECT,no-resolve",
@@ -66,22 +66,10 @@ impl RuntimeMaterializer {
             Value::String(format!("127.0.0.1:{CONTROLLER_PORT}")),
         );
         insert(root, "secret", Value::String(controller_secret.into()));
-        let tun_enabled = tun_settings.capture_mode == CaptureMode::Tun;
         insert(
             root,
             "mode",
-            Value::String(
-                if tun_enabled {
-                    "rule"
-                } else {
-                    match settings.mode {
-                        RuntimeMode::Rule => "rule",
-                        RuntimeMode::Global => "global",
-                        RuntimeMode::Direct => "direct",
-                    }
-                }
-                .into(),
-            ),
+            Value::String(runtime_mode_name(settings.routing_policy.mihomo_mode()).into()),
         );
         insert(root, "allow-lan", Value::Bool(settings.allow_lan));
         insert(
@@ -93,15 +81,17 @@ impl RuntimeMaterializer {
             Value::String("tun".into()),
             Value::Mapping(materialize_tun(tun_settings)),
         );
-        if tun_enabled {
+        if tun_settings.capture_mode == CaptureMode::Tun {
             root.insert(
                 Value::String("dns".into()),
                 Value::Mapping(materialize_tun_dns()),
             );
+        }
+        if settings.routing_policy == RoutingPolicy::Smart {
             insert(root, "geodata-mode", Value::Bool(false));
             insert(root, "geo-auto-update", Value::Bool(false));
         }
-        materialize_tun_routing_rules(root, settings, tun_settings)?;
+        materialize_routing_rules(root, settings)?;
 
         let bytes = serde_yaml_ng::to_string(&document)
             .map_err(|_| AppError::InvalidRuntimeConfig)?
@@ -110,6 +100,14 @@ impl RuntimeMaterializer {
             return Err(AppError::InvalidRuntimeConfig);
         }
         atomic_write(candidate_path, &bytes)
+    }
+}
+
+const fn runtime_mode_name(mode: RuntimeMode) -> &'static str {
+    match mode {
+        RuntimeMode::Rule => "rule",
+        RuntimeMode::Global => "global",
+        RuntimeMode::Direct => "direct",
     }
 }
 
@@ -189,39 +187,71 @@ fn string_sequence(values: &[&str]) -> Value {
     )
 }
 
-fn materialize_tun_routing_rules(
+fn materialize_routing_rules(
     root: &mut Mapping,
     settings: &NetworkSettings,
-    tun_settings: &TunSettings,
 ) -> Result<(), AppError> {
-    if tun_settings.capture_mode != CaptureMode::Tun {
-        return Ok(());
+    match settings.routing_policy {
+        RoutingPolicy::Smart => materialize_smart_rules(root, settings),
+        RoutingPolicy::FollowProfile => materialize_follow_profile_rules(root, settings),
+        RoutingPolicy::GlobalProxy | RoutingPolicy::Direct => Ok(()),
     }
+}
 
+fn profile_rules(root: &Mapping, required: bool) -> Result<Vec<Value>, AppError> {
     let rules_key = Value::String("rules".into());
-    let existing = match root.get(&rules_key) {
+    let rules = match root.get(&rules_key) {
         Some(Value::Sequence(rules)) => rules.clone(),
         Some(_) => return Err(AppError::InvalidRuntimeConfig),
+        None if required => return Err(AppError::InvalidRuntimeConfig),
         None => Vec::new(),
     };
-    let mut rules = settings
+    Ok(rules)
+}
+
+fn bypass_rules(settings: &NetworkSettings) -> Result<Vec<Value>, AppError> {
+    settings
         .bypass
         .iter()
         .map(|entry| bypass_rule(entry).map(Value::String))
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect()
+}
+
+fn materialize_smart_rules(root: &mut Mapping, settings: &NetworkSettings) -> Result<(), AppError> {
+    let existing = profile_rules(root, false)?;
+    let mut rules = bypass_rules(settings)?;
     rules.extend(existing);
-    let rules = insert_before_terminal_match(rules, &MANAGED_TUN_DIRECT_RULES);
-    root.insert(rules_key, Value::Sequence(rules));
+    let rules = insert_smart_rules(rules, &MANAGED_SMART_DIRECT_RULES);
+    root.insert(Value::String("rules".into()), Value::Sequence(rules));
     Ok(())
 }
 
-fn insert_before_terminal_match(existing: Vec<Value>, managed_rules: &[&str]) -> Vec<Value> {
+fn materialize_follow_profile_rules(
+    root: &mut Mapping,
+    settings: &NetworkSettings,
+) -> Result<(), AppError> {
+    let existing = profile_rules(root, true)?;
+    if existing.is_empty() {
+        return Err(AppError::InvalidRuntimeConfig);
+    }
+    let mut rules = bypass_rules(settings)?;
+    rules.extend(existing);
+    root.insert(Value::String("rules".into()), Value::Sequence(rules));
+    Ok(())
+}
+
+fn insert_smart_rules(existing: Vec<Value>, managed_rules: &[&str]) -> Vec<Value> {
     let terminal = existing.iter().position(is_terminal_match);
-    let searchable_end = terminal.unwrap_or(existing.len());
     let mut result = Vec::with_capacity(existing.len() + managed_rules.len() + 1);
-    result.extend(existing[..searchable_end].iter().cloned());
+    result.extend(
+        existing
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| Some(*index) != terminal)
+            .map(|(_, rule)| rule.clone()),
+    );
     for managed in managed_rules {
-        let already_present = existing[..searchable_end].iter().any(|rule| {
+        let already_present = result.iter().any(|rule| {
             rule.as_str()
                 .is_some_and(|rule| is_equivalent_managed_rule(rule, managed))
         });
@@ -229,12 +259,7 @@ fn insert_before_terminal_match(existing: Vec<Value>, managed_rules: &[&str]) ->
             result.push(Value::String((*managed).into()));
         }
     }
-    result.extend(existing[searchable_end..].iter().cloned());
-    if terminal.is_none() {
-        result.push(Value::String("MATCH,GLOBAL".into()));
-    } else if searchable_end + 1 < existing.len() {
-        eprintln!("clashT: profile contains rules after the first terminal MATCH; preserving them");
-    }
+    result.push(Value::String("MATCH,GLOBAL".into()));
     result
 }
 
@@ -328,8 +353,7 @@ fn ipv4_wildcard_cidr(entry: &str) -> Option<String> {
 mod tests {
     use super::RuntimeMaterializer;
     use crate::{
-        proxy::RuntimeMode,
-        runtime::NetworkSettings,
+        runtime::{NetworkSettings, RoutingPolicy},
         tun::{CaptureMode, TunSettings},
     };
     use std::fs;
@@ -348,7 +372,7 @@ mod tests {
         )
         .unwrap();
         let settings = NetworkSettings {
-            mode: RuntimeMode::Global,
+            routing_policy: RoutingPolicy::GlobalProxy,
             allow_lan: true,
             ..NetworkSettings::default()
         };
@@ -398,7 +422,7 @@ mod tests {
     }
 
     #[test]
-    fn tun_mode_replaces_hostile_fields_with_the_fixed_policy() {
+    fn tun_capture_preserves_global_proxy_policy_and_replaces_hostile_fields() {
         let root = tempdir().unwrap();
         let generated = root.path().join("generated.yaml");
         let candidate = root.path().join("candidate-active.yaml");
@@ -413,7 +437,7 @@ mod tests {
             ..TunSettings::default()
         };
         let settings = NetworkSettings {
-            mode: RuntimeMode::Global,
+            routing_policy: RoutingPolicy::GlobalProxy,
             ..NetworkSettings::default()
         };
 
@@ -434,9 +458,9 @@ mod tests {
         assert!(value["tun"]["device"].is_null());
         assert!(value["tun"]["mtu"].is_null());
         assert!(value["tun"]["route-address"].is_null());
-        assert_eq!(value["mode"].as_str(), Some("rule"));
-        assert_eq!(value["geodata-mode"].as_bool(), Some(false));
-        assert_eq!(value["geo-auto-update"].as_bool(), Some(false));
+        assert_eq!(value["mode"].as_str(), Some("global"));
+        assert!(value["geodata-mode"].is_null());
+        assert!(value["geo-auto-update"].is_null());
         assert_eq!(value["dns"]["enable"].as_bool(), Some(true));
         assert_eq!(value["dns"]["ipv6"].as_bool(), Some(false));
         assert_eq!(value["dns"]["prefer-h3"].as_bool(), Some(false));
@@ -471,7 +495,7 @@ mod tests {
     }
 
     #[test]
-    fn tun_mode_prepends_program_bypass_as_direct_rules() {
+    fn smart_policy_prepends_program_bypass_and_cn_direct_rules() {
         let root = tempdir().unwrap();
         let generated = root.path().join("generated.yaml");
         let candidate = root.path().join("candidate-active.yaml");
@@ -531,13 +555,13 @@ mod tests {
                 "IP-CIDR6,fe80::/10,DIRECT,no-resolve",
                 "GEOSITE,CN,DIRECT",
                 "GEOIP,CN,DIRECT,no-resolve",
-                "MATCH,Proxy",
+                "MATCH,GLOBAL",
             ]
         );
     }
 
     #[test]
-    fn tun_mode_keeps_profile_rules_ahead_of_cn_defaults_and_preserves_tail() {
+    fn smart_policy_keeps_profile_rules_ahead_of_cn_defaults_and_preserves_tail() {
         let root = tempdir().unwrap();
         let generated = root.path().join("generated.yaml");
         let candidate = root.path().join("candidate-active.yaml");
@@ -583,12 +607,21 @@ mod tests {
                 .count(),
             1
         );
-        assert_eq!(rules[rules.len() - 2], "MATCH,Proxy");
-        assert_eq!(rules[rules.len() - 1], "DOMAIN,dead.example,DIRECT");
+        assert!(
+            rules
+                .iter()
+                .position(|rule| *rule == "DOMAIN,dead.example,DIRECT")
+                .unwrap()
+                < rules
+                    .iter()
+                    .position(|rule| *rule == "IP-CIDR,10.0.0.0/8,DIRECT,no-resolve")
+                    .unwrap()
+        );
+        assert_eq!(rules[rules.len() - 1], "MATCH,GLOBAL");
     }
 
     #[test]
-    fn tun_mode_rejects_non_sequence_rules() {
+    fn smart_policy_rejects_non_sequence_rules() {
         let root = tempdir().unwrap();
         let generated = root.path().join("generated.yaml");
         let candidate = root.path().join("candidate-active.yaml");
@@ -610,7 +643,7 @@ mod tests {
     }
 
     #[test]
-    fn system_proxy_mode_preserves_profile_rules_without_program_bypass() {
+    fn follow_profile_preserves_profile_rules_after_program_bypass() {
         let root = tempdir().unwrap();
         let generated = root.path().join("generated.yaml");
         let candidate = root.path().join("candidate-active.yaml");
@@ -620,24 +653,29 @@ mod tests {
         )
         .unwrap();
 
+        let settings = NetworkSettings {
+            routing_policy: RoutingPolicy::FollowProfile,
+            ..NetworkSettings::default()
+        };
         RuntimeMaterializer::materialize(
             &generated,
             &candidate,
-            &NetworkSettings::default(),
+            &settings,
             &TunSettings::default(),
             "expected",
         )
         .unwrap();
         let value: serde_yaml_ng::Value =
             serde_yaml_ng::from_slice(&fs::read(candidate).unwrap()).unwrap();
-        assert_eq!(value["rules"][0].as_str(), Some("MATCH,Proxy"));
-        assert_eq!(value["rules"].as_sequence().unwrap().len(), 1);
+        assert_eq!(value["rules"][0].as_str(), Some("DOMAIN,localhost,DIRECT"));
+        assert_eq!(value["rules"][3].as_str(), Some("MATCH,Proxy"));
+        assert_eq!(value["rules"].as_sequence().unwrap().len(), 4);
         assert_eq!(value["dns"]["enable"].as_bool(), Some(false));
         assert_eq!(value["dns"]["nameserver"][0].as_str(), Some("system"));
     }
 
     #[test]
-    fn tun_mode_routes_unmatched_traffic_through_the_current_global_selection() {
+    fn smart_policy_routes_unmatched_traffic_through_global() {
         let root = tempdir().unwrap();
         let generated = root.path().join("generated.yaml");
         let candidate = root.path().join("candidate-active.yaml");
@@ -669,6 +707,27 @@ mod tests {
     }
 
     #[test]
+    fn follow_profile_rejects_a_profile_without_rules() {
+        let root = tempdir().unwrap();
+        let generated = root.path().join("generated.yaml");
+        let candidate = root.path().join("candidate-active.yaml");
+        fs::write(&generated, "proxies: []\n").unwrap();
+        let settings = NetworkSettings {
+            routing_policy: RoutingPolicy::FollowProfile,
+            ..NetworkSettings::default()
+        };
+
+        assert!(RuntimeMaterializer::materialize(
+            &generated,
+            &candidate,
+            &settings,
+            &TunSettings::default(),
+            "expected",
+        )
+        .is_err());
+    }
+
+    #[test]
     fn rejects_a_generated_config_larger_than_four_mib() {
         let root = tempdir().unwrap();
         let generated = root.path().join("generated.yaml");
@@ -687,12 +746,12 @@ mod tests {
 
     #[cfg(target_os = "windows")]
     #[test]
-    fn every_mode_and_lan_combination_passes_fixed_mihomo_validation() {
+    fn every_policy_capture_and_lan_combination_passes_fixed_mihomo_validation() {
         let root = tempdir().unwrap();
         let generated = root.path().join("generated.yaml");
         fs::write(
             &generated,
-            "proxies:\n  - {name: Node, type: socks5, server: 127.0.0.1, port: 1080}\n",
+            "proxies:\n  - {name: Node, type: socks5, server: 127.0.0.1, port: 1080}\nrules:\n  - MATCH,Node\n",
         )
         .unwrap();
         let binary = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -708,11 +767,16 @@ mod tests {
         )
         .unwrap();
 
-        for mode in [RuntimeMode::Rule, RuntimeMode::Global, RuntimeMode::Direct] {
+        for routing_policy in [
+            RoutingPolicy::Smart,
+            RoutingPolicy::FollowProfile,
+            RoutingPolicy::GlobalProxy,
+            RoutingPolicy::Direct,
+        ] {
             for allow_lan in [false, true] {
                 for capture_mode in [CaptureMode::SystemProxy, CaptureMode::Tun] {
                     let settings = NetworkSettings {
-                        mode,
+                        routing_policy,
                         allow_lan,
                         ..NetworkSettings::default()
                     };
@@ -721,7 +785,7 @@ mod tests {
                         ..TunSettings::default()
                     };
                     let candidate = root.path().join(format!(
-                        "candidate-{mode:?}-{allow_lan}-{capture_mode:?}.yaml"
+                        "candidate-{routing_policy:?}-{allow_lan}-{capture_mode:?}.yaml"
                     ));
                     RuntimeMaterializer::materialize(
                         &generated,
@@ -740,9 +804,26 @@ mod tests {
                         .unwrap();
                     assert!(
                         output.status.success(),
-                        "failed for {mode:?}, allow_lan={allow_lan}, capture={capture_mode:?}: {} {}",
+                        "failed for {routing_policy:?}, allow_lan={allow_lan}, capture={capture_mode:?}: {} {}",
                         String::from_utf8_lossy(&output.stdout),
                         String::from_utf8_lossy(&output.stderr)
+                    );
+                    let value: serde_yaml_ng::Value =
+                        serde_yaml_ng::from_slice(&fs::read(&candidate).unwrap()).unwrap();
+                    let expected_mode = match routing_policy {
+                        RoutingPolicy::Smart | RoutingPolicy::FollowProfile => "rule",
+                        RoutingPolicy::GlobalProxy => "global",
+                        RoutingPolicy::Direct => "direct",
+                    };
+                    assert_eq!(value["mode"].as_str(), Some(expected_mode));
+                    assert_eq!(
+                        value["tun"]["enable"].as_bool(),
+                        Some(capture_mode == CaptureMode::Tun)
+                    );
+                    let serialized = serde_yaml_ng::to_string(&value).unwrap();
+                    assert_eq!(
+                        serialized.contains("GEOSITE,CN,DIRECT"),
+                        routing_policy == RoutingPolicy::Smart
                     );
                 }
             }

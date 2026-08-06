@@ -34,10 +34,14 @@ export function RuntimeSummary() {
       <article className="panel summary-card summary-mode">
         <div className="summary-card-heading">
           <span className="summary-icon mode-icon" aria-hidden="true" />
-          <span>{t("dashboard.currentMode")}</span>
+          <span>{t("dashboard.currentRoutingPolicy")}</span>
         </div>
-        <strong>{t(`network.modes.${network.status.mode}`)}</strong>
-        <p>{t(`network.modeDescriptions.${network.status.mode}`)}</p>
+        <strong>
+          {t(`network.policies.${network.status.routing_policy}.name`)}
+        </strong>
+        <p>
+          {t(`network.policies.${network.status.routing_policy}.description`)}
+        </p>
       </article>
 
       <article className="panel summary-card">
