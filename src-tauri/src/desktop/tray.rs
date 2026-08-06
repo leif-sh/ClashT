@@ -37,6 +37,7 @@ const MODE_GLOBAL: &str = "mode_global";
 const MODE_DIRECT: &str = "mode_direct";
 const RECENT_PREFIX: &str = "recent_";
 const QUIT: &str = "quit";
+const TRAY_ICON_SIZE: u32 = 256;
 const PROXY_ENABLED_ICON_RGBA: &[u8] = include_bytes!("../../icons/tray-proxy-enabled.rgba");
 const TUN_ENABLED_ICON_RGBA: &[u8] = include_bytes!("../../icons/tray-tun-enabled.rgba");
 
@@ -233,11 +234,11 @@ fn system_proxy_is_managed(app: &AppHandle) -> Result<bool, AppError> {
 }
 
 fn proxy_enabled_icon() -> Image<'static> {
-    Image::new(PROXY_ENABLED_ICON_RGBA, 64, 64)
+    Image::new(PROXY_ENABLED_ICON_RGBA, TRAY_ICON_SIZE, TRAY_ICON_SIZE)
 }
 
 fn tun_enabled_icon() -> Image<'static> {
-    Image::new(TUN_ENABLED_ICON_RGBA, 64, 64)
+    Image::new(TUN_ENABLED_ICON_RGBA, TRAY_ICON_SIZE, TRAY_ICON_SIZE)
 }
 
 fn build_menu(app: &AppHandle) -> Result<Menu<tauri::Wry>, AppError> {
@@ -503,7 +504,10 @@ fn tun_status_label(phase: TunTransitionPhase, en: bool) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::{proxy_label, tun_status_label};
+    use super::{
+        proxy_label, tun_status_label, PROXY_ENABLED_ICON_RGBA, TRAY_ICON_SIZE,
+        TUN_ENABLED_ICON_RGBA,
+    };
     use crate::system_proxy::SystemProxyState;
     use crate::tun::TunTransitionPhase;
 
@@ -541,5 +545,13 @@ mod tests {
             tun_status_label(TunTransitionPhase::RecoveryRequired, false),
             "TUN：需要恢复"
         );
+    }
+
+    #[test]
+    fn enabled_tray_icons_include_high_dpi_rgba_pixels() {
+        let expected = (TRAY_ICON_SIZE * TRAY_ICON_SIZE * 4) as usize;
+
+        assert_eq!(PROXY_ENABLED_ICON_RGBA.len(), expected);
+        assert_eq!(TUN_ENABLED_ICON_RGBA.len(), expected);
     }
 }
