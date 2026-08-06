@@ -20,6 +20,7 @@ const initialStatus: TunStatus = {
   core_owner: "local",
   last_healthy_at: null,
   recovery_attempts: 0,
+  routing_assets_version: null,
 };
 
 export function useTunStatus() {

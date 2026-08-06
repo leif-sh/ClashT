@@ -13,6 +13,16 @@ use crate::{
 const MIXED_PORT: u16 = 7890;
 const CONTROLLER_PORT: u16 = 9090;
 const MAX_CONFIG_BYTES: usize = 4 * 1024 * 1024;
+const MANAGED_TUN_DIRECT_RULES: [&str; 8] = [
+    "IP-CIDR,10.0.0.0/8,DIRECT,no-resolve",
+    "IP-CIDR,172.16.0.0/12,DIRECT,no-resolve",
+    "IP-CIDR,192.168.0.0/16,DIRECT,no-resolve",
+    "IP-CIDR,169.254.0.0/16,DIRECT,no-resolve",
+    "IP-CIDR6,fc00::/7,DIRECT,no-resolve",
+    "IP-CIDR6,fe80::/10,DIRECT,no-resolve",
+    "GEOSITE,CN,DIRECT",
+    "GEOIP,CN,DIRECT,no-resolve",
+];
 
 pub(crate) struct RuntimeMaterializer;
 
@@ -88,6 +98,8 @@ impl RuntimeMaterializer {
                 Value::String("dns".into()),
                 Value::Mapping(materialize_tun_dns()),
             );
+            insert(root, "geodata-mode", Value::Bool(false));
+            insert(root, "geo-auto-update", Value::Bool(false));
         }
         materialize_tun_routing_rules(root, settings, tun_settings)?;
 
@@ -192,22 +204,61 @@ fn materialize_tun_routing_rules(
         Some(_) => return Err(AppError::InvalidRuntimeConfig),
         None => Vec::new(),
     };
-    let has_terminal_match = existing.iter().any(|rule| {
-        rule.as_str()
-            .and_then(|rule| rule.split(',').next())
-            .is_some_and(|kind| kind.eq_ignore_ascii_case("MATCH"))
-    });
     let mut rules = settings
         .bypass
         .iter()
         .map(|entry| bypass_rule(entry).map(Value::String))
         .collect::<Result<Vec<_>, _>>()?;
     rules.extend(existing);
-    if !has_terminal_match {
-        rules.push(Value::String("MATCH,GLOBAL".into()));
-    }
+    let rules = insert_before_terminal_match(rules, &MANAGED_TUN_DIRECT_RULES);
     root.insert(rules_key, Value::Sequence(rules));
     Ok(())
+}
+
+fn insert_before_terminal_match(existing: Vec<Value>, managed_rules: &[&str]) -> Vec<Value> {
+    let terminal = existing.iter().position(is_terminal_match);
+    let searchable_end = terminal.unwrap_or(existing.len());
+    let mut result = Vec::with_capacity(existing.len() + managed_rules.len() + 1);
+    result.extend(existing[..searchable_end].iter().cloned());
+    for managed in managed_rules {
+        let already_present = existing[..searchable_end].iter().any(|rule| {
+            rule.as_str()
+                .is_some_and(|rule| is_equivalent_managed_rule(rule, managed))
+        });
+        if !already_present {
+            result.push(Value::String((*managed).into()));
+        }
+    }
+    result.extend(existing[searchable_end..].iter().cloned());
+    if terminal.is_none() {
+        result.push(Value::String("MATCH,GLOBAL".into()));
+    } else if searchable_end + 1 < existing.len() {
+        eprintln!("clashT: profile contains rules after the first terminal MATCH; preserving them");
+    }
+    result
+}
+
+fn is_terminal_match(rule: &Value) -> bool {
+    rule.as_str()
+        .and_then(|rule| rule.split(',').next())
+        .is_some_and(|kind| kind.trim().eq_ignore_ascii_case("MATCH"))
+}
+
+fn is_equivalent_managed_rule(rule: &str, managed: &str) -> bool {
+    let rule = rule.split(',').map(str::trim).collect::<Vec<_>>();
+    let managed = managed.split(',').map(str::trim).collect::<Vec<_>>();
+    rule.len() == managed.len()
+        && rule
+            .iter()
+            .zip(managed.iter())
+            .enumerate()
+            .all(|(index, (candidate, expected))| match index {
+                0 => candidate.eq_ignore_ascii_case(expected),
+                1 if expected.eq_ignore_ascii_case("CN") => {
+                    candidate.eq_ignore_ascii_case(expected)
+                }
+                _ => candidate == expected,
+            })
 }
 
 fn bypass_rule(entry: &str) -> Result<String, AppError> {
@@ -384,6 +435,8 @@ mod tests {
         assert!(value["tun"]["mtu"].is_null());
         assert!(value["tun"]["route-address"].is_null());
         assert_eq!(value["mode"].as_str(), Some("rule"));
+        assert_eq!(value["geodata-mode"].as_bool(), Some(false));
+        assert_eq!(value["geo-auto-update"].as_bool(), Some(false));
         assert_eq!(value["dns"]["enable"].as_bool(), Some(true));
         assert_eq!(value["dns"]["ipv6"].as_bool(), Some(false));
         assert_eq!(value["dns"]["prefer-h3"].as_bool(), Some(false));
@@ -471,9 +524,89 @@ mod tests {
                 "IP-CIDR,10.0.0.0/8,DIRECT,no-resolve",
                 "IP-CIDR6,::1/128,DIRECT,no-resolve",
                 "DOMAIN,example.com,Proxy",
+                "IP-CIDR,172.16.0.0/12,DIRECT,no-resolve",
+                "IP-CIDR,192.168.0.0/16,DIRECT,no-resolve",
+                "IP-CIDR,169.254.0.0/16,DIRECT,no-resolve",
+                "IP-CIDR6,fc00::/7,DIRECT,no-resolve",
+                "IP-CIDR6,fe80::/10,DIRECT,no-resolve",
+                "GEOSITE,CN,DIRECT",
+                "GEOIP,CN,DIRECT,no-resolve",
                 "MATCH,Proxy",
             ]
         );
+    }
+
+    #[test]
+    fn tun_mode_keeps_profile_rules_ahead_of_cn_defaults_and_preserves_tail() {
+        let root = tempdir().unwrap();
+        let generated = root.path().join("generated.yaml");
+        let candidate = root.path().join("candidate-active.yaml");
+        fs::write(
+            &generated,
+            "rules:\n  - DOMAIN,media.example,Proxy\n  - geosite,cn,DIRECT\n  - geoip,Cn,DIRECT,no-resolve\n  - MATCH,Proxy\n  - DOMAIN,dead.example,DIRECT\n",
+        )
+        .unwrap();
+        let tun_settings = TunSettings {
+            capture_mode: CaptureMode::Tun,
+            ..TunSettings::default()
+        };
+
+        RuntimeMaterializer::materialize(
+            &generated,
+            &candidate,
+            &NetworkSettings::default(),
+            &tun_settings,
+            "expected",
+        )
+        .unwrap();
+        let value: serde_yaml_ng::Value =
+            serde_yaml_ng::from_slice(&fs::read(candidate).unwrap()).unwrap();
+        let rules = value["rules"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .map(|rule| rule.as_str().unwrap())
+            .collect::<Vec<_>>();
+
+        assert_eq!(rules[3], "DOMAIN,media.example,Proxy");
+        assert_eq!(
+            rules
+                .iter()
+                .filter(|rule| rule.eq_ignore_ascii_case("geosite,cn,DIRECT"))
+                .count(),
+            1
+        );
+        assert_eq!(
+            rules
+                .iter()
+                .filter(|rule| rule.eq_ignore_ascii_case("geoip,cn,DIRECT,no-resolve"))
+                .count(),
+            1
+        );
+        assert_eq!(rules[rules.len() - 2], "MATCH,Proxy");
+        assert_eq!(rules[rules.len() - 1], "DOMAIN,dead.example,DIRECT");
+    }
+
+    #[test]
+    fn tun_mode_rejects_non_sequence_rules() {
+        let root = tempdir().unwrap();
+        let generated = root.path().join("generated.yaml");
+        let candidate = root.path().join("candidate-active.yaml");
+        fs::write(&generated, "rules: MATCH,DIRECT\n").unwrap();
+        let tun_settings = TunSettings {
+            capture_mode: CaptureMode::Tun,
+            ..TunSettings::default()
+        };
+
+        assert!(RuntimeMaterializer::materialize(
+            &generated,
+            &candidate,
+            &NetworkSettings::default(),
+            &tun_settings,
+            "expected",
+        )
+        .is_err());
+        assert!(!candidate.exists());
     }
 
     #[test]
@@ -565,6 +698,15 @@ mod tests {
         let binary = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("binaries")
             .join("mihomo-x86_64-pc-windows-msvc.exe");
+        let routing = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("resources")
+            .join("routing");
+        fs::copy(routing.join("GeoSite.dat"), root.path().join("GeoSite.dat")).unwrap();
+        fs::copy(
+            routing.join("Country.mmdb"),
+            root.path().join("Country.mmdb"),
+        )
+        .unwrap();
 
         for mode in [RuntimeMode::Rule, RuntimeMode::Global, RuntimeMode::Direct] {
             for allow_lan in [false, true] {

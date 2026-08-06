@@ -37,6 +37,8 @@ pub enum AppError {
     TunTransitionInProgress,
     #[error("TUN recovery is required before another transition")]
     TunRecoveryRequired,
+    #[error("the fixed routing data is missing, damaged, or has the wrong version")]
+    RoutingAssetsInvalid,
     #[error("system proxy cannot be enabled while TUN capture is active")]
     TunSystemProxyConflict,
     #[error("a valid profile is required")]
@@ -239,6 +241,7 @@ impl From<AppError> for CommandError {
             AppError::CoreOwnerConflict => "core_owner_conflict",
             AppError::TunTransitionInProgress => "tun_transition_in_progress",
             AppError::TunRecoveryRequired => "tun_recovery_required",
+            AppError::RoutingAssetsInvalid => "routing_assets_invalid",
             AppError::TunSystemProxyConflict => "tun_system_proxy_conflict",
             AppError::ProfileRequired => "profile_required",
             AppError::InvalidRuntimeConfig => "invalid_runtime_config",

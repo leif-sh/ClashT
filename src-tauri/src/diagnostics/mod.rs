@@ -345,6 +345,7 @@ mod tests {
             core_owner: CoreOwner::Local,
             last_healthy_at: None,
             recovery_attempts: 0,
+            routing_assets_version: Some("2026-08-06.0728".into()),
         }
     }
 

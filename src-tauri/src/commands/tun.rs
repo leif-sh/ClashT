@@ -15,6 +15,7 @@ use crate::{
     paths::AppPaths,
     profile::{storage::atomic_write, PauseReason, ProfileScheduler, ProfileService},
     proxy::{replay_selections, DelayJobRegistry, SelectionRepository},
+    routing_assets::verify_routing_assets,
     runtime::{NetworkSettingsRepository, RuntimeCoordinator, RuntimeMaterializer},
     security::ControllerSecret,
     system_proxy::{emit_status, SystemProxyService},
@@ -35,6 +36,7 @@ pub enum TunComponentAvailability {
     InstallCorrupt,
     VersionMismatch,
     RepairRequired,
+    RoutingAssetsInvalid,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -58,6 +60,7 @@ pub struct TunStatusDto {
     pub(crate) core_owner: CoreOwner,
     pub(crate) last_healthy_at: Option<String>,
     pub(crate) recovery_attempts: u8,
+    pub(crate) routing_assets_version: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -84,7 +87,14 @@ pub async fn get_tun_status(app: AppHandle) -> Result<TunStatusDto, CommandError
         let mut core = core.lock().map_err(|_| AppError::StateUnavailable)?;
         let owner = core.owner();
         let service = core.tun_service_status();
-        Ok::<_, AppError>(tun_status_dto(settings, transition, owner, service))
+        let routing_version = routing_assets_from_app(&app).ok();
+        Ok::<_, AppError>(tun_status_dto(
+            settings,
+            transition,
+            owner,
+            service,
+            routing_version,
+        ))
     })
     .await
     .map_err(|_| CommandError::from(AppError::StateUnavailable))?
@@ -96,6 +106,7 @@ pub(crate) fn tun_status_dto(
     transition: TunTransitionStatus,
     owner: CoreOwner,
     service: Result<ServiceStatus, AppError>,
+    routing_assets_version: Option<String>,
 ) -> TunStatusDto {
     let (component, service_version, protocol_version, recovery_attempts, service_phase) =
         match service {
@@ -163,7 +174,11 @@ pub(crate) fn tun_status_dto(
             }
         };
     TunStatusDto {
-        component,
+        component: if routing_assets_version.is_some() {
+            component
+        } else {
+            TunComponentAvailability::RoutingAssetsInvalid
+        },
         phase,
         service_version,
         protocol_version,
@@ -172,7 +187,16 @@ pub(crate) fn tun_status_dto(
         core_owner: owner,
         last_healthy_at: None,
         recovery_attempts,
+        routing_assets_version,
     }
+}
+
+pub(crate) fn routing_assets_from_app(app: &AppHandle) -> Result<String, AppError> {
+    let resource_dir = app
+        .path()
+        .resource_dir()
+        .map_err(|_| AppError::RoutingAssetsInvalid)?;
+    verify_routing_assets(&resource_dir.join("routing"))
 }
 
 #[tauri::command]
@@ -270,6 +294,7 @@ pub(crate) fn restore_persisted_tun_from_app(
     if settings.capture_mode != CaptureMode::Tun || !settings.validate() {
         return Ok(TunTransitionStatus::default());
     }
+    routing_assets_from_app(app)?;
     let coordinator = app.state::<Mutex<RuntimeCoordinator>>();
     let _coordinator = coordinator.lock().map_err(|_| AppError::StateUnavailable)?;
     let snapshot = RuntimeSnapshot {
@@ -408,6 +433,7 @@ impl<'a> AppTunBackend<'a> {
 
 impl TunTransitionBackend for AppTunBackend<'_> {
     fn preflight_enable(&mut self) -> Result<RuntimeSnapshot, AppError> {
+        routing_assets_from_app(self.app)?;
         let core = self.app.state::<Mutex<CoreManager>>();
         let core = core.lock().map_err(|_| AppError::StateUnavailable)?;
         let status = core.status();
@@ -634,6 +660,7 @@ mod tests {
             TunOrchestrator::default().status(),
             CoreOwner::Local,
             Err(AppError::TunServiceUnavailable),
+            Some("2026-08-06.0728".into()),
         );
         assert_eq!(status.component, TunComponentAvailability::InstallCorrupt);
         assert_eq!(status.phase, TunUiPhase::Disabled);
@@ -654,6 +681,7 @@ mod tests {
             transition.status(),
             CoreOwner::Service,
             Ok(service(ServicePhase::Recovering, 2)),
+            Some("2026-08-06.0728".into()),
         );
         assert_eq!(status.component, TunComponentAvailability::Recovering);
         assert_eq!(status.phase, TunUiPhase::Recovering);
@@ -670,7 +698,24 @@ mod tests {
             TunOrchestrator::default().status(),
             CoreOwner::Local,
             Ok(service),
+            Some("2026-08-06.0728".into()),
         );
         assert_eq!(status.component, TunComponentAvailability::VersionMismatch);
+    }
+
+    #[test]
+    fn invalid_routing_assets_never_look_ready() {
+        let status = tun_status_dto(
+            TunSettings::default(),
+            TunOrchestrator::default().status(),
+            CoreOwner::Local,
+            Ok(service(ServicePhase::Stopped, 0)),
+            None,
+        );
+        assert_eq!(
+            status.component,
+            TunComponentAvailability::RoutingAssetsInvalid
+        );
+        assert!(status.routing_assets_version.is_none());
     }
 }

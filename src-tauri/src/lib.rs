@@ -10,6 +10,7 @@ mod paths;
 mod profile;
 mod proxy;
 mod recovery;
+mod routing_assets;
 mod runtime;
 mod security;
 mod settings;

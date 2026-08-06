@@ -10,7 +10,7 @@
 >
 > 前端规范：`design/FRONTEND_DESIGN_PROMPT.md`
 >
-> 状态：待实施
+> 状态：自动化实现与安装包构建完成，待 Windows 手工矩阵
 
 ## 1. 目标
 

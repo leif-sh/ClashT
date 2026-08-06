@@ -113,6 +113,18 @@ export function validateTunInstallerConfig({
       throw new Error(`required external binary is missing: ${binary}`);
     }
   }
+  const requiredRoutingResources = {
+    "resources/routing/GeoSite.dat": "routing/GeoSite.dat",
+    "resources/routing/Country.mmdb": "routing/Country.mmdb",
+    "resources/routing/manifest.json": "routing/manifest.json",
+  };
+  for (const [source, destination] of Object.entries(
+    requiredRoutingResources,
+  )) {
+    if (bundle.resources?.[source] !== destination) {
+      throw new Error(`required routing resource is missing: ${source}`);
+    }
+  }
   const windows = bundle.windows;
   if (
     windows?.nsis?.installMode !== "perMachine" ||

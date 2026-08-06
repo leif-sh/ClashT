@@ -185,7 +185,8 @@
       "recovering": "Recovering",
       "install_corrupt": "Install damaged",
       "version_mismatch": "Version mismatch",
-      "repair_required": "Repair required"
+      "repair_required": "Repair required",
+      "routing_assets_invalid": "Rule data unavailable"
     },
     "unavailable": {
       "install_corrupt": {
@@ -195,6 +196,10 @@
       "version_mismatch": {
         "title": "Client and service versions do not match",
         "description": "TUN operations are locked to prevent incompatible recovery behavior."
+      },
+      "routing_assets_invalid": {
+        "title": "Domestic direct rule data is unavailable",
+        "description": "The fixed geographic data is missing, damaged, or does not match this client version. TUN remains off."
       }
     },
     "repairInstaller": "Repair or reinstall the complete clashT client from the original installer. This page never downloads or replaces privileged files.",
@@ -209,6 +214,14 @@
     "health": "Service health",
     "healthUnavailable": "No timestamp recorded",
     "recoveryAttempts": "Recovery attempts: {{count}}",
+    "routing": {
+      "title": "Domestic direct",
+      "checking": "Checking rule data",
+      "enabled": "Enabled",
+      "waiting": "Waiting for TUN",
+      "version": "Rule data {{version}}",
+      "description": "Traffic remains captured by TUN and connects directly after a China rule matches."
+    },
     "policy": {
       "autoRoute": "Automatic route",
       "dnsHijack": "Controlled DNS capture",
@@ -454,6 +467,7 @@
     "tun_service_rejected": "The TUN service rejected this operation.",
     "tun_transition_in_progress": "Another TUN transition is active or the current state must be repaired first.",
     "tun_recovery_required": "TUN network state requires repair before normal operation can continue.",
+    "routing_assets_invalid": "The fixed domestic-direct rule data is unavailable. Repair the complete clashT installation.",
     "tun_system_proxy_conflict": "System proxy and TUN capture cannot be enabled at the same time.",
     "tun_confirmation_required": "Confirm the experimental TUN impact before enabling it.",
     "invalid_tun_settings": "The stored TUN settings are invalid or unsupported.",

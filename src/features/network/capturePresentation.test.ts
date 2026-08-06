@@ -12,6 +12,7 @@ const tunStatus: TunStatus = {
   core_owner: "local",
   last_healthy_at: null,
   recovery_attempts: 0,
+  routing_assets_version: "2026-08-06.0728",
 };
 
 describe("capturePresentation", () => {

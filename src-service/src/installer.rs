@@ -10,6 +10,19 @@ const SERVICE_FILE_NAME: &str = "clasht-service.exe";
 const MIHOMO_FILE_NAME: &str = "mihomo.exe";
 const MIHOMO_SIZE: u64 = 47_169_024;
 const MIHOMO_SHA256: &str = "77F8DEE03001916C2B7C28C3094690BC5F78F0E8C2187F1488073214417DC44D";
+pub const ROUTING_ASSETS_VERSION: &str = "2026-08-06.0728";
+const ROUTING_ASSETS: [(&str, u64, &str); 2] = [
+    (
+        "GeoSite.dat",
+        4_237_657,
+        "F4611AA2837CCB935F4126999C6FBEC67C0CBFBE846D46C50A2C42830324BFD2",
+    ),
+    (
+        "Country.mmdb",
+        7_903_639,
+        "80A846466123B76373BB2E9DA1D27708A0C87E795D4650F60F82C7D179C8C9D0",
+    ),
+];
 
 #[cfg(windows)]
 pub fn verified_mihomo_current() -> Result<std::path::PathBuf, InstallerError> {
@@ -20,6 +33,52 @@ pub fn verified_mihomo_current() -> Result<std::path::PathBuf, InstallerError> {
     let mihomo = service_executable.with_file_name(MIHOMO_FILE_NAME);
     verify_asset(&mihomo, MIHOMO_SIZE, MIHOMO_SHA256)?;
     Ok(mihomo)
+}
+
+#[cfg(windows)]
+pub fn provision_routing_assets_current(runtime_dir: &Path) -> Result<(), InstallerError> {
+    let service_executable =
+        std::env::current_exe().map_err(|_| InstallerError::UnsafeInstallPath)?;
+    let program_files = program_files_path()?;
+    validate_install_layout(&service_executable, &program_files)?;
+    let source_dir = service_executable
+        .parent()
+        .ok_or(InstallerError::UnsafeInstallPath)?
+        .join("routing");
+    for (filename, size, sha256) in ROUTING_ASSETS {
+        let source = source_dir.join(filename);
+        verify_asset(&source, size, sha256)?;
+        provision_verified_asset(&source, &runtime_dir.join(filename), size, sha256)?;
+    }
+    std::fs::write(runtime_dir.join("routing-version"), ROUTING_ASSETS_VERSION)
+        .map_err(|_| InstallerError::AssetUnavailable)
+}
+
+fn provision_verified_asset(
+    source: &Path,
+    destination: &Path,
+    size: u64,
+    sha256: &str,
+) -> Result<(), InstallerError> {
+    if verify_asset(destination, size, sha256).is_ok() {
+        return Ok(());
+    }
+    let temporary = destination.with_extension("new");
+    let previous = destination.with_extension("previous");
+    let _ = std::fs::remove_file(&temporary);
+    std::fs::copy(source, &temporary).map_err(|_| InstallerError::AssetUnavailable)?;
+    verify_asset(&temporary, size, sha256)?;
+    if destination.exists() {
+        let _ = std::fs::remove_file(&previous);
+        std::fs::rename(destination, &previous).map_err(|_| InstallerError::AssetUnavailable)?;
+    }
+    if let Err(error) = std::fs::rename(&temporary, destination) {
+        if previous.exists() {
+            let _ = std::fs::rename(&previous, destination);
+        }
+        return Err(InstallerError::Backend(error.to_string()));
+    }
+    Ok(())
 }
 
 #[cfg(windows)]
@@ -160,13 +219,22 @@ pub fn verify_asset(
     expected_size: u64,
     expected_sha256: &str,
 ) -> Result<(), InstallerError> {
-    let mut file = File::open(path).map_err(|_| InstallerError::AssetUnavailable)?;
-    let metadata = file
-        .metadata()
-        .map_err(|_| InstallerError::AssetUnavailable)?;
+    let metadata = std::fs::symlink_metadata(path).map_err(|_| InstallerError::AssetUnavailable)?;
+    if !metadata.is_file() || metadata.file_type().is_symlink() {
+        return Err(InstallerError::AssetUnavailable);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        if metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return Err(InstallerError::AssetUnavailable);
+        }
+    }
     if metadata.len() != expected_size {
         return Err(InstallerError::AssetSizeMismatch);
     }
+    let mut file = File::open(path).map_err(|_| InstallerError::AssetUnavailable)?;
     let mut hasher = Sha256::new();
     let mut buffer = [0_u8; 64 * 1024];
     loop {
@@ -208,6 +276,7 @@ fn install_current_with_user(
     validate_install_layout(&executable, &program_files)?;
     let mihomo = executable.with_file_name(MIHOMO_FILE_NAME);
     verify_asset(&mihomo, MIHOMO_SIZE, MIHOMO_SHA256)?;
+    verify_routing_assets_next_to(&executable)?;
     let mut backend = WindowsInstallBackend::new(
         executable,
         registered_user_sid.to_owned(),
@@ -251,6 +320,7 @@ fn repair_current_with_user(
         MIHOMO_SIZE,
         MIHOMO_SHA256,
     )?;
+    verify_routing_assets_next_to(&executable)?;
 
     let manager = ServiceManager::local_computer(
         None::<&str>,
@@ -275,6 +345,17 @@ fn repair_current_with_user(
         }
         Err(error) => Err(backend_error(error)),
     }
+}
+
+fn verify_routing_assets_next_to(executable: &Path) -> Result<(), InstallerError> {
+    let directory = executable
+        .parent()
+        .ok_or(InstallerError::UnsafeInstallPath)?
+        .join("routing");
+    for (filename, size, sha256) in ROUTING_ASSETS {
+        verify_asset(&directory.join(filename), size, sha256)?;
+    }
+    Ok(())
 }
 
 #[cfg(windows)]
@@ -557,10 +638,12 @@ fn service_is_missing(error: &windows_service::Error) -> bool {
 mod tests {
     use std::{fs, path::Path};
 
+    use sha2::{Digest, Sha256};
+
     use super::{
-        install_transaction, repair_transaction, uninstall_transaction, validate_install_layout,
-        verify_asset, InstallAction, InstallBackend, InstallerError, RepairBackend,
-        UninstallBackend,
+        install_transaction, provision_verified_asset, repair_transaction, uninstall_transaction,
+        validate_install_layout, verify_asset, InstallAction, InstallBackend, InstallerError,
+        RepairBackend, UninstallBackend,
     };
 
     #[cfg(windows)]
@@ -744,6 +827,30 @@ mod tests {
         assert_eq!(
             verify_asset(&path, 11, &"0".repeat(64)),
             Err(InstallerError::AssetHashMismatch)
+        );
+    }
+
+    #[test]
+    fn routing_asset_commit_keeps_the_previous_complete_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let source = directory.path().join("source.dat");
+        let destination = directory.path().join("GeoSite.dat");
+        fs::write(&source, b"new fixed routing asset").unwrap();
+        fs::write(&destination, b"previous routing asset").unwrap();
+        let expected = format!("{:x}", Sha256::digest(b"new fixed routing asset"));
+
+        provision_verified_asset(
+            &source,
+            &destination,
+            b"new fixed routing asset".len() as u64,
+            &expected,
+        )
+        .unwrap();
+
+        assert_eq!(fs::read(&destination).unwrap(), b"new fixed routing asset");
+        assert_eq!(
+            fs::read(destination.with_extension("previous")).unwrap(),
+            b"previous routing asset"
         );
     }
 

@@ -115,6 +115,11 @@ test("requires per-machine NSIS and rollback-aware MSI service hooks", () => {
     bundle: {
       targets: ["nsis", "msi"],
       externalBin: ["binaries/mihomo", "binaries/clasht-service"],
+      resources: {
+        "resources/routing/GeoSite.dat": "routing/GeoSite.dat",
+        "resources/routing/Country.mmdb": "routing/Country.mmdb",
+        "resources/routing/manifest.json": "routing/manifest.json",
+      },
       windows: {
         nsis: {
           installMode: "perMachine",
@@ -187,6 +192,8 @@ test("requires per-machine NSIS and rollback-aware MSI service hooks", () => {
     ({ config: copy }) =>
       (copy.bundle.windows.nsis.installMode = "currentUser"),
     ({ config: copy }) => copy.bundle.externalBin.pop(),
+    ({ config: copy }) =>
+      delete copy.bundle.resources["resources/routing/GeoSite.dat"],
     ({ config: copy }) => delete copy.bundle.windows.nsis.template,
     ({ hookSource: source }) => ({
       hookSource: source.replaceAll("Abort", ""),

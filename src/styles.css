@@ -1991,6 +1991,40 @@ button.selected {
   color: var(--danger);
 }
 
+.tun-status-routing_assets_invalid {
+  border-color: color-mix(in srgb, var(--danger) 38%, var(--border));
+  color: var(--danger);
+}
+
+.tun-routing-summary {
+  display: grid;
+  grid-template-columns: minmax(8rem, 0.7fr) minmax(0, 1.8fr);
+  gap: 0.75rem;
+  align-items: center;
+  border: 1px solid color-mix(in srgb, var(--success) 24%, var(--border));
+  border-radius: 10px;
+  padding: 0.72rem 0.82rem;
+  background: color-mix(in srgb, var(--success) 4%, var(--surface-raised));
+}
+
+.tun-routing-summary > div {
+  display: grid;
+  min-width: 0;
+  gap: 0.22rem;
+}
+
+.tun-routing-summary span,
+.tun-routing-summary small {
+  color: var(--text-muted);
+  font-size: 0.68rem;
+}
+
+.tun-routing-summary strong {
+  color: var(--success);
+  font-size: 0.84rem;
+  font-weight: 620;
+}
+
 .tun-runtime-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -2197,6 +2231,10 @@ button.selected {
   }
 
   .tun-runtime-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .tun-routing-summary {
     grid-template-columns: 1fr;
   }
 

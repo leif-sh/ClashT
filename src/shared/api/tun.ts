@@ -7,7 +7,8 @@ export type TunComponentAvailability =
   | "recovering"
   | "install_corrupt"
   | "version_mismatch"
-  | "repair_required";
+  | "repair_required"
+  | "routing_assets_invalid";
 
 export type TunPhase =
   "disabled" | "preparing" | "running" | "recovering" | "recovery_required";
@@ -22,6 +23,7 @@ export interface TunStatus {
   core_owner: "local" | "service";
   last_healthy_at: string | null;
   recovery_attempts: number;
+  routing_assets_version: string | null;
 }
 
 export interface EnableTunInput {

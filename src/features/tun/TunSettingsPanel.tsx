@@ -11,9 +11,11 @@ export function TunSettingsPanel() {
   const strictRoute = strictRouteOverride ?? tun.status.strict_route;
   const fallback = tun.status.fallback_to_system_proxy;
   const busy = tun.loading || tun.operation !== null;
-  const unavailable = ["install_corrupt", "version_mismatch"].includes(
-    tun.status.component,
-  );
+  const unavailable = [
+    "install_corrupt",
+    "version_mismatch",
+    "routing_assets_invalid",
+  ].includes(tun.status.component);
   const active = ["running", "recovering", "preparing"].includes(
     tun.status.phase,
   );
@@ -70,6 +72,28 @@ export function TunSettingsPanel() {
         </div>
       ) : (
         <>
+          <div className="tun-routing-summary" role="status">
+            <div>
+              <span>{t("tun.routing.title")}</span>
+              <strong>
+                {tun.loading
+                  ? t("tun.routing.checking")
+                  : tun.status.phase === "running"
+                    ? t("tun.routing.enabled")
+                    : t("tun.routing.waiting")}
+              </strong>
+            </div>
+            <div>
+              <span>
+                {t("tun.routing.version", {
+                  version:
+                    tun.status.routing_assets_version ?? t("common.unknown"),
+                })}
+              </span>
+              <small>{t("tun.routing.description")}</small>
+            </div>
+          </div>
+
           <div className="tun-runtime-grid">
             <div>
               <span>{t("tun.captureStack")}</span>

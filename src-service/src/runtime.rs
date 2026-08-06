@@ -79,6 +79,8 @@ mod windows_runtime {
         ) -> Result<Self, PrivilegedCoreError> {
             let mihomo = crate::installer::verified_mihomo_current()
                 .map_err(|_| PrivilegedCoreError::Asset)?;
+            crate::installer::provision_routing_assets_current(&paths.runtime)
+                .map_err(|_| PrivilegedCoreError::Asset)?;
             let ledger = LeaseLedger::new(paths.state.join("network-lease.json"));
             if let Some(stale) = ledger.load().map_err(|_| PrivilegedCoreError::Network)? {
                 cleanup_windows_managed_objects(&stale.managed_objects)

@@ -26,11 +26,16 @@
   "bundle": {
     "active": true,
     "targets": ["nsis", "msi"],
-    "createUpdaterArtifacts": true,
+    "createUpdaterArtifacts": false,
     "license": "GPL-3.0-only",
     "licenseFile": "../LICENSE",
     "icon": ["icons/icon.ico", "icons/icon.png"],
     "externalBin": ["binaries/mihomo", "binaries/clasht-service"],
+    "resources": {
+      "resources/routing/GeoSite.dat": "routing/GeoSite.dat",
+      "resources/routing/Country.mmdb": "routing/Country.mmdb",
+      "resources/routing/manifest.json": "routing/manifest.json"
+    },
     "windows": {
       "wix": {
         "fragmentPaths": ["./windows/fragments/tun-service.wxs"],

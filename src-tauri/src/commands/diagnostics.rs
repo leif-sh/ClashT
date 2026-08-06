@@ -53,6 +53,7 @@ pub fn export_diagnostic_bundle(
         transition,
         core.owner(),
         core.tun_service_status(),
+        super::tun::routing_assets_from_app(&app).ok(),
     );
     drop(core);
     let recovery = app

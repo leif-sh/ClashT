@@ -31,6 +31,7 @@ const ready: TunStatus = {
   core_owner: "local",
   last_healthy_at: null,
   recovery_attempts: 0,
+  routing_assets_version: "2026-08-06.0728",
 };
 
 beforeEach(() => {
@@ -175,5 +176,53 @@ describe("TunSettingsPanel", () => {
     expect(
       screen.queryByRole("button", { name: "Enable TUN" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("shows domestic direct as waiting while TUN is off", async () => {
+    render(<TunSettingsPanel />);
+
+    expect(await screen.findByText("Domestic direct")).toBeInTheDocument();
+    expect(screen.getByText("Waiting for TUN")).toBeInTheDocument();
+    expect(screen.getByText("Rule data 2026-08-06.0728")).toBeInTheDocument();
+  });
+
+  it("shows domestic direct as enabled only when TUN is running", async () => {
+    invokeMock.mockImplementation((command: string) => {
+      if (command === "get_tun_status") {
+        return Promise.resolve({
+          ...ready,
+          component: "running",
+          phase: "running",
+          core_owner: "service",
+        });
+      }
+      return Promise.resolve();
+    });
+    render(<TunSettingsPanel />);
+
+    expect(await screen.findByText("Domestic direct")).toBeInTheDocument();
+    expect(screen.getByText("Enabled")).toBeInTheDocument();
+  });
+
+  it("locks TUN when fixed routing data is unavailable", async () => {
+    invokeMock.mockImplementation((command: string) => {
+      if (command === "get_tun_status") {
+        return Promise.resolve({
+          ...ready,
+          component: "routing_assets_invalid",
+          routing_assets_version: null,
+        });
+      }
+      return Promise.resolve();
+    });
+    render(<TunSettingsPanel />);
+
+    expect(
+      await screen.findByText("Domestic direct rule data is unavailable"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Enable TUN" }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText(/original installer/)).toBeInTheDocument();
   });
 });

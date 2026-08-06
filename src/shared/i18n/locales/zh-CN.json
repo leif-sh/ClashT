@@ -185,7 +185,8 @@
       "recovering": "恢复中",
       "install_corrupt": "安装损坏",
       "version_mismatch": "版本不匹配",
-      "repair_required": "需要修复"
+      "repair_required": "需要修复",
+      "routing_assets_invalid": "规则数据不可用"
     },
     "unavailable": {
       "install_corrupt": {
@@ -195,6 +196,10 @@
       "version_mismatch": {
         "title": "客户端与服务版本不匹配",
         "description": "为避免不兼容的恢复行为，TUN 操作已锁止。"
+      },
+      "routing_assets_invalid": {
+        "title": "国内直连规则数据不可用",
+        "description": "固定地理数据缺失、损坏或与当前客户端版本不匹配，TUN 保持关闭。"
       }
     },
     "repairInstaller": "请使用原始安装器修复或重新安装完整 clashT 客户端。本页面不会下载或替换特权文件。",
@@ -209,6 +214,14 @@
     "health": "服务健康",
     "healthUnavailable": "尚无时间记录",
     "recoveryAttempts": "恢复尝试：{{count}} 次",
+    "routing": {
+      "title": "国内直连",
+      "checking": "正在检查规则数据",
+      "enabled": "已启用",
+      "waiting": "等待 TUN 启用",
+      "version": "规则数据 {{version}}",
+      "description": "流量仍由 TUN 捕获，命中国内规则后直接连接。"
+    },
     "policy": {
       "autoRoute": "自动路由",
       "dnsHijack": "受控 DNS 捕获",
@@ -454,6 +467,7 @@
     "tun_service_rejected": "TUN 服务拒绝了此操作。",
     "tun_transition_in_progress": "另一个 TUN 切换正在执行，或当前状态需要先修复。",
     "tun_recovery_required": "TUN 网络状态需要修复，完成前无法继续正常操作。",
+    "routing_assets_invalid": "固定国内直连规则数据不可用，请修复完整 clashT 安装。",
     "tun_system_proxy_conflict": "系统代理与 TUN 捕获不能同时启用。",
     "tun_confirmation_required": "启用前必须确认实验性 TUN 的影响。",
     "invalid_tun_settings": "保存的 TUN 设置无效或不受支持。",

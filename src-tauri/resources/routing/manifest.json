@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "version": "2026-08-06.0728",
+  "source": {
+    "repository": "https://github.com/MetaCubeX/meta-rules-dat",
+    "release_id": 365884329,
+    "commit": "4178770",
+    "published_at": "2026-08-05T23:31:16Z",
+    "license": "GPL-3.0-only"
+  },
+  "assets": [
+    {
+      "filename": "GeoSite.dat",
+      "upstream_name": "geosite.dat",
+      "asset_id": 503210546,
+      "size": 4237657,
+      "sha256": "f4611aa2837ccb935f4126999c6fbec67c0cbfbe846d46c50a2c42830324bfd2"
+    },
+    {
+      "filename": "Country.mmdb",
+      "upstream_name": "country.mmdb",
+      "asset_id": 503210511,
+      "size": 7903639,
+      "sha256": "80a846466123b76373bb2e9da1d27708a0c87e795d4650f60f82c7d179c8c9d0"
+    }
+  ]
+}
