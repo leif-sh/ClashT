@@ -1,29 +1,23 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { validateRoutingAssets } from "./validate-routing-assets.mjs";
 
 async function fixture() {
   const directory = await mkdtemp(path.join(os.tmpdir(), "clasht-routing-"));
-  const files = [
-    ["GeoSite.dat", Buffer.from("site")],
-    ["Country.mmdb", Buffer.from("country")],
-  ];
-  const assets = [];
-  for (const [filename, bytes] of files) {
-    await writeFile(path.join(directory, filename), bytes);
-    assets.push({
-      filename,
-      size: bytes.length,
-      sha256: createHash("sha256").update(bytes).digest("hex"),
-    });
-  }
-  await writeFile(
-    path.join(directory, "manifest.json"),
-    JSON.stringify({ schema_version: 1, version: "test", assets }),
+  const repositoryRoot = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "../..",
+  );
+  await cp(
+    path.join(repositoryRoot, "src-tauri/resources/routing"),
+    directory,
+    {
+      recursive: true,
+    },
   );
   return directory;
 }
@@ -31,7 +25,21 @@ async function fixture() {
 test("accepts exactly matching fixed routing assets", async () => {
   const directory = await fixture();
   const manifest = await validateRoutingAssets(directory);
-  assert.equal(manifest.version, "test");
+  assert.equal(manifest.version, "2026-08-06.0728");
+});
+
+test("rejects a modified signed manifest", async () => {
+  const directory = await fixture();
+  const manifestPath = path.join(directory, "manifest.json");
+  const source = await readFile(manifestPath, "utf8");
+  await writeFile(
+    manifestPath,
+    source.replace("2026-08-06.0728", "2026-08-06.0729"),
+  );
+  await assert.rejects(
+    validateRoutingAssets(directory),
+    /signature is invalid/,
+  );
 });
 
 test("rejects a truncated routing asset", async () => {

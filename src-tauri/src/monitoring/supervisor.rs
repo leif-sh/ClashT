@@ -39,6 +39,94 @@ struct State {
     log_level: CoreLogLevel,
     stops: HashMap<MonitoringStream, Arc<AtomicBool>>,
     close_all_tokens: HashMap<Uuid, (Uuid, Instant)>,
+    route_traffic: RouteTrafficAccumulator,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct RouteCounters {
+    upload_total: u64,
+    download_total: u64,
+}
+
+#[derive(Default)]
+struct RouteTrafficAccumulator {
+    session_id: Option<Uuid>,
+    previous: HashMap<String, (u64, u64)>,
+    totals: [RouteCounters; 4],
+    last_observed: Option<Instant>,
+}
+
+impl RouteTrafficAccumulator {
+    fn update(
+        &mut self,
+        session_id: Uuid,
+        observed_at: DateTime<Utc>,
+        connections: &[ConnectionSummaryDto],
+    ) -> RouteTrafficDto {
+        if self.session_id != Some(session_id) {
+            *self = Self {
+                session_id: Some(session_id),
+                ..Self::default()
+            };
+        }
+        let now = Instant::now();
+        let elapsed_ms = self.last_observed.map_or(1_000, |previous| {
+            now.duration_since(previous).as_millis().max(1) as u64
+        });
+        let mut rates = [RouteCounters::default(); 4];
+        let mut active = [0_u32; 4];
+        let mut next = HashMap::with_capacity(connections.len());
+        for connection in connections.iter().take(MAX_CONNECTIONS) {
+            let index = route_index(connection.route_decision);
+            active[index] = active[index].saturating_add(1);
+            if let Some((previous_upload, previous_download)) = self.previous.get(&connection.id) {
+                if connection.upload_bytes >= *previous_upload
+                    && connection.download_bytes >= *previous_download
+                {
+                    let upload = connection.upload_bytes - previous_upload;
+                    let download = connection.download_bytes - previous_download;
+                    self.totals[index].upload_total =
+                        self.totals[index].upload_total.saturating_add(upload);
+                    self.totals[index].download_total =
+                        self.totals[index].download_total.saturating_add(download);
+                    rates[index].upload_total = rates[index].upload_total.saturating_add(upload);
+                    rates[index].download_total =
+                        rates[index].download_total.saturating_add(download);
+                }
+            }
+            next.insert(
+                connection.id.clone(),
+                (connection.upload_bytes, connection.download_bytes),
+            );
+        }
+        self.previous = next;
+        self.last_observed = Some(now);
+        let bucket = |index: usize| TrafficBucketDto {
+            upload_bytes_per_second: rates[index].upload_total.saturating_mul(1_000) / elapsed_ms,
+            download_bytes_per_second: rates[index].download_total.saturating_mul(1_000)
+                / elapsed_ms,
+            upload_total_bytes: self.totals[index].upload_total,
+            download_total_bytes: self.totals[index].download_total,
+            active_connections: active[index],
+        };
+        RouteTrafficDto {
+            session_id,
+            observed_at,
+            direct: bucket(0),
+            proxy: bucket(1),
+            reject: bucket(2),
+            unknown: bucket(3),
+        }
+    }
+}
+
+const fn route_index(decision: RouteDecision) -> usize {
+    match decision {
+        RouteDecision::Direct => 0,
+        RouteDecision::Proxy => 1,
+        RouteDecision::Reject => 2,
+        RouteDecision::Unknown => 3,
+    }
 }
 
 pub struct MonitoringSupervisor {
@@ -433,11 +521,14 @@ fn handle_message(
             let _ = app.emit(TRAFFIC_EVENT, sample);
         }
         MonitoringStream::Connections => {
-            let snapshot = normalize_connection_snapshot(&value, session, sequence)?;
-            state
-                .lock()
-                .map_err(|_| AppError::StateUnavailable)?
-                .connections = Some(snapshot.clone());
+            let mut snapshot = normalize_connection_snapshot(&value, session, sequence)?;
+            let mut guard = state.lock().map_err(|_| AppError::StateUnavailable)?;
+            snapshot.route_traffic =
+                guard
+                    .route_traffic
+                    .update(session, snapshot.observed_at, &snapshot.connections);
+            guard.connections = Some(snapshot.clone());
+            drop(guard);
             let _ = app.emit(CONNECTIONS_EVENT, snapshot);
         }
         MonitoringStream::CoreLogs => {
@@ -529,8 +620,20 @@ fn normalize_connection_snapshot(
         total_count,
         visible_count: connections.len() as u32,
         truncated: entries.len() > MAX_CONNECTIONS,
+        route_traffic: empty_route_traffic(session_id),
         connections,
     })
+}
+
+fn empty_route_traffic(session_id: Uuid) -> RouteTrafficDto {
+    RouteTrafficDto {
+        session_id,
+        observed_at: Utc::now(),
+        direct: TrafficBucketDto::default(),
+        proxy: TrafficBucketDto::default(),
+        reject: TrafficBucketDto::default(),
+        unknown: TrafficBucketDto::default(),
+    }
 }
 
 fn flush_pending_logs(
@@ -601,6 +704,18 @@ fn parse_connection(value: &Value, session_id: Uuid) -> Option<ConnectionSummary
         .and_then(|p| std::path::Path::new(p).file_name())
         .and_then(|p| p.to_str())
         .map(|p| bounded(Some(p)));
+    let chains = value
+        .get("chains")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(Value::as_str)
+                .take(32)
+                .map(|s| bounded(Some(s)))
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    let (route_decision, outbound) = classify_route(&chains);
     Some(ConnectionSummaryDto {
         id,
         session_id,
@@ -640,20 +755,31 @@ fn parse_connection(value: &Value, session_id: Uuid) -> Option<ConnectionSummary
             .get("rule")
             .and_then(Value::as_str)
             .map(|s| bounded(Some(s))),
-        chains: value
-            .get("chains")
-            .and_then(Value::as_array)
-            .map(|a| {
-                a.iter()
-                    .filter_map(Value::as_str)
-                    .take(32)
-                    .map(|s| bounded(Some(s)))
-                    .collect()
-            })
-            .unwrap_or_default(),
+        rule_payload: value
+            .get("rulePayload")
+            .and_then(Value::as_str)
+            .map(|s| bounded(Some(s))),
+        route_decision,
+        outbound,
+        chains,
         upload_bytes: uint_optional(value, "upload"),
         download_bytes: uint_optional(value, "download"),
     })
+}
+
+fn classify_route(chains: &[String]) -> (RouteDecision, Option<String>) {
+    let Some(outbound) = chains.first().filter(|value| !value.is_empty()).cloned() else {
+        return (RouteDecision::Unknown, None);
+    };
+    let normalized = outbound.trim().to_ascii_uppercase();
+    let decision = if normalized == "DIRECT" {
+        RouteDecision::Direct
+    } else if normalized == "REJECT" || normalized.starts_with("REJECT-") {
+        RouteDecision::Reject
+    } else {
+        RouteDecision::Proxy
+    };
+    (decision, Some(outbound))
 }
 fn parse_level(value: Option<&str>) -> CoreLogLevel {
     match value.unwrap_or_default().to_ascii_lowercase().as_str() {
@@ -705,13 +831,79 @@ mod tests {
         let session = Uuid::new_v4();
         let value = serde_json::json!({
             "id": "stable-id", "start": "2026-07-16T00:00:00Z", "upload": 12, "download": 34,
-            "rule": "MATCH", "chains": ["Proxy"],
+            "rule": "MATCH", "rulePayload": "GLOBAL", "chains": ["Proxy"],
             "metadata": { "network": "tcp", "type": "Mixed", "sourceIP": "127.0.0.1", "sourcePort": 1234, "destinationIP": "1.1.1.1", "destinationPort": 443, "host": "example.com", "process": "C:\\Users\\private\\browser.exe" }
         });
         let parsed = parse_connection(&value, session).unwrap();
         assert_eq!(parsed.process_name.as_deref(), Some("browser.exe"));
         assert_eq!(parsed.source, "127.0.0.1:1234");
+        assert_eq!(parsed.rule_payload.as_deref(), Some("GLOBAL"));
+        assert_eq!(parsed.route_decision, RouteDecision::Proxy);
+        assert_eq!(parsed.outbound.as_deref(), Some("Proxy"));
         assert!(!parsed.process_name.unwrap().contains("Users"));
+    }
+
+    #[test]
+    fn classifies_only_evidenced_routes() {
+        assert_eq!(classify_route(&[]), (RouteDecision::Unknown, None));
+        assert_eq!(classify_route(&["DIRECT".into()]).0, RouteDecision::Direct);
+        assert_eq!(
+            classify_route(&["REJECT-DROP".into()]).0,
+            RouteDecision::Reject
+        );
+        assert_eq!(
+            classify_route(&["Node A".into(), "GLOBAL".into()]).0,
+            RouteDecision::Proxy
+        );
+    }
+
+    #[test]
+    fn route_traffic_resets_on_session_and_ignores_counter_regression() {
+        let first_session = Uuid::new_v4();
+        let second_session = Uuid::new_v4();
+        let mut accumulator = RouteTrafficAccumulator::default();
+        let connection = |session_id, upload, download| ConnectionSummaryDto {
+            id: "id".into(),
+            session_id,
+            started_at: None,
+            network: ConnectionNetwork::Tcp,
+            inbound_type: String::new(),
+            source: String::new(),
+            destination: String::new(),
+            host: None,
+            process_name: None,
+            rule: None,
+            rule_payload: None,
+            route_decision: RouteDecision::Direct,
+            outbound: Some("DIRECT".into()),
+            chains: vec!["DIRECT".into()],
+            upload_bytes: upload,
+            download_bytes: download,
+        };
+        accumulator.update(
+            first_session,
+            Utc::now(),
+            &[connection(first_session, 10, 20)],
+        );
+        let traffic = accumulator.update(
+            first_session,
+            Utc::now(),
+            &[connection(first_session, 15, 32)],
+        );
+        assert_eq!(traffic.direct.upload_total_bytes, 5);
+        assert_eq!(traffic.direct.download_total_bytes, 12);
+        let regressed = accumulator.update(
+            first_session,
+            Utc::now(),
+            &[connection(first_session, 1, 1)],
+        );
+        assert_eq!(regressed.direct.upload_total_bytes, 5);
+        let reset = accumulator.update(
+            second_session,
+            Utc::now(),
+            &[connection(second_session, 100, 100)],
+        );
+        assert_eq!(reset.direct.upload_total_bytes, 0);
     }
 
     #[test]
@@ -781,6 +973,7 @@ mod tests {
             total_count: 2,
             visible_count: 2,
             truncated: false,
+            route_traffic: empty_route_traffic(session),
             connections: Vec::new(),
         });
         let confirmation = supervisor.prepare_close_all(session).unwrap();

@@ -75,6 +75,14 @@ impl AppPaths {
         self.logs.join("recovery-history.json")
     }
 
+    pub fn routing_assets_dir(&self) -> PathBuf {
+        self.data.join("routing")
+    }
+
+    pub fn routing_update_state_file(&self) -> PathBuf {
+        self.runtime_control_dir().join("routing-update-state.json")
+    }
+
     pub fn client_log_file(&self) -> PathBuf {
         self.logs.join("client.log")
     }

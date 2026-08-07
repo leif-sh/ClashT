@@ -10,14 +10,15 @@ use std::{
     time::{Duration, Instant},
 };
 
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use zip::{write::SimpleFileOptions, CompressionMethod, ZipArchive, ZipWriter};
 
 use crate::{
-    commands::tun::TunStatusDto, core::CoreStatus, error::AppError, recovery::RecoveryRecordDto,
+    commands::tun::TunStatusDto, core::CoreStatus, error::AppError, monitoring::RouteTrafficDto,
+    recovery::RecoveryRecordDto,
 };
 
 const MAX_BUNDLE_BYTES: usize = 5 * 1024 * 1024;
@@ -48,12 +49,20 @@ pub struct RoutingDiagnosticDto {
     pub routing_policy: &'static str,
     pub effective_core_mode: &'static str,
     pub capture_mode: &'static str,
+    pub dns_policy: &'static str,
+    pub dns_source: &'static str,
+    pub active_bundle_version: Option<String>,
+    pub previous_bundle_version: Option<String>,
+    pub last_update_attempt: Option<DateTime<Utc>>,
+    pub last_update_error: Option<String>,
+    pub last_rollback_succeeded: Option<bool>,
 }
 
 pub struct DiagnosticStatusSnapshot {
     pub core: CoreStatus,
     pub tun: TunStatusDto,
     pub routing: RoutingDiagnosticDto,
+    pub route_traffic: Option<RouteTrafficDto>,
 }
 
 pub struct DiagnosticExportRegistry {
@@ -128,6 +137,7 @@ pub fn preview() -> DiagnosticPreviewDto {
             "environment.json",
             "runtime-status.json",
             "network/status.json",
+            "network/route-traffic.json",
             "recovery-history.json",
             "client-log-tail.ndjson",
             "tun/status.json",
@@ -161,6 +171,7 @@ pub fn export_bundle(
         status.core,
         status.tun,
         status.routing,
+        status.route_traffic,
         recovery,
         client_log,
     )?;
@@ -208,6 +219,7 @@ fn build_entries(
     status: CoreStatus,
     tun_status: TunStatusDto,
     routing_status: RoutingDiagnosticDto,
+    route_traffic: Option<RouteTrafficDto>,
     recovery: Vec<RecoveryRecordDto>,
     mut client_log: Vec<u8>,
 ) -> Result<Vec<(String, Vec<u8>)>, AppError> {
@@ -218,6 +230,7 @@ fn build_entries(
         ("environment.json".to_string(), serde_json::to_vec_pretty(&serde_json::json!({ "app": "clashT", "version": env!("CARGO_PKG_VERSION"), "os": std::env::consts::OS, "arch": std::env::consts::ARCH, "generated_at": Utc::now() })).map_err(|_| AppError::DiagnosticDestinationInvalid)?),
         ("runtime-status.json".to_string(), serde_json::to_vec_pretty(&status).map_err(|_| AppError::DiagnosticDestinationInvalid)?),
         ("network/status.json".to_string(), serde_json::to_vec_pretty(&routing_status).map_err(|_| AppError::DiagnosticDestinationInvalid)?),
+        ("network/route-traffic.json".to_string(), serde_json::to_vec_pretty(&route_traffic).map_err(|_| AppError::DiagnosticDestinationInvalid)?),
         ("recovery-history.json".to_string(), serde_json::to_vec_pretty(&recovery).map_err(|_| AppError::DiagnosticDestinationInvalid)?),
         ("client-log-tail.ndjson".to_string(), client_log),
         (
@@ -377,6 +390,13 @@ mod tests {
             routing_policy: "smart",
             effective_core_mode: "rule",
             capture_mode: "system_proxy",
+            dns_policy: "smart_split",
+            dns_source: "clasht_managed",
+            active_bundle_version: Some("2026-08-06.0728".into()),
+            previous_bundle_version: None,
+            last_update_attempt: None,
+            last_update_error: None,
+            last_rollback_succeeded: None,
         }
     }
 
@@ -429,6 +449,7 @@ mod tests {
                 core: CoreStatus::default(),
                 tun: tun_status(),
                 routing: routing_status(),
+                route_traffic: None,
             },
             Vec::new(),
             b"{\"event\":\"startup\"}\n".to_vec(),
@@ -456,6 +477,7 @@ mod tests {
             CoreStatus::default(),
             tun_status(),
             routing_status(),
+            None,
             Vec::new(),
             Vec::new(),
         )
@@ -464,8 +486,15 @@ mod tests {
             (
                 "network/status.json",
                 [
+                    "active_bundle_version",
                     "capture_mode",
+                    "dns_policy",
+                    "dns_source",
                     "effective_core_mode",
+                    "last_rollback_succeeded",
+                    "last_update_attempt",
+                    "last_update_error",
+                    "previous_bundle_version",
                     "routing_policy",
                     "schema_version",
                 ]
@@ -515,6 +544,7 @@ mod tests {
                 core: CoreStatus::default(),
                 tun: tun_status(),
                 routing: routing_status(),
+                route_traffic: None,
             },
             Vec::new(),
             Vec::new(),

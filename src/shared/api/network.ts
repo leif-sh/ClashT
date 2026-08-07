@@ -25,9 +25,21 @@ export interface NetworkStatus {
   bypass: string[];
   system_proxy: SystemProxyStatus;
 }
+export interface RuleCheckResult {
+  target_kind: "domain" | "ip";
+  rule: string | null;
+  rule_payload: string | null;
+  route_decision: "direct" | "proxy" | "reject" | "unknown";
+  outbound: string | null;
+  predicted: boolean;
+}
 
 export function getNetworkStatus(): Promise<NetworkStatus> {
   return invoke<NetworkStatus>("get_network_status");
+}
+
+export function checkRoutingRule(target: string): Promise<RuleCheckResult> {
+  return invoke<RuleCheckResult>("check_routing_rule", { input: { target } });
 }
 
 export function setRoutingPolicy(

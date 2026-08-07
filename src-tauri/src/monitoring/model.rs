@@ -52,6 +52,35 @@ pub enum ConnectionNetwork {
     Unknown,
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, Hash, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RouteDecision {
+    Direct,
+    Proxy,
+    Reject,
+    #[default]
+    Unknown,
+}
+
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct TrafficBucketDto {
+    pub upload_bytes_per_second: u64,
+    pub download_bytes_per_second: u64,
+    pub upload_total_bytes: u64,
+    pub download_total_bytes: u64,
+    pub active_connections: u32,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct RouteTrafficDto {
+    pub session_id: Uuid,
+    pub observed_at: DateTime<Utc>,
+    pub direct: TrafficBucketDto,
+    pub proxy: TrafficBucketDto,
+    pub reject: TrafficBucketDto,
+    pub unknown: TrafficBucketDto,
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct ConnectionSummaryDto {
     pub id: String,
@@ -64,6 +93,9 @@ pub struct ConnectionSummaryDto {
     pub host: Option<String>,
     pub process_name: Option<String>,
     pub rule: Option<String>,
+    pub rule_payload: Option<String>,
+    pub route_decision: RouteDecision,
+    pub outbound: Option<String>,
     pub chains: Vec<String>,
     pub upload_bytes: u64,
     pub download_bytes: u64,
@@ -77,6 +109,7 @@ pub struct ConnectionSnapshotDto {
     pub total_count: u32,
     pub visible_count: u32,
     pub truncated: bool,
+    pub route_traffic: RouteTrafficDto,
     pub connections: Vec<ConnectionSummaryDto>,
 }
 

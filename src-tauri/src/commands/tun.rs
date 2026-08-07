@@ -15,7 +15,7 @@ use crate::{
     paths::AppPaths,
     profile::{storage::atomic_write, PauseReason, ProfileScheduler, ProfileService},
     proxy::{replay_selections, DelayJobRegistry, SelectionRepository},
-    routing_assets::{ensure_runtime_routing_assets, verify_routing_assets},
+    routing_assets::{active_bundle, ensure_runtime_routing_assets},
     runtime::{NetworkSettingsRepository, RoutingPolicy, RuntimeCoordinator, RuntimeMaterializer},
     security::ControllerSecret,
     system_proxy::{emit_status, SystemProxyService},
@@ -37,6 +37,7 @@ pub enum TunComponentAvailability {
     VersionMismatch,
     RepairRequired,
     RoutingAssetsInvalid,
+    RoutingAssetsVersionMismatch,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -124,6 +125,18 @@ pub(crate) fn tun_status_dto(
                 status.recovery_attempts,
                 Some(status.phase),
             ),
+            Ok(status)
+                if routing_assets_version.as_deref()
+                    != Some(status.routing_assets_version.as_str()) =>
+            {
+                (
+                    TunComponentAvailability::RoutingAssetsVersionMismatch,
+                    Some(status.service_version),
+                    Some(status.protocol_version),
+                    status.recovery_attempts,
+                    Some(status.phase),
+                )
+            }
             Ok(status) => {
                 let component = match &status.phase {
                     ServicePhase::Running | ServicePhase::Reloading => {
@@ -192,11 +205,8 @@ pub(crate) fn tun_status_dto(
 }
 
 pub(crate) fn routing_assets_from_app(app: &AppHandle) -> Result<String, AppError> {
-    let resource_dir = app
-        .path()
-        .resource_dir()
-        .map_err(|_| AppError::RoutingAssetsInvalid)?;
-    verify_routing_assets(&resource_dir.join("routing"))
+    let paths = app.state::<AppPaths>();
+    active_bundle(app, &paths.routing_assets_dir()).map(|(_, bundle)| bundle.version)
 }
 
 #[tauri::command]
@@ -436,9 +446,12 @@ impl<'a> AppTunBackend<'a> {
 
 impl TunTransitionBackend for AppTunBackend<'_> {
     fn preflight_enable(&mut self) -> Result<RuntimeSnapshot, AppError> {
-        routing_assets_from_app(self.app)?;
+        let routing_version = routing_assets_from_app(self.app)?;
         let core = self.app.state::<Mutex<CoreManager>>();
-        let core = core.lock().map_err(|_| AppError::StateUnavailable)?;
+        let mut core = core.lock().map_err(|_| AppError::StateUnavailable)?;
+        if core.tun_service_status()?.routing_assets_version != routing_version {
+            return Err(AppError::RoutingAssetsVersionMismatch);
+        }
         let status = core.status();
         if status.owner != CoreOwner::Local
             || !matches!(status.phase, CorePhase::Stopped | CorePhase::Running)
@@ -645,6 +658,7 @@ mod tests {
             protocol_version: PROTOCOL_VERSION,
             service_version: env!("CARGO_PKG_VERSION").into(),
             core_version: "1.19.27".into(),
+            routing_assets_version: "2026-08-06.0728".into(),
             phase,
             active_lease: None,
             recovery_attempts: attempts,

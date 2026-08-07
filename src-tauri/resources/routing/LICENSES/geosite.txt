@@ -1,0 +1,2 @@
+GeoSite.dat is sourced from MetaCubeX/meta-rules-dat and distributed under GPL-3.0-only.
+Source metadata and the pinned revision are recorded in ../manifest.json.

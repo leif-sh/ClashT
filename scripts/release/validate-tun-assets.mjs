@@ -117,6 +117,10 @@ export function validateTunInstallerConfig({
     "resources/routing/GeoSite.dat": "routing/GeoSite.dat",
     "resources/routing/Country.mmdb": "routing/Country.mmdb",
     "resources/routing/manifest.json": "routing/manifest.json",
+    "resources/routing/manifest.sig": "routing/manifest.sig",
+    "resources/routing/LICENSES/geosite.txt": "routing/LICENSES/geosite.txt",
+    "resources/routing/LICENSES/country-mmdb.txt":
+      "routing/LICENSES/country-mmdb.txt",
   };
   for (const [source, destination] of Object.entries(
     requiredRoutingResources,

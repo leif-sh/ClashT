@@ -11,7 +11,7 @@ const MIHOMO_FILE_NAME: &str = "mihomo.exe";
 const MIHOMO_SIZE: u64 = 47_169_024;
 const MIHOMO_SHA256: &str = "77F8DEE03001916C2B7C28C3094690BC5F78F0E8C2187F1488073214417DC44D";
 pub const ROUTING_ASSETS_VERSION: &str = "2026-08-06.0728";
-const ROUTING_ASSETS: [(&str, u64, &str); 2] = [
+pub(crate) const ROUTING_ASSETS: [(&str, u64, &str); 2] = [
     (
         "GeoSite.dat",
         4_237_657,

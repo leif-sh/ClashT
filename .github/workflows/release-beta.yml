@@ -89,6 +89,12 @@ jobs:
             $release = $releaseJson | ConvertFrom-Json
           }
           if ($release -and -not $release.isDraft) { throw "a published release already exists for this tag" }
+      - name: Sign the bundled routing manifest with the release key
+        shell: pwsh
+        run: |
+          node node_modules/@tauri-apps/cli/tauri.js signer sign src-tauri/resources/routing/manifest.json
+          if (-not (Test-Path -LiteralPath src-tauri/resources/routing/manifest.json.sig -PathType Leaf)) { throw "routing manifest signature was not created" }
+          Move-Item -LiteralPath src-tauri/resources/routing/manifest.json.sig -Destination src-tauri/resources/routing/manifest.sig -Force
       - name: Capture the current Beta channel baseline
         shell: pwsh
         run: |
@@ -214,3 +220,42 @@ jobs:
             Start-Sleep -Seconds 3
           }
           throw 'Beta channel manifest hash mismatch'
+      - name: Publish the verified routing bundle channel
+        shell: pwsh
+        run: |
+          $routingRoot = 'routing-work/routing-bundle'
+          New-Item -ItemType Directory -Path "$routingRoot/LICENSES" -Force | Out-Null
+          foreach ($name in @('manifest.json','manifest.sig','GeoSite.dat','Country.mmdb')) { Copy-Item -LiteralPath "src-tauri/resources/routing/$name" -Destination "$routingRoot/$name" }
+          foreach ($name in @('geosite.txt','country-mmdb.txt')) { Copy-Item -LiteralPath "src-tauri/resources/routing/LICENSES/$name" -Destination "$routingRoot/LICENSES/$name" }
+          Compress-Archive -LiteralPath $routingRoot -DestinationPath routing-bundle.zip -CompressionLevel Optimal
+          $manifest = Get-Content -Raw -LiteralPath "$routingRoot/manifest.json" | ConvertFrom-Json
+          $existingVersion = $null
+          New-Item -ItemType Directory -Path prior-routing -Force | Out-Null
+          gh release download routing-channel --pattern routing-metadata.json --dir prior-routing 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            $existingVersion = (Get-Content -Raw -LiteralPath prior-routing/routing-metadata.json | ConvertFrom-Json).version
+          } else {
+            $global:LASTEXITCODE = 0
+          }
+          $comparison = if ($existingVersion) { [string]::CompareOrdinal($manifest.version, $existingVersion) } else { 1 }
+          if ($comparison -lt 0) { throw "routing bundle version cannot downgrade the published routing channel" }
+          if ($comparison -eq 0) {
+            "ROUTING_PUBLISHED=false" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+            exit 0
+          }
+          [ordered]@{ schemaVersion = 1; version = $manifest.version; sha256 = (Get-FileHash routing-bundle.zip -Algorithm SHA256).Hash.ToLowerInvariant() } | ConvertTo-Json | Set-Content routing-metadata.json -Encoding utf8
+          gh release view routing-channel *> $null
+          if ($LASTEXITCODE -ne 0) { gh release create routing-channel --prerelease --title 'clashT routing channel' --notes 'Signed rolling GeoSite and MMDB bundle for clashT.' }
+          gh release upload routing-channel routing-bundle.zip routing-metadata.json --clobber
+          "ROUTING_PUBLISHED=true" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Verify fixed routing endpoint
+        shell: pwsh
+        run: |
+          if ($env:ROUTING_PUBLISHED -ne 'true') { exit 0 }
+          $expected = (Get-FileHash routing-bundle.zip -Algorithm SHA256).Hash
+          for ($attempt = 1; $attempt -le 5; $attempt++) {
+            Invoke-WebRequest -Uri "https://github.com/leif-sh/clashT/releases/download/routing-channel/routing-bundle.zip?attempt=$attempt" -OutFile routing-channel.zip
+            if ((Get-FileHash routing-channel.zip -Algorithm SHA256).Hash -eq $expected) { exit 0 }
+            Start-Sleep -Seconds 3
+          }
+          throw 'routing channel bundle hash mismatch'

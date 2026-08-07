@@ -145,6 +145,40 @@
     "routingPolicyDescription": "分流策略决定已捕获流量如何出站；系统代理与 TUN 只决定捕获范围。",
     "recommended": "推荐",
     "globalUnavailable": "当前 Profile 没有可用代理节点，无法启用全局代理。",
+    "routingAssets": {
+      "title": "分流规则数据",
+      "description": "由本地核心与特权核心共同使用的已签名 GeoSite 与 MMDB 数据。",
+      "activeVersion": "活动版本",
+      "lastChecked": "最近检查",
+      "nextCheck": "下次检查",
+      "check": "检查规则更新",
+      "restore": "恢复随包版本",
+      "restoreConfirmation": "确定恢复此 clashT 版本随包提供的规则数据？活动核心会重新校验，恢复失败时自动回滚。",
+      "securityNote": "更新仅使用固定 clashT 规则通道和现有发布签名密钥；自定义地址与未签名 bundle 会被拒绝。",
+      "states": {
+        "idle": "就绪",
+        "checking": "检查中",
+        "updating": "更新中",
+        "success": "已验证",
+        "error": "更新失败"
+      }
+    },
+    "dns": {
+      "source": "DNS 策略",
+      "sources": {
+        "smart": "clashT 智能分流 DNS",
+        "managed_tun": "clashT 受管 TUN DNS",
+        "subscription": "订阅 DNS"
+      }
+    },
+    "ruleCheck": {
+      "title": "规则检测",
+      "description": "不产生网络流量，预测单个域名或 IP 在当前配置下命中的规则与出口。",
+      "target": "域名或 IP",
+      "placeholder": "example.com 或 1.1.1.1",
+      "action": "检测规则",
+      "predictionNotice": "结果仅为预测；进程、端口、DNS 与运行时条件可能改变实际出口。"
+    },
     "policies": {
       "smart": {
         "name": "智能分流",
@@ -209,7 +243,8 @@
       "install_corrupt": "安装损坏",
       "version_mismatch": "版本不匹配",
       "repair_required": "需要修复",
-      "routing_assets_invalid": "规则数据不可用"
+      "routing_assets_invalid": "规则数据不可用",
+      "routing_assets_version_mismatch": "规则版本不一致"
     },
     "unavailable": {
       "install_corrupt": {
@@ -223,6 +258,10 @@
       "routing_assets_invalid": {
         "title": "国内直连规则数据不可用",
         "description": "固定地理数据缺失、损坏或与当前客户端版本不匹配，TUN 保持关闭。"
+      },
+      "routing_assets_version_mismatch": {
+        "title": "桌面端与服务规则版本不一致",
+        "description": "完整安装向两侧提供相同的已验证规则 bundle 前，TUN 将保持锁定。"
       }
     },
     "repairInstaller": "请使用原始安装器修复或重新安装完整 clashT 客户端。本页面不会下载或替换特权文件。",
@@ -383,6 +422,9 @@
     "total": "会话累计：{{value}}",
     "waiting": "正在等待真实流量采样，不显示虚构数据。",
     "chartLabel": "流量趋势。下载 {{download}}，上传 {{upload}}。",
+    "routeTraffic": "按出口估算流量",
+    "routeUnavailable": "正在等待可分类的连接快照。",
+    "routeEstimate": "数据来自会话内连接计数估算，不等同于供应商账单。",
     "phase": {
       "idle": "空闲",
       "connecting": "连接中",
@@ -400,6 +442,16 @@
     "network": "网络",
     "inbound": "入站",
     "rule": "规则",
+    "routeDecision": "出口",
+    "route": {
+      "direct": "直连",
+      "proxy": "代理",
+      "reject": "拦截",
+      "unknown": "未知"
+    },
+    "rulePayload": "规则载荷",
+    "outbound": "最终出口",
+    "chain": "代理链",
     "sort": "排序",
     "sortTraffic": "流量",
     "sortStarted": "开始时间",
@@ -482,7 +534,8 @@
     "unknown": "未知",
     "previous": "上一页",
     "next": "下一页",
-    "cancel": "取消"
+    "cancel": "取消",
+    "never": "从未"
   },
   "errors": {
     "tun_service_unavailable": "特权 TUN 服务不可用，请修复完整 clashT 安装。",
@@ -491,6 +544,13 @@
     "tun_transition_in_progress": "另一个 TUN 切换正在执行，或当前状态需要先修复。",
     "tun_recovery_required": "TUN 网络状态需要修复，完成前无法继续正常操作。",
     "routing_assets_invalid": "固定国内直连规则数据不可用，请修复完整 clashT 安装。",
+    "routing_assets_version_mismatch": "桌面端与 TUN 服务的规则数据版本不一致，请修复或更新完整安装。",
+    "routing_assets_version_not_newer": "规则通道中没有更新的已验证规则 bundle。",
+    "routing_assets_update_unavailable": "固定规则更新通道暂时不可用，当前离线规则仍会继续使用。",
+    "routing_assets_rollback_failed": "规则更新失败，且无法安全恢复上一版本。",
+    "routing_assets_restore_confirmation_required": "恢复随包规则前需要明确确认。",
+    "invalid_rule_check_target": "请输入不带 URL 路径的有效域名或 IP 地址。",
+    "rule_check_rate_limited": "请稍候再检测下一个目标。",
     "tun_system_proxy_conflict": "系统代理与 TUN 捕获不能同时启用。",
     "tun_confirmation_required": "启用前必须确认实验性 TUN 的影响。",
     "invalid_tun_settings": "保存的 TUN 设置无效或不受支持。",

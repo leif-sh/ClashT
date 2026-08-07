@@ -11,6 +11,7 @@ export function DashboardPage() {
         samples={monitoring.traffic}
         connectionCount={monitoring.connections?.total_count ?? 0}
         phase={monitoring.status.traffic}
+        routeTraffic={monitoring.connections?.route_traffic}
       />
       <RuntimeSummary />
       <CoreStatusCard />

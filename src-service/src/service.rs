@@ -306,6 +306,8 @@ fn service_runtime_error(error: impl std::fmt::Display) -> windows_service::Erro
 
 struct ServiceRequestHandler {
     phase: ServicePhase,
+    routing_runtime: Option<std::path::PathBuf>,
+    routing_assets_version: String,
     #[cfg(windows)]
     runtime: Option<crate::runtime::PrivilegedCore>,
     #[cfg(windows)]
@@ -316,6 +318,8 @@ impl Default for ServiceRequestHandler {
     fn default() -> Self {
         Self {
             phase: ServicePhase::Stopped,
+            routing_runtime: None,
+            routing_assets_version: crate::installer::ROUTING_ASSETS_VERSION.to_owned(),
             #[cfg(windows)]
             runtime: None,
             #[cfg(windows)]
@@ -333,11 +337,15 @@ impl ServiceRequestHandler {
         match crate::runtime::PrivilegedCore::new(paths, stop_requested) {
             Ok(runtime) => Self {
                 phase: ServicePhase::Stopped,
+                routing_runtime: Some(paths.runtime.clone()),
+                routing_assets_version: crate::routing::active_version(&paths.runtime),
                 runtime: Some(runtime),
                 recovery: crate::network::NetworkRecoveryController::default(),
             },
             Err(_) => Self {
                 phase: ServicePhase::RecoveryRequired,
+                routing_runtime: Some(paths.runtime.clone()),
+                routing_assets_version: crate::routing::active_version(&paths.runtime),
                 runtime: None,
                 recovery: crate::network::NetworkRecoveryController::default(),
             },
@@ -349,6 +357,7 @@ impl ServiceRequestHandler {
             protocol_version: PROTOCOL_VERSION,
             service_version: env!("CARGO_PKG_VERSION").to_owned(),
             core_version: "1.19.27".to_owned(),
+            routing_assets_version: self.routing_assets_version.clone(),
             phase: self.phase.clone(),
             active_lease: self.active_lease(),
             recovery_attempts: self.recovery_attempts(),
@@ -496,6 +505,43 @@ impl TunRequestHandler for ServiceRequestHandler {
     fn handle(&mut self, request: ValidatedTunRequest) -> TunResponse {
         match request {
             ValidatedTunRequest::GetStatus => TunResponse::Status(self.status()),
+            ValidatedTunRequest::InstallRoutingBundle {
+                bundle,
+                bundle_sha256,
+                version,
+                manifest_signature,
+                allow_downgrade,
+            } => {
+                if self.phase != ServicePhase::Stopped || self.active_lease().is_some() {
+                    return TunResponse::Rejected {
+                        code: ServiceErrorCode::RecoveryRequired,
+                    };
+                }
+                let Some(runtime) = self.routing_runtime.as_deref() else {
+                    return TunResponse::Rejected {
+                        code: ServiceErrorCode::RoutingAssetsInvalid,
+                    };
+                };
+                match crate::routing::install_bundle(
+                    runtime,
+                    &bundle,
+                    bundle_sha256,
+                    &version,
+                    &manifest_signature,
+                    allow_downgrade,
+                ) {
+                    Ok(version) => {
+                        self.routing_assets_version = version;
+                        TunResponse::Completed(self.status())
+                    }
+                    Err(crate::routing::RoutingBundleError::Downgrade) => TunResponse::Rejected {
+                        code: ServiceErrorCode::RoutingAssetsVersionMismatch,
+                    },
+                    Err(_) => TunResponse::Rejected {
+                        code: ServiceErrorCode::RoutingAssetsInvalid,
+                    },
+                }
+            }
             #[cfg(windows)]
             ValidatedTunRequest::StartTun(config) => match self.start(&config) {
                 Ok(()) => TunResponse::Completed(self.status()),

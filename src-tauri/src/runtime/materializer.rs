@@ -81,12 +81,7 @@ impl RuntimeMaterializer {
             Value::String("tun".into()),
             Value::Mapping(materialize_tun(tun_settings)),
         );
-        if tun_settings.capture_mode == CaptureMode::Tun {
-            root.insert(
-                Value::String("dns".into()),
-                Value::Mapping(materialize_tun_dns()),
-            );
-        }
+        materialize_dns(root, settings, tun_settings)?;
         if settings.routing_policy == RoutingPolicy::Smart {
             insert(root, "geodata-mode", Value::Bool(false));
             insert(root, "geo-auto-update", Value::Bool(false));
@@ -140,8 +135,25 @@ fn materialize_tun(settings: &TunSettings) -> Mapping {
     tun
 }
 
-fn materialize_tun_dns() -> Mapping {
-    let mut dns = Mapping::new();
+fn materialize_dns(
+    root: &mut Mapping,
+    settings: &NetworkSettings,
+    tun_settings: &TunSettings,
+) -> Result<(), AppError> {
+    let managed = tun_settings.capture_mode == CaptureMode::Tun
+        || settings.routing_policy == RoutingPolicy::Smart;
+    if !managed {
+        return Ok(());
+    }
+    let mut dns = if settings.routing_policy == RoutingPolicy::FollowProfile {
+        match root.get(Value::String("dns".into())) {
+            Some(Value::Mapping(mapping)) => mapping.clone(),
+            Some(_) => return Err(AppError::InvalidRuntimeConfig),
+            None => Mapping::new(),
+        }
+    } else {
+        Mapping::new()
+    };
     insert(&mut dns, "enable", Value::Bool(true));
     insert(&mut dns, "ipv6", Value::Bool(false));
     insert(&mut dns, "prefer-h3", Value::Bool(false));
@@ -162,20 +174,81 @@ fn materialize_tun_dns() -> Mapping {
     insert(
         &mut dns,
         "proxy-server-nameserver",
-        string_sequence(&["223.5.5.5", "119.29.29.29"]),
-    );
-    insert(&mut dns, "direct-nameserver", string_sequence(&["system"]));
-    insert(
-        &mut dns,
-        "direct-nameserver-follow-policy",
-        Value::Bool(false),
+        string_sequence(&[
+            "https://dns.alidns.com/dns-query",
+            "https://doh.pub/dns-query",
+        ]),
     );
     insert(
         &mut dns,
-        "nameserver",
-        string_sequence(&["https://1.1.1.1/dns-query", "https://1.0.0.1/dns-query"]),
+        "fake-ip-filter",
+        string_sequence(&[
+            "*.lan",
+            "*.local",
+            "localhost",
+            "time.*.com",
+            "time.*.gov",
+            "time.*.edu.cn",
+            "time.*.apple.com",
+        ]),
     );
-    dns
+    match settings.routing_policy {
+        RoutingPolicy::Smart => {
+            insert(
+                &mut dns,
+                "direct-nameserver",
+                string_sequence(&[
+                    "https://dns.alidns.com/dns-query",
+                    "https://doh.pub/dns-query",
+                ]),
+            );
+            insert(
+                &mut dns,
+                "direct-nameserver-follow-policy",
+                Value::Bool(true),
+            );
+            insert(
+                &mut dns,
+                "nameserver",
+                string_sequence(&["https://1.1.1.1/dns-query", "https://8.8.8.8/dns-query"]),
+            );
+            let mut policy = Mapping::new();
+            insert(
+                &mut policy,
+                "geosite:cn",
+                string_sequence(&[
+                    "https://dns.alidns.com/dns-query",
+                    "https://doh.pub/dns-query",
+                ]),
+            );
+            insert(&mut dns, "nameserver-policy", Value::Mapping(policy));
+        }
+        RoutingPolicy::FollowProfile => {
+            if !dns.contains_key(Value::String("nameserver".into())) {
+                insert(&mut dns, "nameserver", string_sequence(&["system"]));
+            }
+        }
+        RoutingPolicy::GlobalProxy => {
+            insert(
+                &mut dns,
+                "nameserver",
+                string_sequence(&["https://1.1.1.1/dns-query", "https://8.8.8.8/dns-query"]),
+            );
+        }
+        RoutingPolicy::Direct => {
+            insert(&mut dns, "respect-rules", Value::Bool(false));
+            insert(
+                &mut dns,
+                "nameserver",
+                string_sequence(&[
+                    "https://dns.alidns.com/dns-query",
+                    "https://doh.pub/dns-query",
+                ]),
+            );
+        }
+    }
+    root.insert(Value::String("dns".into()), Value::Mapping(dns));
+    Ok(())
 }
 
 fn string_sequence(values: &[&str]) -> Value {
@@ -477,7 +550,7 @@ mod tests {
                 .iter()
                 .map(|server| server.as_str().unwrap())
                 .collect::<Vec<_>>(),
-            ["https://1.1.1.1/dns-query", "https://1.0.0.1/dns-query"]
+            ["https://1.1.1.1/dns-query", "https://8.8.8.8/dns-query"]
         );
         assert_eq!(
             value["dns"]["proxy-server-nameserver"]
@@ -486,12 +559,12 @@ mod tests {
                 .iter()
                 .map(|server| server.as_str().unwrap())
                 .collect::<Vec<_>>(),
-            ["223.5.5.5", "119.29.29.29"]
+            [
+                "https://dns.alidns.com/dns-query",
+                "https://doh.pub/dns-query"
+            ]
         );
-        assert_eq!(
-            value["dns"]["direct-nameserver"][0].as_str(),
-            Some("system")
-        );
+        assert!(value["dns"]["direct-nameserver"].is_null());
     }
 
     #[test]
@@ -672,6 +745,55 @@ mod tests {
         assert_eq!(value["rules"].as_sequence().unwrap().len(), 4);
         assert_eq!(value["dns"]["enable"].as_bool(), Some(false));
         assert_eq!(value["dns"]["nameserver"][0].as_str(), Some("system"));
+    }
+
+    #[test]
+    fn dns_policy_matrix_preserves_only_unmanaged_system_proxy_dns() {
+        for policy in [
+            RoutingPolicy::Smart,
+            RoutingPolicy::FollowProfile,
+            RoutingPolicy::GlobalProxy,
+            RoutingPolicy::Direct,
+        ] {
+            for capture_mode in [CaptureMode::SystemProxy, CaptureMode::Tun] {
+                let root = tempdir().unwrap();
+                let generated = root.path().join("generated.yaml");
+                let candidate = root.path().join("candidate-active.yaml");
+                fs::write(
+                    &generated,
+                    "dns:\n  enable: false\n  nameserver: [system]\nrules:\n  - MATCH,Proxy\n",
+                )
+                .unwrap();
+                let settings = NetworkSettings {
+                    routing_policy: policy,
+                    ..NetworkSettings::default()
+                };
+                let tun_settings = TunSettings {
+                    capture_mode,
+                    ..TunSettings::default()
+                };
+
+                RuntimeMaterializer::materialize(
+                    &generated,
+                    &candidate,
+                    &settings,
+                    &tun_settings,
+                    "expected",
+                )
+                .unwrap();
+                let value: serde_yaml_ng::Value =
+                    serde_yaml_ng::from_slice(&fs::read(candidate).unwrap()).unwrap();
+                let managed = capture_mode == CaptureMode::Tun || policy == RoutingPolicy::Smart;
+                assert_eq!(value["dns"]["enable"].as_bool(), Some(managed));
+                if managed {
+                    assert_eq!(value["dns"]["enhanced-mode"].as_str(), Some("fake-ip"));
+                    assert!(value["dns"]["proxy-server-nameserver"].is_sequence());
+                } else {
+                    assert_eq!(value["dns"]["nameserver"][0].as_str(), Some("system"));
+                    assert!(value["dns"]["proxy-server-nameserver"].is_null());
+                }
+            }
+        }
     }
 
     #[test]

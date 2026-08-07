@@ -195,6 +195,21 @@ impl CoreManager {
         self.service.get_status()
     }
 
+    pub(crate) fn install_tun_routing_bundle(
+        &mut self,
+        bundle: &[u8],
+        version: &str,
+        manifest_signature: &str,
+        allow_downgrade: bool,
+    ) -> Result<ServiceStatus, AppError> {
+        let status = self.service.get_status()?;
+        if status.phase != ServicePhase::Stopped || status.active_lease.is_some() {
+            return Err(AppError::TunTransitionInProgress);
+        }
+        self.service
+            .install_routing_bundle(bundle, version, manifest_signature, allow_downgrade)
+    }
+
     pub(crate) fn repair_tun_network_state(&mut self) -> Result<CoreStatus, AppError> {
         if self.status.owner == CoreOwner::Local && self.status.phase == CorePhase::Stopped {
             return Ok(self.status());
@@ -332,6 +347,15 @@ impl CoreManager {
     #[allow(dead_code)]
     pub fn test_config(&self, app: &AppHandle, path: &Path) -> Result<(), AppError> {
         MihomoAdapter::test_config(app, &self.runtime_dir, path)
+    }
+
+    pub(crate) fn test_config_in_runtime(
+        &self,
+        app: &AppHandle,
+        runtime_dir: &Path,
+        path: &Path,
+    ) -> Result<(), AppError> {
+        MihomoAdapter::test_config(app, runtime_dir, path)
     }
 
     pub fn reload_active_config(&mut self) -> Result<(), AppError> {
@@ -722,6 +746,7 @@ mod tests {
                 protocol_version: PROTOCOL_VERSION,
                 service_version: "0.1.0-1".into(),
                 core_version: "1.19.27".into(),
+                routing_assets_version: "2026-08-06.0728".into(),
                 phase,
                 active_lease,
                 recovery_attempts: 0,
@@ -773,6 +798,17 @@ mod tests {
 
         fn repair_network_state(&mut self) -> Result<ServiceStatus, AppError> {
             self.actions.lock().unwrap().push("repair");
+            Ok(Self::status(ServicePhase::Stopped))
+        }
+
+        fn install_routing_bundle(
+            &mut self,
+            _bundle: &[u8],
+            _version: &str,
+            _manifest_signature: &str,
+            _allow_downgrade: bool,
+        ) -> Result<ServiceStatus, AppError> {
+            self.actions.lock().unwrap().push("install-routing");
             Ok(Self::status(ServicePhase::Stopped))
         }
     }

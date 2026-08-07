@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, createPublicKey, verify } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,10 +7,31 @@ const repositoryRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "../..",
 );
+const ROUTING_PUBLIC_KEY = "FSqKAsc7phOhWe7BfG0SiXWV4DQreVMm/Tx3+8Jqw3s=";
+const ED25519_SPKI_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
 
 export async function validateRoutingAssets(directory) {
   const manifestPath = path.join(directory, "manifest.json");
-  const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+  const manifestBytes = await readFile(manifestPath);
+  const manifest = JSON.parse(manifestBytes.toString("utf8"));
+  const signature = Buffer.from(
+    (await readFile(path.join(directory, "manifest.sig"), "utf8")).trim(),
+    "base64",
+  );
+  const publicKey = createPublicKey({
+    key: Buffer.concat([
+      ED25519_SPKI_PREFIX,
+      Buffer.from(ROUTING_PUBLIC_KEY, "base64"),
+    ]),
+    format: "der",
+    type: "spki",
+  });
+  if (
+    signature.length !== 64 ||
+    !verify(null, manifestBytes, publicKey, signature)
+  ) {
+    throw new Error("routing manifest signature is invalid");
+  }
   if (
     manifest.schema_version !== 1 ||
     typeof manifest.version !== "string" ||
@@ -35,6 +56,13 @@ export async function validateRoutingAssets(directory) {
     if (digest !== asset.sha256) {
       throw new Error(`${asset.filename} SHA-256 mismatch`);
     }
+  }
+  for (const license of ["geosite.txt", "country-mmdb.txt"]) {
+    const source = await readFile(
+      path.join(directory, "LICENSES", license),
+      "utf8",
+    );
+    if (!source.trim()) throw new Error(`routing license is empty: ${license}`);
   }
   return manifest;
 }

@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use base64::{engine::general_purpose::STANDARD, Engine};
 #[cfg(windows)]
 use std::path::PathBuf;
 
@@ -19,6 +20,13 @@ pub(crate) trait TunServiceControl: Send {
     fn reload(&mut self, config_path: &Path) -> Result<ServiceStatus, AppError>;
     fn stop(&mut self, reason: StopReason) -> Result<ServiceStatus, AppError>;
     fn repair_network_state(&mut self) -> Result<ServiceStatus, AppError>;
+    fn install_routing_bundle(
+        &mut self,
+        bundle: &[u8],
+        version: &str,
+        manifest_signature: &str,
+        allow_downgrade: bool,
+    ) -> Result<ServiceStatus, AppError>;
 }
 
 trait TunTransport: Send {
@@ -145,6 +153,25 @@ impl TunServiceControl for TunServiceClient {
     fn repair_network_state(&mut self) -> Result<ServiceStatus, AppError> {
         self.operation_status(TunRequest::RepairNetworkState)
     }
+
+    fn install_routing_bundle(
+        &mut self,
+        bundle: &[u8],
+        version: &str,
+        manifest_signature: &str,
+        allow_downgrade: bool,
+    ) -> Result<ServiceStatus, AppError> {
+        if bundle.is_empty() || bundle.len() > clasht_tun_protocol::MAX_ROUTING_BUNDLE_BYTES {
+            return Err(AppError::RoutingAssetsInvalid);
+        }
+        self.operation_status(TunRequest::InstallRoutingBundle {
+            bundle_base64: STANDARD.encode(bundle),
+            bundle_sha256: Sha256::digest(bundle).into(),
+            version: version.to_owned(),
+            manifest_signature: manifest_signature.to_owned(),
+            allow_downgrade,
+        })
+    }
 }
 
 fn map_service_error(code: clasht_tun_protocol::ServiceErrorCode) -> AppError {
@@ -162,6 +189,8 @@ fn map_service_error(code: clasht_tun_protocol::ServiceErrorCode) -> AppError {
         ServiceErrorCode::NetworkCleanupFailed | ServiceErrorCode::RecoveryRequired => {
             AppError::TunRecoveryRequired
         }
+        ServiceErrorCode::RoutingAssetsInvalid => AppError::RoutingAssetsInvalid,
+        ServiceErrorCode::RoutingAssetsVersionMismatch => AppError::RoutingAssetsVersionMismatch,
     }
 }
 
@@ -528,6 +557,7 @@ mod tests {
             protocol_version: PROTOCOL_VERSION,
             service_version: "0.1.0-1".into(),
             core_version: "1.19.27".into(),
+            routing_assets_version: "2026-08-06.0728".into(),
             phase,
             active_lease: None,
             recovery_attempts: 0,

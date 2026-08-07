@@ -19,6 +19,7 @@ export function ConnectionsPage() {
   const [network, setNetwork] = useState("all");
   const [inbound, setInbound] = useState("all");
   const [rule, setRule] = useState("");
+  const [route, setRoute] = useState("all");
   const [sort, setSort] = useState<SortKey>("traffic");
   const [page, setPage] = useState(0);
   const [closing, setClosing] = useState<string | null>(null);
@@ -33,6 +34,8 @@ export function ConnectionsPage() {
           item.host,
           item.process_name,
           item.rule,
+          item.rule_payload,
+          item.outbound,
           ...item.chains,
         ]
           .filter(Boolean)
@@ -40,6 +43,7 @@ export function ConnectionsPage() {
           .toLocaleLowerCase();
         return (
           (!needle || haystack.includes(needle)) &&
+          (route === "all" || item.route_decision === route) &&
           (network === "all" || item.network === network) &&
           (inbound === "all" || item.inbound_type === inbound) &&
           (!rule || item.rule === rule)
@@ -55,7 +59,7 @@ export function ConnectionsPage() {
               Date.parse(left.started_at ?? "")
             : left.destination.localeCompare(right.destination),
       );
-  }, [snapshot, query, network, inbound, rule, sort]);
+  }, [snapshot, query, network, inbound, rule, route, sort]);
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const rows = filtered.slice(
     Math.min(page, pageCount - 1) * PAGE_SIZE,
@@ -169,6 +173,25 @@ export function ConnectionsPage() {
             </select>
           </label>
           <label>
+            <span>{t("connections.routeDecision")}</span>
+            <select
+              value={route}
+              onChange={(event) => {
+                setRoute(event.target.value);
+                setPage(0);
+              }}
+            >
+              <option value="all">{t("common.all")}</option>
+              {(["direct", "proxy", "reject", "unknown"] as const).map(
+                (value) => (
+                  <option key={value} value={value}>
+                    {t(`connections.route.${value}`)}
+                  </option>
+                ),
+              )}
+            </select>
+          </label>
+          <label>
             <span>{t("connections.sort")}</span>
             <select
               value={sort}
@@ -246,8 +269,23 @@ export function ConnectionsPage() {
                       {item.process_name || "—"}
                     </td>
                     <td data-label={t("connections.ruleChain")}>
-                      <strong>{item.rule || "—"}</strong>
-                      <small>{item.chains.join(" → ") || "—"}</small>
+                      <span
+                        className={`route-decision route-${item.route_decision}`}
+                      >
+                        {t(`connections.route.${item.route_decision}`)}
+                      </span>
+                      <details className="connection-rule-detail">
+                        <summary>{item.rule || "—"}</summary>
+                        <small>
+                          {t("connections.rulePayload")}:{" "}
+                          {item.rule_payload || "—"}
+                          <br />
+                          {t("connections.outbound")}: {item.outbound || "—"}
+                          <br />
+                          {t("connections.chain")}:{" "}
+                          {item.chains.join(" → ") || "—"}
+                        </small>
+                      </details>
                     </td>
                     <td data-label={t("monitoring.upload")}>
                       {formatBytes(item.upload_bytes)}

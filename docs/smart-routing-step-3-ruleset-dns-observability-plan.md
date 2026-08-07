@@ -8,7 +8,7 @@
 >
 > 前端规范：`design/FRONTEND_DESIGN_PROMPT.md`
 >
-> 状态：待实施
+> 状态：已实现（自动化验证完成，Windows 实网人工矩阵待发布候选执行）
 
 ## 1. 目标
 

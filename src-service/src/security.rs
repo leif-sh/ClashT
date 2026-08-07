@@ -344,7 +344,7 @@ mod tests {
     fn pipe_policy_is_local_only_and_uses_explicit_deny_entries() {
         let sddl = pipe_sddl("S-1-5-21-100-200-300-1001").unwrap();
 
-        assert_eq!(PIPE_NAME, r"\\.\pipe\clashT.tun.v1");
+        assert_eq!(PIPE_NAME, r"\\.\pipe\clashT.tun.v2");
         assert_eq!(PIPE_REJECT_REMOTE_CLIENTS_FLAG, 0x0000_0008);
         assert!(sddl.starts_with("D:P(D;;GA;;;AN)(D;;GA;;;NU)"));
         assert!(sddl.contains("(A;;GA;;;SY)"));

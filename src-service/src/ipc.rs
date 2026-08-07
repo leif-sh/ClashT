@@ -1,5 +1,6 @@
 use std::time::Instant;
 
+use base64::{engine::general_purpose::STANDARD, Engine};
 use clasht_tun_protocol::{
     decode_frame, encode_frame, sign_response, verify_request, AuthenticatedRequest, NonceWindow,
     ProtocolError, ServiceErrorCode, StopReason, TunRequest, TunResponse,
@@ -23,8 +24,17 @@ pub enum ValidatedTunRequest {
     GetStatus,
     StartTun(ValidatedConfig),
     ReloadTun(ValidatedConfig),
-    StopTun { reason: StopReason },
+    StopTun {
+        reason: StopReason,
+    },
     RepairNetworkState,
+    InstallRoutingBundle {
+        bundle: Vec<u8>,
+        bundle_sha256: [u8; 32],
+        version: String,
+        manifest_signature: String,
+        allow_downgrade: bool,
+    },
     PrepareServiceUpgrade,
 }
 
@@ -73,9 +83,7 @@ pub fn dispatch_authenticated_frame(
     let request = parse_authenticated_request(secret, nonces, frame, now)?;
     let response = match validated_request(request.body) {
         Ok(request) => handler.handle(request),
-        Err(_) => TunResponse::Rejected {
-            code: ServiceErrorCode::InvalidConfig,
-        },
+        Err(code) => TunResponse::Rejected { code },
     };
     let mut response_nonce = [0_u8; 16];
     getrandom::fill(&mut response_nonce).map_err(|_| IpcError::MalformedResponse)?;
@@ -84,19 +92,52 @@ pub fn dispatch_authenticated_frame(
     encode_frame(&payload).map_err(Into::into)
 }
 
-fn validated_request(request: TunRequest) -> Result<ValidatedTunRequest, CoreConfigError> {
+fn validated_request(request: TunRequest) -> Result<ValidatedTunRequest, ServiceErrorCode> {
     match request {
         TunRequest::GetStatus => Ok(ValidatedTunRequest::GetStatus),
         TunRequest::StartTun {
             config,
             config_sha256,
-        } => harden_tun_config(&config, config_sha256).map(ValidatedTunRequest::StartTun),
+        } => harden_tun_config(&config, config_sha256)
+            .map(ValidatedTunRequest::StartTun)
+            .map_err(|_| ServiceErrorCode::InvalidConfig),
         TunRequest::ReloadTun {
             config,
             config_sha256,
-        } => harden_tun_config(&config, config_sha256).map(ValidatedTunRequest::ReloadTun),
+        } => harden_tun_config(&config, config_sha256)
+            .map(ValidatedTunRequest::ReloadTun)
+            .map_err(|_| ServiceErrorCode::InvalidConfig),
         TunRequest::StopTun { reason } => Ok(ValidatedTunRequest::StopTun { reason }),
         TunRequest::RepairNetworkState => Ok(ValidatedTunRequest::RepairNetworkState),
+        TunRequest::InstallRoutingBundle {
+            bundle_base64,
+            bundle_sha256,
+            version,
+            manifest_signature,
+            allow_downgrade,
+        } => {
+            if bundle_base64.len() > clasht_tun_protocol::MAX_ROUTING_BUNDLE_BYTES * 2
+                || version.is_empty()
+                || version.len() > 32
+                || manifest_signature.is_empty()
+                || manifest_signature.len() > 4 * 1024
+            {
+                return Err(ServiceErrorCode::RoutingAssetsInvalid);
+            }
+            let bundle = STANDARD
+                .decode(bundle_base64)
+                .map_err(|_| ServiceErrorCode::RoutingAssetsInvalid)?;
+            if bundle.is_empty() || bundle.len() > clasht_tun_protocol::MAX_ROUTING_BUNDLE_BYTES {
+                return Err(ServiceErrorCode::RoutingAssetsInvalid);
+            }
+            Ok(ValidatedTunRequest::InstallRoutingBundle {
+                bundle,
+                bundle_sha256,
+                version,
+                manifest_signature,
+                allow_downgrade,
+            })
+        }
         TunRequest::PrepareServiceUpgrade => Ok(ValidatedTunRequest::PrepareServiceUpgrade),
     }
 }
@@ -132,6 +173,7 @@ mod tests {
                 protocol_version: PROTOCOL_VERSION,
                 service_version: "0.1.0-1".into(),
                 core_version: "1.19.27".into(),
+                routing_assets_version: crate::installer::ROUTING_ASSETS_VERSION.into(),
                 phase: ServicePhase::Stopped,
                 active_lease: None,
                 recovery_attempts: 0,
@@ -232,6 +274,34 @@ mod tests {
             verify_response(&SECRET, &response).unwrap(),
             &TunResponse::Rejected {
                 code: ServiceErrorCode::InvalidConfig
+            }
+        );
+        assert!(handler.calls.is_empty());
+    }
+
+    #[test]
+    fn malformed_routing_bundle_is_rejected_before_the_handler() {
+        let now = Instant::now();
+        let mut nonces = NonceWindow::new(Duration::from_secs(60), 256);
+        let mut handler = FakeHandler::default();
+        let request = frame(
+            TunRequest::InstallRoutingBundle {
+                bundle_base64: "not-base64".into(),
+                bundle_sha256: [0; 32],
+                version: "2026-08-07.0100".into(),
+                manifest_signature: "signature".into(),
+                allow_downgrade: false,
+            },
+            [10; 16],
+        );
+
+        let result =
+            dispatch_authenticated_frame(&SECRET, &mut nonces, &request, now, &mut handler)
+                .unwrap();
+        assert_eq!(
+            verify_response(&SECRET, &response(&result)).unwrap(),
+            &TunResponse::Rejected {
+                code: ServiceErrorCode::RoutingAssetsInvalid
             }
         );
         assert!(handler.calls.is_empty());

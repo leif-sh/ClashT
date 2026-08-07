@@ -4,6 +4,7 @@ pub mod ipc;
 pub mod ledger;
 pub mod network;
 pub mod provision;
+mod routing;
 pub mod runtime;
 pub mod secret;
 pub mod security;

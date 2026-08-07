@@ -77,4 +77,68 @@ describe("NetworkSettingsPanel", () => {
     expect(screen.getByRole("radio", { name: /Smart routing/ })).toBeChecked();
     expect(direct).not.toBeChecked();
   });
+
+  it("shows a predicted route without treating it as an observed connection", async () => {
+    invokeMock.mockImplementation((command: string) => {
+      if (command === "get_network_status") return Promise.resolve(smart);
+      if (command === "check_routing_rule") {
+        return Promise.resolve({
+          target_kind: "domain",
+          rule: "DOMAIN-SUFFIX",
+          rule_payload: "example.com",
+          route_decision: "proxy",
+          outbound: "Proxy",
+          predicted: true,
+        });
+      }
+      return Promise.resolve(smart);
+    });
+    render(<NetworkSettingsPanel />);
+    const target = await screen.findByLabelText("Domain or IP");
+
+    fireEvent.change(target, { target: { value: "www.example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Check rule" }));
+
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("check_routing_rule", {
+        input: { target: "www.example.com" },
+      }),
+    );
+    expect(await screen.findByText("PROXY")).toBeVisible();
+    expect(screen.getByText("example.com")).toBeVisible();
+    expect(screen.getByText(/prediction/i)).toBeVisible();
+  });
+
+  it("shows the verified routing version and invokes the fixed update command", async () => {
+    const routingStatus = {
+      active_version: "2026-08-07.0100",
+      bundled_version: "2026-08-06.0728",
+      previous_version: "2026-08-06.0728",
+      last_checked_at: "2026-08-07T01:00:00Z",
+      next_check_at: "2026-08-14T01:00:00Z",
+      update_state: "idle",
+      last_error: null,
+      last_rollback_succeeded: null,
+    };
+    invokeMock.mockImplementation((command: string) => {
+      if (command === "get_network_status") return Promise.resolve(smart);
+      if (command === "get_routing_asset_status") {
+        return Promise.resolve(routingStatus);
+      }
+      if (command === "check_routing_asset_update") {
+        return Promise.resolve({ ...routingStatus, update_state: "success" });
+      }
+      return Promise.resolve(smart);
+    });
+    render(<NetworkSettingsPanel />);
+
+    expect(await screen.findByText("2026-08-07.0100")).toBeVisible();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Check for rule update" }),
+    );
+
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("check_routing_asset_update"),
+    );
+  });
 });

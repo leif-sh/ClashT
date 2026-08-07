@@ -1,14 +1,27 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { RoutingPolicy } from "../../shared/api/network";
+import {
+  checkRoutingRule,
+  type RuleCheckResult,
+} from "../../shared/api/network";
+import { normalizeCommandError } from "../../shared/api/errors";
+import { getTunStatus } from "../../shared/api/tun";
 import { systemProxyStateKey } from "./systemProxyPresentation";
 import { useNetworkStatus } from "./useNetworkStatus";
+import { useRoutingAssets } from "./useRoutingAssets";
 
 export function NetworkSettingsPanel() {
   const { t } = useTranslation();
   const network = useNetworkStatus();
+  const routingAssets = useRoutingAssets();
+  const [tunActive, setTunActive] = useState(false);
   const [bypassDraft, setBypassDraft] = useState("");
   const [bypassEdited, setBypassEdited] = useState(false);
+  const [ruleTarget, setRuleTarget] = useState("");
+  const [ruleResult, setRuleResult] = useState<RuleCheckResult | null>(null);
+  const [ruleChecking, setRuleChecking] = useState(false);
+  const [ruleError, setRuleError] = useState<string | null>(null);
   const busy = network.loading || network.operation !== null;
   const bypass = bypassEdited ? bypassDraft : network.status.bypass.join("\n");
   const policies: RoutingPolicy[] = [
@@ -17,6 +30,17 @@ export function NetworkSettingsPanel() {
     "global_proxy",
     "direct",
   ];
+  useEffect(() => {
+    void getTunStatus()
+      .then((status) => setTunActive(status.phase === "running"))
+      .catch(() => setTunActive(false));
+  }, []);
+  const dnsSource =
+    network.status.routing_policy === "smart"
+      ? "smart"
+      : tunActive
+        ? "managed_tun"
+        : "subscription";
 
   const toggleLan = () => {
     const next = !network.status.allow_lan;
@@ -90,6 +114,147 @@ export function NetworkSettingsPanel() {
           })}
         </div>
       </fieldset>
+
+      <section
+        className="routing-assets-card"
+        aria-labelledby="routing-assets-title"
+      >
+        <div className="routing-assets-heading">
+          <div>
+            <h2 id="routing-assets-title">
+              {t("network.routingAssets.title")}
+            </h2>
+            <p>{t("network.routingAssets.description")}</p>
+          </div>
+          <span
+            className={`status-pill status-${routingAssets.status?.update_state ?? "idle"}`}
+          >
+            <span aria-hidden="true" />
+            {t(
+              `network.routingAssets.states.${routingAssets.status?.update_state ?? "idle"}`,
+            )}
+          </span>
+        </div>
+        {routingAssets.errorCode ? (
+          <p className="callout error" role="alert">
+            {t(`errors.${routingAssets.errorCode}`, {
+              defaultValue: t("errors.unknown"),
+            })}
+          </p>
+        ) : null}
+        <dl className="routing-assets-grid">
+          <div>
+            <dt>{t("network.routingAssets.activeVersion")}</dt>
+            <dd>{routingAssets.status?.active_version ?? "—"}</dd>
+          </div>
+          <div>
+            <dt>{t("network.routingAssets.lastChecked")}</dt>
+            <dd>
+              {routingAssets.status?.last_checked_at
+                ? new Date(
+                    routingAssets.status.last_checked_at,
+                  ).toLocaleString()
+                : t("common.never")}
+            </dd>
+          </div>
+          <div>
+            <dt>{t("network.routingAssets.nextCheck")}</dt>
+            <dd>
+              {routingAssets.status?.next_check_at
+                ? new Date(routingAssets.status.next_check_at).toLocaleString()
+                : "—"}
+            </dd>
+          </div>
+          <div>
+            <dt>{t("network.dns.source")}</dt>
+            <dd>{t(`network.dns.sources.${dnsSource}`)}</dd>
+          </div>
+        </dl>
+        <div className="actions">
+          <button
+            disabled={
+              busy || routingAssets.loading || routingAssets.operation !== null
+            }
+            onClick={() => void routingAssets.check()}
+          >
+            {routingAssets.operation === "check"
+              ? t("common.working")
+              : t("network.routingAssets.check")}
+          </button>
+          <button
+            disabled={
+              busy || routingAssets.loading || routingAssets.operation !== null
+            }
+            onClick={() => {
+              if (
+                window.confirm(t("network.routingAssets.restoreConfirmation"))
+              ) {
+                void routingAssets.restore();
+              }
+            }}
+          >
+            {routingAssets.operation === "restore"
+              ? t("common.working")
+              : t("network.routingAssets.restore")}
+          </button>
+        </div>
+        <small>{t("network.routingAssets.securityNote")}</small>
+      </section>
+
+      <form
+        className="rule-checker"
+        onSubmit={(event) => {
+          event.preventDefault();
+          setRuleChecking(true);
+          setRuleError(null);
+          void checkRoutingRule(ruleTarget)
+            .then(setRuleResult)
+            .catch((error) => {
+              setRuleResult(null);
+              setRuleError(normalizeCommandError(error).code);
+            })
+            .finally(() => setRuleChecking(false));
+        }}
+      >
+        <div>
+          <h2>{t("network.ruleCheck.title")}</h2>
+          <p>{t("network.ruleCheck.description")}</p>
+        </div>
+        <div className="rule-check-controls">
+          <label>
+            <span>{t("network.ruleCheck.target")}</span>
+            <input
+              maxLength={253}
+              onChange={(event) => setRuleTarget(event.target.value)}
+              placeholder={t("network.ruleCheck.placeholder")}
+              value={ruleTarget}
+            />
+          </label>
+          <button
+            disabled={busy || ruleChecking || !ruleTarget.trim()}
+            type="submit"
+          >
+            {ruleChecking ? t("common.working") : t("network.ruleCheck.action")}
+          </button>
+        </div>
+        {ruleError ? (
+          <p className="callout error" role="alert">
+            {t(`errors.${ruleError}`, { defaultValue: t("errors.unknown") })}
+          </p>
+        ) : null}
+        {ruleResult ? (
+          <output className="rule-check-result" aria-live="polite">
+            <span
+              className={`route-decision route-${ruleResult.route_decision}`}
+            >
+              {t(`connections.route.${ruleResult.route_decision}`)}
+            </span>
+            <strong>{ruleResult.rule || t("common.unknown")}</strong>
+            <span>{ruleResult.rule_payload || "—"}</span>
+            <small>{t("network.ruleCheck.predictionNotice")}</small>
+          </output>
+        ) : null}
+      </form>
 
       <div className="setting-row">
         <div>

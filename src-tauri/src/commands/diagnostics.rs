@@ -13,6 +13,7 @@ use crate::{
     },
     error::{AppError, CommandError},
     logging::StructuredLogService,
+    monitoring::MonitoringSupervisor,
     recovery::RecoveryHistoryRepository,
     runtime::{NetworkSettingsRepository, RoutingPolicy},
     security::ControllerSecret,
@@ -46,6 +47,7 @@ pub fn export_diagnostic_bundle(
         .lock()
         .map_err(|_| AppError::StateUnavailable)?
         .get();
+    let routing_update = super::routing::diagnostic_state(&app);
     let routing_status = RoutingDiagnosticDto {
         schema_version: network.schema_version,
         routing_policy: match network.routing_policy {
@@ -63,6 +65,24 @@ pub fn export_diagnostic_bundle(
             crate::tun::CaptureMode::SystemProxy => "system_proxy",
             crate::tun::CaptureMode::Tun => "tun",
         },
+        dns_policy: match network.routing_policy {
+            RoutingPolicy::Smart => "smart_split",
+            RoutingPolicy::FollowProfile => "follow_profile",
+            RoutingPolicy::GlobalProxy => "global_proxy",
+            RoutingPolicy::Direct => "direct",
+        },
+        dns_source: if settings.capture_mode == crate::tun::CaptureMode::Tun {
+            "clasht_managed_tun"
+        } else if network.routing_policy == RoutingPolicy::Smart {
+            "clasht_managed"
+        } else {
+            "profile"
+        },
+        active_bundle_version: routing_update.active_version,
+        previous_bundle_version: routing_update.previous_version,
+        last_update_attempt: routing_update.last_attempt,
+        last_update_error: routing_update.last_error,
+        last_rollback_succeeded: routing_update.last_rollback_succeeded,
     };
     let transition = app
         .state::<Mutex<TunOrchestrator>>()
@@ -106,6 +126,12 @@ pub fn export_diagnostic_bundle(
                 core: status,
                 tun: tun_status,
                 routing: routing_status,
+                route_traffic: handle
+                    .state::<MonitoringSupervisor>()
+                    .connections()
+                    .ok()
+                    .flatten()
+                    .map(|snapshot| snapshot.route_traffic),
             },
             recovery,
             client_log,

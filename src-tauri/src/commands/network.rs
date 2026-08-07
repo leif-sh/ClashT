@@ -1,4 +1,8 @@
-use std::sync::Mutex;
+use std::{
+    net::IpAddr,
+    sync::{Mutex, OnceLock},
+    time::{Duration, Instant},
+};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -49,6 +53,23 @@ pub struct SetAllowLanInput {
 pub struct UpdateProxyBypassInput {
     bypass: Vec<String>,
 }
+
+#[derive(Debug, Deserialize)]
+pub struct CheckRoutingRuleInput {
+    target: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct RuleCheckDto {
+    target_kind: &'static str,
+    rule: Option<String>,
+    rule_payload: Option<String>,
+    route_decision: &'static str,
+    outbound: Option<String>,
+    predicted: bool,
+}
+
+static LAST_RULE_CHECK: OnceLock<Mutex<Option<Instant>>> = OnceLock::new();
 
 #[tauri::command(async)]
 pub fn get_network_status(
@@ -212,6 +233,24 @@ pub async fn set_routing_policy(
         ROUTING_POLICY_CHANGED,
     )
     .await
+}
+
+#[tauri::command(async)]
+pub fn check_routing_rule(
+    input: CheckRoutingRuleInput,
+    paths: State<'_, AppPaths>,
+    coordinator: State<'_, Mutex<RuntimeCoordinator>>,
+) -> Result<RuleCheckDto, CommandError> {
+    let target = validate_rule_target(&input.target)?;
+    let limiter = LAST_RULE_CHECK.get_or_init(|| Mutex::new(None));
+    let mut last = limiter.lock().map_err(|_| AppError::StateUnavailable)?;
+    if last.is_some_and(|value| value.elapsed() < Duration::from_millis(250)) {
+        return Err(AppError::RuleCheckRateLimited.into());
+    }
+    *last = Some(Instant::now());
+    drop(last);
+    let _coordinator = coordinator.lock().map_err(|_| AppError::StateUnavailable)?;
+    predict_rule(&paths.active_config_file(), &target).map_err(Into::into)
 }
 
 #[tauri::command]
@@ -379,9 +418,162 @@ fn profile_supports_global_proxy(path: &std::path::Path) -> Result<bool, AppErro
     Ok(proxies || providers)
 }
 
+enum RuleTarget {
+    Domain(String),
+    Ip(IpAddr),
+}
+
+fn validate_rule_target(value: &str) -> Result<RuleTarget, AppError> {
+    let value = value.trim();
+    if value.is_empty() || value.len() > 253 || value.contains("://") || value.contains('/') {
+        return Err(AppError::InvalidRuleCheckTarget);
+    }
+    if let Ok(ip) = value.parse() {
+        return Ok(RuleTarget::Ip(ip));
+    }
+    if value.starts_with('.')
+        || value.ends_with('.')
+        || !value.contains('.')
+        || value.split('.').any(|label| {
+            label.is_empty()
+                || label.len() > 63
+                || label.starts_with('-')
+                || label.ends_with('-')
+                || !label
+                    .chars()
+                    .all(|ch| ch.is_ascii_alphanumeric() || ch == '-')
+        })
+    {
+        return Err(AppError::InvalidRuleCheckTarget);
+    }
+    Ok(RuleTarget::Domain(value.to_ascii_lowercase()))
+}
+
+fn predict_rule(path: &std::path::Path, target: &RuleTarget) -> Result<RuleCheckDto, AppError> {
+    let bytes = std::fs::read(path).map_err(|_| AppError::ProfileRequired)?;
+    let root: serde_yaml_ng::Value =
+        serde_yaml_ng::from_slice(&bytes).map_err(|_| AppError::InvalidRuntimeConfig)?;
+    let rules = root
+        .get("rules")
+        .and_then(serde_yaml_ng::Value::as_sequence)
+        .ok_or(AppError::InvalidRuntimeConfig)?;
+    for value in rules {
+        let Some(raw) = value.as_str() else { continue };
+        let parts = raw.split(',').map(str::trim).collect::<Vec<_>>();
+        if parts.len() < 2 {
+            continue;
+        }
+        let kind = parts[0].to_ascii_uppercase();
+        if matches!(
+            (target, kind.as_str()),
+            (RuleTarget::Domain(_), "GEOSITE") | (RuleTarget::Ip(_), "GEOIP")
+        ) {
+            return Ok(unknown_rule_check(target, Some(raw), parts.get(1).copied()));
+        }
+        let matched = match (target, kind.as_str()) {
+            (RuleTarget::Domain(domain), "DOMAIN") => domain.eq_ignore_ascii_case(parts[1]),
+            (RuleTarget::Domain(domain), "DOMAIN-SUFFIX") => {
+                domain.eq_ignore_ascii_case(parts[1])
+                    || domain.ends_with(&format!(".{}", parts[1].to_ascii_lowercase()))
+            }
+            (RuleTarget::Domain(domain), "DOMAIN-KEYWORD") => {
+                domain.contains(&parts[1].to_ascii_lowercase())
+            }
+            (RuleTarget::Ip(ip), "IP-CIDR" | "IP-CIDR6") => ip_in_cidr(*ip, parts[1]),
+            (_, "MATCH") => true,
+            _ => false,
+        };
+        if matched {
+            let outbound = match kind.as_str() {
+                "MATCH" => parts.get(1),
+                _ => parts.get(2),
+            }
+            .copied()
+            .unwrap_or_default()
+            .to_string();
+            let decision = route_decision_name(&outbound);
+            return Ok(RuleCheckDto {
+                target_kind: rule_target_kind(target),
+                rule: Some(kind),
+                rule_payload: (parts.len() > 2).then(|| parts[1].to_string()),
+                route_decision: decision,
+                outbound: Some(outbound),
+                predicted: true,
+            });
+        }
+    }
+    Ok(unknown_rule_check(target, None, None))
+}
+
+fn ip_in_cidr(ip: IpAddr, cidr: &str) -> bool {
+    let Some((network, prefix)) = cidr.split_once('/') else {
+        return false;
+    };
+    let (Ok(network), Ok(prefix)) = (network.parse::<IpAddr>(), prefix.parse::<u32>()) else {
+        return false;
+    };
+    match (ip, network) {
+        (IpAddr::V4(ip), IpAddr::V4(network)) if prefix <= 32 => {
+            let mask = if prefix == 0 {
+                0
+            } else {
+                u32::MAX << (32 - prefix)
+            };
+            u32::from(ip) & mask == u32::from(network) & mask
+        }
+        (IpAddr::V6(ip), IpAddr::V6(network)) if prefix <= 128 => {
+            let mask = if prefix == 0 {
+                0
+            } else {
+                u128::MAX << (128 - prefix)
+            };
+            u128::from(ip) & mask == u128::from(network) & mask
+        }
+        _ => false,
+    }
+}
+
+fn unknown_rule_check(
+    target: &RuleTarget,
+    rule: Option<&str>,
+    payload: Option<&str>,
+) -> RuleCheckDto {
+    RuleCheckDto {
+        target_kind: rule_target_kind(target),
+        rule: rule.map(|value| value.chars().take(128).collect()),
+        rule_payload: payload.map(|value| value.chars().take(128).collect()),
+        route_decision: "unknown",
+        outbound: None,
+        predicted: true,
+    }
+}
+
+const fn rule_target_kind(target: &RuleTarget) -> &'static str {
+    match target {
+        RuleTarget::Domain(_) => "domain",
+        RuleTarget::Ip(_) => "ip",
+    }
+}
+
+fn route_decision_name(outbound: &str) -> &'static str {
+    let outbound = outbound.to_ascii_uppercase();
+    if outbound == "DIRECT" {
+        "direct"
+    } else if outbound == "REJECT" || outbound.starts_with("REJECT-") {
+        "reject"
+    } else if outbound.is_empty() {
+        "unknown"
+    } else {
+        "proxy"
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{dto, ensure_system_proxy_compatible};
+    use super::{
+        dto, ensure_system_proxy_compatible, ip_in_cidr, predict_rule, route_decision_name,
+        validate_rule_target, RuleTarget,
+    };
     use crate::{
         core::CoreOwner,
         error::AppError,
@@ -408,6 +600,41 @@ mod tests {
         assert_eq!(value["routing_policy"], "direct");
         assert_eq!(value["effective_core_mode"], "direct");
         assert_eq!(value["allow_lan"], false);
+    }
+
+    #[test]
+    fn rule_check_accepts_only_bounded_domains_and_ips() {
+        assert!(validate_rule_target("example.com").is_ok());
+        assert!(validate_rule_target("2001:db8::1").is_ok());
+        for invalid in [
+            "https://example.com/a",
+            "single-label",
+            "-bad.example",
+            "a/b",
+        ] {
+            assert!(validate_rule_target(invalid).is_err());
+        }
+        assert!(ip_in_cidr("10.2.3.4".parse().unwrap(), "10.0.0.0/8"));
+        assert!(!ip_in_cidr("11.2.3.4".parse().unwrap(), "10.0.0.0/8"));
+        assert_eq!(route_decision_name("DIRECT"), "direct");
+        assert_eq!(route_decision_name("REJECT-DROP"), "reject");
+        assert_eq!(route_decision_name("Node A"), "proxy");
+    }
+
+    #[test]
+    fn rule_check_ignores_ip_rule_options_when_selecting_the_outbound() {
+        let root = tempfile::tempdir().unwrap();
+        let config = root.path().join("active.yaml");
+        std::fs::write(
+            &config,
+            "rules:\n  - IP-CIDR,10.0.0.0/8,DIRECT,no-resolve\n  - MATCH,Proxy\n",
+        )
+        .unwrap();
+
+        let result = predict_rule(&config, &RuleTarget::Ip("10.2.3.4".parse().unwrap())).unwrap();
+        assert_eq!(result.route_decision, "direct");
+        assert_eq!(result.outbound.as_deref(), Some("DIRECT"));
+        assert_eq!(result.rule_payload.as_deref(), Some("10.0.0.0/8"));
     }
 
     #[test]

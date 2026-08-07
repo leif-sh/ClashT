@@ -9,11 +9,12 @@ use sha2::{Digest, Sha256};
 use thiserror::Error;
 use uuid::Uuid;
 
-pub const PROTOCOL_VERSION: u16 = 1;
-pub const MAX_FRAME_BYTES: usize = 4 * 1024 * 1024;
+pub const PROTOCOL_VERSION: u16 = 2;
+pub const MAX_FRAME_BYTES: usize = 24 * 1024 * 1024;
+pub const MAX_ROUTING_BUNDLE_BYTES: usize = 16 * 1024 * 1024;
 pub const NONCE_BYTES: usize = 16;
 pub const MAC_BYTES: usize = 32;
-pub const PIPE_NAME: &str = r"\\.\pipe\clashT.tun.v1";
+pub const PIPE_NAME: &str = r"\\.\pipe\clashT.tun.v2";
 pub const IPC_IO_TIMEOUT: Duration = Duration::from_secs(5);
 pub const IPC_REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 pub const NONCE_TTL: Duration = Duration::from_secs(60);
@@ -64,6 +65,13 @@ pub enum TunRequest {
         reason: StopReason,
     },
     RepairNetworkState,
+    InstallRoutingBundle {
+        bundle_base64: String,
+        bundle_sha256: [u8; 32],
+        version: String,
+        manifest_signature: String,
+        allow_downgrade: bool,
+    },
     PrepareServiceUpgrade,
 }
 
@@ -120,6 +128,7 @@ pub struct ServiceStatus {
     pub protocol_version: u16,
     pub service_version: String,
     pub core_version: String,
+    pub routing_assets_version: String,
     pub phase: ServicePhase,
     pub active_lease: Option<Uuid>,
     pub recovery_attempts: u8,
@@ -135,6 +144,8 @@ pub enum ServiceErrorCode {
     CoreStopFailed,
     NetworkCleanupFailed,
     RecoveryRequired,
+    RoutingAssetsInvalid,
+    RoutingAssetsVersionMismatch,
 }
 
 #[derive(Clone, Debug, Eq, Error, PartialEq)]
@@ -468,7 +479,7 @@ mod tests {
 
     #[test]
     fn shared_transport_limits_match_the_service_contract() {
-        assert_eq!(PIPE_NAME, r"\\.\pipe\clashT.tun.v1");
+        assert_eq!(PIPE_NAME, r"\\.\pipe\clashT.tun.v2");
         assert_eq!(IPC_IO_TIMEOUT, Duration::from_secs(5));
         assert_eq!(IPC_REQUEST_TIMEOUT, Duration::from_secs(15));
         assert_eq!(NONCE_TTL, Duration::from_secs(60));

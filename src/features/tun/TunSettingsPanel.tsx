@@ -15,6 +15,7 @@ export function TunSettingsPanel() {
     "install_corrupt",
     "version_mismatch",
     "routing_assets_invalid",
+    "routing_assets_version_mismatch",
   ].includes(tun.status.component);
   const active = ["running", "recovering", "preparing"].includes(
     tun.status.phase,

@@ -31,9 +31,28 @@ export interface ConnectionSummary {
   host: string | null;
   process_name: string | null;
   rule: string | null;
+  rule_payload: string | null;
+  route_decision: RouteDecision;
+  outbound: string | null;
   chains: string[];
   upload_bytes: number;
   download_bytes: number;
+}
+export type RouteDecision = "direct" | "proxy" | "reject" | "unknown";
+export interface TrafficBucket {
+  upload_bytes_per_second: number;
+  download_bytes_per_second: number;
+  upload_total_bytes: number;
+  download_total_bytes: number;
+  active_connections: number;
+}
+export interface RouteTraffic {
+  session_id: string;
+  observed_at: string;
+  direct: TrafficBucket;
+  proxy: TrafficBucket;
+  reject: TrafficBucket;
+  unknown: TrafficBucket;
 }
 export interface ConnectionSnapshot {
   session_id: string;
@@ -42,6 +61,7 @@ export interface ConnectionSnapshot {
   total_count: number;
   visible_count: number;
   truncated: boolean;
+  route_traffic: RouteTraffic;
   connections: ConnectionSummary[];
 }
 export interface CoreLogEntry {

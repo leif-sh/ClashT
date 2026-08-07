@@ -39,6 +39,16 @@ pub enum AppError {
     TunRecoveryRequired,
     #[error("the fixed routing data is missing, damaged, or has the wrong version")]
     RoutingAssetsInvalid,
+    #[error("local and service routing data versions do not match")]
+    RoutingAssetsVersionMismatch,
+    #[error("the routing data update is not newer than the active version")]
+    RoutingAssetsVersionNotNewer,
+    #[error("the routing data update service is unavailable")]
+    RoutingAssetsUpdateUnavailable,
+    #[error("the previous routing data could not be restored")]
+    RoutingAssetsRollbackFailed,
+    #[error("restoring the bundled routing data requires explicit confirmation")]
+    RoutingAssetsRestoreConfirmationRequired,
     #[error("system proxy cannot be enabled while TUN capture is active")]
     TunSystemProxyConflict,
     #[error("a valid profile is required")]
@@ -138,6 +148,10 @@ pub enum AppError {
     InvalidRoutingPolicy,
     #[error("global proxy routing requires an available proxy outbound")]
     GlobalProxyUnavailable,
+    #[error("rule check target is invalid")]
+    InvalidRuleCheckTarget,
+    #[error("rule checks are rate limited")]
+    RuleCheckRateLimited,
     #[error("network settings are invalid")]
     InvalidNetworkSettings,
     #[error("TUN settings are invalid")]
@@ -246,6 +260,13 @@ impl From<AppError> for CommandError {
             AppError::TunTransitionInProgress => "tun_transition_in_progress",
             AppError::TunRecoveryRequired => "tun_recovery_required",
             AppError::RoutingAssetsInvalid => "routing_assets_invalid",
+            AppError::RoutingAssetsVersionMismatch => "routing_assets_version_mismatch",
+            AppError::RoutingAssetsVersionNotNewer => "routing_assets_version_not_newer",
+            AppError::RoutingAssetsUpdateUnavailable => "routing_assets_update_unavailable",
+            AppError::RoutingAssetsRollbackFailed => "routing_assets_rollback_failed",
+            AppError::RoutingAssetsRestoreConfirmationRequired => {
+                "routing_assets_restore_confirmation_required"
+            }
             AppError::TunSystemProxyConflict => "tun_system_proxy_conflict",
             AppError::ProfileRequired => "profile_required",
             AppError::InvalidRuntimeConfig => "invalid_runtime_config",
@@ -295,6 +316,8 @@ impl From<AppError> for CommandError {
             AppError::InvalidRuntimeMode => "invalid_runtime_mode",
             AppError::InvalidRoutingPolicy => "invalid_routing_policy",
             AppError::GlobalProxyUnavailable => "global_proxy_unavailable",
+            AppError::InvalidRuleCheckTarget => "invalid_rule_check_target",
+            AppError::RuleCheckRateLimited => "rule_check_rate_limited",
             AppError::InvalidNetworkSettings => "invalid_network_settings",
             AppError::InvalidTunSettings => "invalid_tun_settings",
             AppError::LanConfirmationRequired => "lan_confirmation_required",

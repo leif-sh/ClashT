@@ -1594,6 +1594,210 @@ button.selected {
   color: var(--warning);
 }
 
+.routing-assets-card {
+  display: grid;
+  gap: 0.8rem;
+  padding: 1rem 0.2rem;
+  border-bottom: 1px solid var(--divider);
+}
+
+.routing-assets-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.routing-assets-heading h2 {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.routing-assets-heading p,
+.routing-assets-card > small {
+  margin: 0.3rem 0 0;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  line-height: 1.45;
+}
+
+.routing-assets-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.55rem;
+  margin: 0;
+}
+
+.routing-assets-grid > div {
+  min-width: 0;
+  padding: 0.65rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--surface-raised) 58%, transparent);
+}
+
+.routing-assets-grid dt {
+  color: var(--text-muted);
+  font-size: 0.67rem;
+}
+
+.routing-assets-grid dd {
+  overflow: hidden;
+  margin: 0.28rem 0 0;
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  font-weight: 620;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status-checking > span,
+.status-updating > span {
+  background: var(--warning);
+}
+
+.status-success > span {
+  background: var(--accent);
+}
+
+.status-error > span {
+  background: var(--danger);
+}
+
+.rule-checker {
+  display: grid;
+  gap: 0.75rem;
+  padding: 1rem 0.2rem;
+  border-bottom: 1px solid var(--divider);
+}
+
+.rule-checker h2,
+.route-traffic-panel h2 {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.rule-checker p {
+  margin: 0.3rem 0 0;
+  color: var(--text-muted);
+  font-size: 0.76rem;
+}
+
+.rule-check-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 0.65rem;
+}
+
+.rule-check-controls label {
+  display: grid;
+  gap: 0.35rem;
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+}
+
+.rule-check-result {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--surface-raised) 62%, transparent);
+}
+
+.rule-check-result small {
+  grid-column: 1 / -1;
+  color: var(--text-muted);
+}
+
+.route-decision {
+  display: inline-flex;
+  width: fit-content;
+  padding: 0.14rem 0.42rem;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  color: var(--text-secondary);
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.route-proxy {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  color: var(--accent-strong);
+}
+
+.route-direct {
+  border-color: color-mix(in srgb, var(--violet) 45%, var(--border));
+  color: color-mix(in srgb, var(--violet) 72%, white);
+}
+
+.route-reject {
+  border-color: color-mix(in srgb, var(--danger) 38%, var(--border));
+  color: var(--danger);
+}
+
+.connection-rule-detail {
+  margin-top: 0.35rem;
+}
+
+.connection-rule-detail summary {
+  color: var(--text);
+  cursor: pointer;
+}
+
+.connection-rule-detail small {
+  display: block;
+  margin-top: 0.35rem;
+  line-height: 1.5;
+}
+
+.route-traffic-panel {
+  grid-column: span 12;
+}
+
+.route-traffic-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+
+.route-traffic-grid > div {
+  display: grid;
+  gap: 0.28rem;
+  padding: 0.75rem;
+  border: 1px solid var(--divider);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--surface-raised) 50%, transparent);
+}
+
+.route-traffic-grid span,
+.route-traffic-grid small,
+.route-estimate-note {
+  color: var(--text-muted);
+  font-size: 0.7rem;
+}
+
+.route-traffic-grid strong {
+  color: var(--text);
+  font-size: 1rem;
+}
+
+.route-traffic-proxy strong {
+  color: var(--accent-strong);
+}
+
+.route-traffic-direct strong {
+  color: color-mix(in srgb, var(--violet) 72%, white);
+}
+
+.route-estimate-note {
+  margin: 0.7rem 0 0;
+}
+
 .bypass-editor {
   border-top: 1px solid var(--divider);
   padding: 0.75rem 0.2rem 0.2rem;
@@ -2703,6 +2907,12 @@ button.selected {
 
 @media (max-width: 760px) {
   .routing-policy-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .rule-check-controls,
+  .routing-assets-grid,
+  .route-traffic-grid {
     grid-template-columns: 1fr;
   }
 

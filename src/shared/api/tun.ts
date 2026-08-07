@@ -8,7 +8,8 @@ export type TunComponentAvailability =
   | "install_corrupt"
   | "version_mismatch"
   | "repair_required"
-  | "routing_assets_invalid";
+  | "routing_assets_invalid"
+  | "routing_assets_version_mismatch";
 
 export type TunPhase =
   "disabled" | "preparing" | "running" | "recovering" | "recovery_required";

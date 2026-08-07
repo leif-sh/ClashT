@@ -145,6 +145,40 @@
     "routingPolicyDescription": "Routing decides how captured traffic exits; system proxy and TUN only decide what is captured.",
     "recommended": "Recommended",
     "globalUnavailable": "The active profile has no available proxy outbound, so global proxy is unavailable.",
+    "routingAssets": {
+      "title": "Routing rule data",
+      "description": "Signed GeoSite and MMDB data shared by the local and privileged cores.",
+      "activeVersion": "Active version",
+      "lastChecked": "Last checked",
+      "nextCheck": "Next check",
+      "check": "Check for rule update",
+      "restore": "Restore bundled version",
+      "restoreConfirmation": "Restore the rule data shipped with this clashT build? The active core will be revalidated and rolled back if recovery fails.",
+      "securityNote": "Updates use the fixed clashT routing channel and the existing release signing key; custom URLs and unsigned bundles are rejected.",
+      "states": {
+        "idle": "Ready",
+        "checking": "Checking",
+        "updating": "Updating",
+        "success": "Verified",
+        "error": "Update failed"
+      }
+    },
+    "dns": {
+      "source": "DNS policy",
+      "sources": {
+        "smart": "clashT smart split DNS",
+        "managed_tun": "clashT managed TUN DNS",
+        "subscription": "Subscription DNS"
+      }
+    },
+    "ruleCheck": {
+      "title": "Rule check",
+      "description": "Predict the current rule and exit for one domain or IP without creating traffic.",
+      "target": "Domain or IP",
+      "placeholder": "example.com or 1.1.1.1",
+      "action": "Check rule",
+      "predictionNotice": "Prediction only. Process, port, DNS, and runtime conditions can change the actual route."
+    },
     "policies": {
       "smart": {
         "name": "Smart routing",
@@ -209,7 +243,8 @@
       "install_corrupt": "Install damaged",
       "version_mismatch": "Version mismatch",
       "repair_required": "Repair required",
-      "routing_assets_invalid": "Rule data unavailable"
+      "routing_assets_invalid": "Rule data unavailable",
+      "routing_assets_version_mismatch": "Rule versions differ"
     },
     "unavailable": {
       "install_corrupt": {
@@ -223,6 +258,10 @@
       "routing_assets_invalid": {
         "title": "Domestic direct rule data is unavailable",
         "description": "The fixed geographic data is missing, damaged, or does not match this client version. TUN remains off."
+      },
+      "routing_assets_version_mismatch": {
+        "title": "Desktop and service rule versions differ",
+        "description": "TUN remains locked until the complete installation provides the same verified routing bundle to both cores."
       }
     },
     "repairInstaller": "Repair or reinstall the complete clashT client from the original installer. This page never downloads or replaces privileged files.",
@@ -383,6 +422,9 @@
     "total": "Session total: {{value}}",
     "waiting": "Waiting for real traffic samples. No synthetic data is shown.",
     "chartLabel": "Traffic trend. Download {{download}}, upload {{upload}}.",
+    "routeTraffic": "Traffic by route",
+    "routeUnavailable": "Waiting for a classified connection snapshot.",
+    "routeEstimate": "Session estimate from connection counters; it is not provider billing data.",
     "phase": {
       "idle": "Idle",
       "connecting": "Connecting",
@@ -400,6 +442,16 @@
     "network": "Network",
     "inbound": "Inbound",
     "rule": "Rule",
+    "routeDecision": "Exit",
+    "route": {
+      "direct": "DIRECT",
+      "proxy": "PROXY",
+      "reject": "REJECT",
+      "unknown": "UNKNOWN"
+    },
+    "rulePayload": "Rule payload",
+    "outbound": "Outbound",
+    "chain": "Chain",
     "sort": "Sort",
     "sortTraffic": "Traffic",
     "sortStarted": "Start time",
@@ -482,7 +534,8 @@
     "unknown": "Unknown",
     "previous": "Previous",
     "next": "Next",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "never": "Never"
   },
   "errors": {
     "tun_service_unavailable": "The privileged TUN service is unavailable. Repair the complete clashT installation.",
@@ -491,6 +544,13 @@
     "tun_transition_in_progress": "Another TUN transition is active or the current state must be repaired first.",
     "tun_recovery_required": "TUN network state requires repair before normal operation can continue.",
     "routing_assets_invalid": "The fixed domestic-direct rule data is unavailable. Repair the complete clashT installation.",
+    "routing_assets_version_mismatch": "The desktop and TUN service routing data versions do not match. Repair or update the complete installation.",
+    "routing_assets_version_not_newer": "The routing channel does not contain a newer verified rule bundle.",
+    "routing_assets_update_unavailable": "The fixed routing update channel is temporarily unavailable. The active offline rules remain in use.",
+    "routing_assets_rollback_failed": "The rule update failed and the previous bundle could not be restored safely.",
+    "routing_assets_restore_confirmation_required": "Confirm before restoring the bundled routing rules.",
+    "invalid_rule_check_target": "Enter one valid domain or IP address without a URL path.",
+    "rule_check_rate_limited": "Wait briefly before checking another target.",
     "tun_system_proxy_conflict": "System proxy and TUN capture cannot be enabled at the same time.",
     "tun_confirmation_required": "Confirm the experimental TUN impact before enabling it.",
     "invalid_tun_settings": "The stored TUN settings are invalid or unsupported.",

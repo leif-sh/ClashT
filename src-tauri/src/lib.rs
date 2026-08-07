@@ -119,6 +119,10 @@ pub fn run() {
                 &startup_proxy_status,
             ));
             app.manage(ProfileScheduler::start(app.handle().clone()));
+            commands::routing::recover_startup(app.handle())?;
+            app.manage(commands::routing::RoutingAssetScheduler::start(
+                app.handle().clone(),
+            ));
             setup_tray(app)?;
             emit_status(app.handle(), &startup_proxy_status)?;
             if persisted_tun_settings.capture_mode == CaptureMode::Tun
@@ -164,10 +168,14 @@ pub fn run() {
             commands::core::restart_core,
             commands::network::get_network_status,
             commands::network::set_routing_policy,
+            commands::network::check_routing_rule,
             commands::network::set_allow_lan,
             commands::network::update_proxy_bypass,
             commands::network::enable_system_proxy,
             commands::network::disable_system_proxy,
+            commands::routing::get_routing_asset_status,
+            commands::routing::check_routing_asset_update,
+            commands::routing::restore_bundled_routing_assets,
             commands::tun::get_tun_transition_status,
             commands::tun::get_tun_status,
             commands::tun::enable_tun,
