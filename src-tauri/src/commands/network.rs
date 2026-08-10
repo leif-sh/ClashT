@@ -1,5 +1,7 @@
 use std::{
+    io::{Read, Write},
     net::IpAddr,
+    net::{SocketAddr, TcpStream, ToSocketAddrs, UdpSocket},
     sync::{Mutex, OnceLock},
     time::{Duration, Instant},
 };
@@ -17,8 +19,8 @@ use crate::{
     proxy::{replay_selections, DelayJobRegistry, SelectionRepository},
     routing_assets::ensure_runtime_routing_assets,
     runtime::{
-        NetworkSettings, NetworkSettingsRepository, RoutingPolicy, RuntimeCoordinator,
-        RuntimeMaterializer,
+        DnsServer, DnsSettings, NetworkSettings, NetworkSettingsRepository, RoutingPolicy,
+        RuntimeCoordinator, RuntimeMaterializer,
     },
     security::ControllerSecret,
     system_proxy::{emit_status, SystemProxyService, SystemProxyStatus},
@@ -70,6 +72,247 @@ pub struct RuleCheckDto {
 }
 
 static LAST_RULE_CHECK: OnceLock<Mutex<Option<Instant>>> = OnceLock::new();
+static LAST_DNS_TEST: OnceLock<Mutex<Option<Instant>>> = OnceLock::new();
+
+#[derive(Debug, Deserialize)]
+pub struct ApplyDnsSettingsInput {
+    settings: DnsSettings,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct TestDnsServerInput {
+    server_id: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct DnsValidationDto {
+    valid: bool,
+    issues: Vec<&'static str>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct DnsTestDto {
+    server_id: String,
+    protocol: &'static str,
+    latency_ms: u128,
+}
+
+#[derive(Debug, Serialize)]
+pub struct DnsLeakTestDto {
+    url: &'static str,
+    notice: &'static str,
+}
+
+#[tauri::command]
+pub fn get_dns_settings(
+    repository: State<'_, Mutex<NetworkSettingsRepository>>,
+) -> Result<DnsSettings, CommandError> {
+    Ok(repository
+        .lock()
+        .map_err(|_| AppError::StateUnavailable)?
+        .get()
+        .dns)
+}
+
+#[tauri::command]
+pub fn validate_dns_settings(input: ApplyDnsSettingsInput) -> DnsValidationDto {
+    let valid = input.settings.validate();
+    DnsValidationDto {
+        valid,
+        issues: if valid {
+            Vec::new()
+        } else {
+            vec!["invalid_dns_settings"]
+        },
+    }
+}
+
+#[tauri::command]
+pub async fn apply_dns_settings(
+    app: AppHandle,
+    input: ApplyDnsSettingsInput,
+) -> Result<DnsSettings, CommandError> {
+    ensure_mutations_allowed(&app)?;
+    if !input.settings.validate() {
+        return Err(AppError::InvalidDnsSettings.into());
+    }
+    let next = input.settings;
+    apply(
+        app.clone(),
+        move |settings| settings.dns = next,
+        SETTINGS_CHANGED,
+    )
+    .await?;
+    get_dns_settings(app.state::<Mutex<NetworkSettingsRepository>>())
+}
+
+#[tauri::command]
+pub async fn test_dns_server(
+    input: TestDnsServerInput,
+    repository: State<'_, Mutex<NetworkSettingsRepository>>,
+) -> Result<DnsTestDto, CommandError> {
+    {
+        let limiter = LAST_DNS_TEST.get_or_init(|| Mutex::new(None));
+        let mut last = limiter.lock().map_err(|_| AppError::StateUnavailable)?;
+        if last.is_some_and(|value| value.elapsed() < Duration::from_millis(500)) {
+            return Err(AppError::RuleCheckRateLimited.into());
+        }
+        *last = Some(Instant::now());
+    }
+    let settings = repository
+        .lock()
+        .map_err(|_| AppError::StateUnavailable)?
+        .get()
+        .dns;
+    let server = settings
+        .bootstrap
+        .iter()
+        .chain(&settings.direct)
+        .chain(&settings.proxy)
+        .chain(&settings.final_servers)
+        .find(|server| server.id == input.server_id)
+        .cloned()
+        .ok_or(AppError::DnsServerNotFound)?;
+    tauri::async_runtime::spawn_blocking(move || test_saved_dns_server(&server))
+        .await
+        .map_err(|_| CommandError::from(AppError::StateUnavailable))?
+        .map_err(Into::into)
+}
+
+#[tauri::command]
+pub fn flush_dns_cache(app: AppHandle) -> Result<(), CommandError> {
+    ensure_mutations_allowed(&app)?;
+    app.state::<Mutex<CoreManager>>()
+        .lock()
+        .map_err(|_| AppError::StateUnavailable)?
+        .dns_adapter()?
+        .flush_dns_cache()
+        .map_err(Into::into)
+}
+
+#[tauri::command]
+pub fn prepare_dns_leak_test() -> DnsLeakTestDto {
+    DnsLeakTestDto {
+        url: "https://browserleaks.com/dns",
+        notice: "This opens a fixed external diagnostic page; review its privacy policy before continuing.",
+    }
+}
+
+fn test_saved_dns_server(server: &DnsServer) -> Result<DnsTestDto, AppError> {
+    let started = Instant::now();
+    let protocol = if server.endpoint.starts_with("https://") {
+        let response = reqwest::blocking::Client::builder()
+            .no_proxy()
+            .timeout(Duration::from_secs(5))
+            .build()
+            .map_err(|_| AppError::DnsServerTestFailed)?
+            .post(&server.endpoint)
+            .header("content-type", "application/dns-message")
+            .header("accept", "application/dns-message")
+            .body(dns_query())
+            .send()
+            .map_err(|_| AppError::DnsServerTestFailed)?;
+        if !response.status().is_success() {
+            return Err(AppError::DnsServerTestFailed);
+        }
+        "doh"
+    } else if server.endpoint.starts_with("tls://") {
+        let url = url::Url::parse(&server.endpoint).map_err(|_| AppError::InvalidDnsSettings)?;
+        let address = resolve_socket(&url, 853)?;
+        TcpStream::connect_timeout(&address, Duration::from_secs(5))
+            .map_err(|_| AppError::DnsServerTestFailed)?;
+        "dot"
+    } else if server.endpoint.starts_with("tcp://") {
+        let url = url::Url::parse(&server.endpoint).map_err(|_| AppError::InvalidDnsSettings)?;
+        test_tcp_dns(resolve_socket(&url, 53)?)?;
+        "tcp"
+    } else {
+        let raw = server
+            .endpoint
+            .strip_prefix("udp://")
+            .unwrap_or(&server.endpoint);
+        let address = socket_from_ip(raw, 53)?;
+        test_udp_dns(address)?;
+        "udp"
+    };
+    Ok(DnsTestDto {
+        server_id: server.id.clone(),
+        protocol,
+        latency_ms: started.elapsed().as_millis(),
+    })
+}
+
+fn dns_query() -> Vec<u8> {
+    vec![
+        0x43, 0x54, 0x01, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0, 7, b'e', b'x', b'a', b'm', b'p',
+        b'l', b'e', 3, b'c', b'o', b'm', 0, 0, 1, 0, 1,
+    ]
+}
+
+fn test_udp_dns(address: SocketAddr) -> Result<(), AppError> {
+    let bind = if address.is_ipv4() {
+        "0.0.0.0:0"
+    } else {
+        "[::]:0"
+    };
+    let socket = UdpSocket::bind(bind).map_err(|_| AppError::DnsServerTestFailed)?;
+    socket
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .map_err(|_| AppError::DnsServerTestFailed)?;
+    socket
+        .send_to(&dns_query(), address)
+        .map_err(|_| AppError::DnsServerTestFailed)?;
+    let mut response = [0_u8; 512];
+    let (size, _) = socket
+        .recv_from(&mut response)
+        .map_err(|_| AppError::DnsServerTestFailed)?;
+    (size >= 12 && response[0..2] == [0x43, 0x54])
+        .then_some(())
+        .ok_or(AppError::DnsServerTestFailed)
+}
+
+fn test_tcp_dns(address: SocketAddr) -> Result<(), AppError> {
+    let mut stream = TcpStream::connect_timeout(&address, Duration::from_secs(5))
+        .map_err(|_| AppError::DnsServerTestFailed)?;
+    stream
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .map_err(|_| AppError::DnsServerTestFailed)?;
+    let query = dns_query();
+    stream
+        .write_all(&(query.len() as u16).to_be_bytes())
+        .and_then(|_| stream.write_all(&query))
+        .map_err(|_| AppError::DnsServerTestFailed)?;
+    let mut header = [0_u8; 4];
+    stream
+        .read_exact(&mut header)
+        .map_err(|_| AppError::DnsServerTestFailed)?;
+    (header[2..4] == [0x43, 0x54])
+        .then_some(())
+        .ok_or(AppError::DnsServerTestFailed)
+}
+
+fn resolve_socket(url: &url::Url, default_port: u16) -> Result<SocketAddr, AppError> {
+    let host = url.host_str().ok_or(AppError::InvalidDnsSettings)?;
+    let port = url.port().unwrap_or(default_port);
+    socket_from_ip(host, port).or_else(|_| {
+        (host, port)
+            .to_socket_addrs()
+            .map_err(|_| AppError::DnsServerTestFailed)?
+            .next()
+            .ok_or(AppError::DnsServerTestFailed)
+    })
+}
+
+fn socket_from_ip(value: &str, default_port: u16) -> Result<SocketAddr, AppError> {
+    value
+        .parse::<SocketAddr>()
+        .or_else(|_| {
+            value
+                .parse::<IpAddr>()
+                .map(|ip| SocketAddr::new(ip, default_port))
+        })
+        .map_err(|_| AppError::InvalidDnsSettings)
+}
 
 #[tauri::command(async)]
 pub fn get_network_status(

@@ -181,6 +181,41 @@ button:focus-visible,
   gap: 1rem;
 }
 
+.dns-source-grid,
+.dns-server-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.dns-server-grid {
+  margin: 0.9rem 0;
+}
+
+.dns-server-grid label,
+.dns-core-options label {
+  color: var(--text-secondary);
+  font-size: 0.82rem;
+}
+
+.dns-server-grid textarea,
+.dns-settings textarea {
+  width: 100%;
+  margin-top: 0.35rem;
+  resize: vertical;
+}
+
+.dns-diagnostics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.dns-diagnostics select {
+  min-width: min(28rem, 100%);
+}
+
 .routing-section .panel-heading {
   align-items: start;
 }
@@ -314,7 +349,9 @@ button:focus-visible,
 
 @media (max-width: 720px) {
   .routing-summary,
-  .routing-form-grid {
+  .routing-form-grid,
+  .dns-source-grid,
+  .dns-server-grid {
     grid-template-columns: 1fr;
   }
 

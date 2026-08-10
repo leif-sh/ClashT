@@ -129,6 +129,21 @@ impl MihomoAdapter {
             .ok_or(AppError::ConnectionCloseUnconfirmed)
     }
 
+    pub(crate) fn flush_dns_cache(&self) -> Result<(), AppError> {
+        let response = self
+            .client()
+            .map_err(|_| AppError::ControllerUnavailable)?
+            .post(format!("{}/cache/dns/flush", self.controller_url))
+            .bearer_auth(&self.secret)
+            .send()
+            .map_err(|_| AppError::ControllerUnavailable)?;
+        response
+            .status()
+            .is_success()
+            .then_some(())
+            .ok_or(AppError::ControllerUnavailable)
+    }
+
     pub(crate) fn connection_ids(&self) -> Result<Vec<String>, AppError> {
         let response = self
             .client()

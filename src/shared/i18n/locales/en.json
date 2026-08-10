@@ -278,7 +278,38 @@
       }
     },
     "dns": {
+      "title": "DNS control",
+      "description": "Choose the DNS source and safely materialize upstreams for each traffic path. TUN always keeps managed anti-leak fields.",
       "source": "DNS policy",
+      "sourceNames": {
+        "managed": "Managed DNS",
+        "follow_profile": "Follow profile"
+      },
+      "sourceDescriptions": {
+        "managed": "Use the verified servers below and rebuild the runtime DNS policy.",
+        "follow_profile": "Preserve profile DNS when capture policy allows it; TUN safety fields still take precedence."
+      },
+      "enhancedMode": "Enhanced mode",
+      "ipv6": "Resolve IPv6 records",
+      "ecs": "EDNS client subnet",
+      "cacheTtl": "Cache TTL (seconds)",
+      "advanced": "Advanced DNS servers and compatibility",
+      "groups": {
+        "bootstrap": "Bootstrap servers",
+        "direct": "Direct-route servers",
+        "proxy": "Proxy-route servers",
+        "final_servers": "Final fallback servers"
+      },
+      "serverHelp": "One endpoint per line, at most 8. Supports IP, udp://, tcp://, tls:// and HTTPS DoH.",
+      "hosts": "Static hosts (domain=IP)",
+      "fakeFilters": "Additional Fake-IP filters",
+      "testServer": "Test saved server",
+      "testResult": "{{protocol}} answered in {{latency}} ms.",
+      "flushCache": "Flush DNS cache",
+      "cacheFlushed": "Mihomo DNS cache was flushed.",
+      "leakTest": "Open DNS leak test",
+      "leakConfirmation": "Open the fixed browserleaks.com DNS diagnostic page? The external site will receive your public network information.",
+      "saved": "DNS settings were validated and applied.",
       "sources": {
         "smart": "clashT smart split DNS",
         "managed_tun": "clashT managed TUN DNS",
@@ -698,6 +729,9 @@
     "invalid_routing_policy": "The routing policy is invalid.",
     "global_proxy_unavailable": "The active profile has no available proxy outbound, so global proxy is unavailable.",
     "invalid_network_settings": "Network settings are invalid or unsupported.",
+    "invalid_dns_settings": "DNS settings contain an invalid endpoint, host, ECS value, TTL, duplicate ID, or exceed a limit.",
+    "dns_server_not_found": "The selected DNS server is no longer in the saved settings.",
+    "dns_server_test_failed": "The DNS server did not answer the fixed example.com query in time.",
     "invalid_proxy_bypass": "The bypass list contains invalid entries or exceeds its limits.",
     "lan_confirmation_required": "Confirm the LAN exposure warning before enabling access.",
     "system_proxy_read_failed": "The current-user Windows system proxy could not be read.",

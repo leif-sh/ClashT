@@ -254,6 +254,10 @@ impl CoreManager {
         self.delay_adapter()
     }
 
+    pub(crate) fn dns_adapter(&self) -> Result<MihomoAdapter, AppError> {
+        self.delay_adapter()
+    }
+
     pub fn start(&mut self, app: &AppHandle, reset_attempts: bool) -> Result<CoreStatus, AppError> {
         if matches!(self.status.phase, CorePhase::Starting | CorePhase::Running) {
             return Err(AppError::InvalidTransition {

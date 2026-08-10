@@ -7,7 +7,7 @@ use crate::{
     profile::storage::atomic_write,
     proxy::RuntimeMode,
     routing_overrides::{materialize_overrides, RoutingOverrideSet},
-    runtime::{NetworkSettings, RoutingPolicy},
+    runtime::{DnsEnhancedMode, DnsServer, DnsSource, NetworkSettings, RoutingPolicy},
     tun::{CaptureMode, TunSettings},
 };
 
@@ -161,11 +161,13 @@ fn materialize_dns(
     tun_settings: &TunSettings,
 ) -> Result<(), AppError> {
     let managed = tun_settings.capture_mode == CaptureMode::Tun
-        || settings.routing_policy == RoutingPolicy::Smart;
+        || settings.routing_policy == RoutingPolicy::Smart
+        || settings.dns.source == DnsSource::Managed;
     if !managed {
         return Ok(());
     }
-    let mut dns = if settings.routing_policy == RoutingPolicy::FollowProfile {
+    let preserve_profile = settings.dns.source == DnsSource::FollowProfile;
+    let mut dns = if preserve_profile {
         match root.get(Value::String("dns".into())) {
             Some(Value::Mapping(mapping)) => mapping.clone(),
             Some(_) => return Err(AppError::InvalidRuntimeConfig),
@@ -175,12 +177,29 @@ fn materialize_dns(
         Mapping::new()
     };
     insert(&mut dns, "enable", Value::Bool(true));
-    insert(&mut dns, "ipv6", Value::Bool(false));
+    insert(&mut dns, "ipv6", Value::Bool(settings.dns.ipv6));
     insert(&mut dns, "prefer-h3", Value::Bool(false));
     insert(&mut dns, "use-hosts", Value::Bool(true));
     insert(&mut dns, "use-system-hosts", Value::Bool(true));
     insert(&mut dns, "respect-rules", Value::Bool(true));
-    insert(&mut dns, "enhanced-mode", Value::String("fake-ip".into()));
+    if let Some(ttl) = settings.dns.cache_ttl {
+        insert(&mut dns, "cache-ttl", Value::Number(ttl.into()));
+    }
+    if let Some(ecs) = &settings.dns.ecs {
+        insert(&mut dns, "ecs", Value::String(ecs.clone()));
+        insert(&mut dns, "ecs-override", Value::Bool(true));
+    }
+    insert(
+        &mut dns,
+        "enhanced-mode",
+        Value::String(
+            match settings.dns.enhanced_mode {
+                DnsEnhancedMode::FakeIp => "fake-ip",
+                DnsEnhancedMode::RedirHost => "redir-host",
+            }
+            .into(),
+        ),
+    );
     insert(
         &mut dns,
         "fake-ip-range",
@@ -189,38 +208,35 @@ fn materialize_dns(
     insert(
         &mut dns,
         "default-nameserver",
-        string_sequence(&["223.5.5.5", "119.29.29.29"]),
+        dns_server_sequence(&settings.dns.bootstrap),
     );
     insert(
         &mut dns,
         "proxy-server-nameserver",
-        string_sequence(&[
-            "https://dns.alidns.com/dns-query",
-            "https://doh.pub/dns-query",
-        ]),
+        dns_server_sequence(&settings.dns.direct),
     );
     insert(
         &mut dns,
         "fake-ip-filter",
-        string_sequence(&[
-            "*.lan",
-            "*.local",
-            "localhost",
-            "time.*.com",
-            "time.*.gov",
-            "time.*.edu.cn",
-            "time.*.apple.com",
-        ]),
+        fake_ip_filter_sequence(&settings.dns.fake_ip_filters),
     );
+    if !settings.dns.hosts.is_empty() {
+        let mut hosts = Mapping::new();
+        for host in &settings.dns.hosts {
+            insert(
+                &mut hosts,
+                &host.domain,
+                Value::String(host.address.to_string()),
+            );
+        }
+        root.insert(Value::String("hosts".into()), Value::Mapping(hosts));
+    }
     match settings.routing_policy {
         RoutingPolicy::Smart => {
             insert(
                 &mut dns,
                 "direct-nameserver",
-                string_sequence(&[
-                    "https://dns.alidns.com/dns-query",
-                    "https://doh.pub/dns-query",
-                ]),
+                dns_server_sequence(&settings.dns.direct),
             );
             insert(
                 &mut dns,
@@ -230,29 +246,30 @@ fn materialize_dns(
             insert(
                 &mut dns,
                 "nameserver",
-                string_sequence(&["https://1.1.1.1/dns-query", "https://8.8.8.8/dns-query"]),
+                dns_server_sequence(&settings.dns.final_servers),
             );
             let mut policy = Mapping::new();
             insert(
                 &mut policy,
                 "geosite:cn",
-                string_sequence(&[
-                    "https://dns.alidns.com/dns-query",
-                    "https://doh.pub/dns-query",
-                ]),
+                dns_server_sequence(&settings.dns.direct),
             );
             insert(&mut dns, "nameserver-policy", Value::Mapping(policy));
         }
         RoutingPolicy::FollowProfile => {
-            if !dns.contains_key(Value::String("nameserver".into())) {
-                insert(&mut dns, "nameserver", string_sequence(&["system"]));
+            if !preserve_profile || !dns.contains_key(Value::String("nameserver".into())) {
+                insert(
+                    &mut dns,
+                    "nameserver",
+                    dns_server_sequence(&settings.dns.final_servers),
+                );
             }
         }
         RoutingPolicy::GlobalProxy => {
             insert(
                 &mut dns,
                 "nameserver",
-                string_sequence(&["https://1.1.1.1/dns-query", "https://8.8.8.8/dns-query"]),
+                dns_server_sequence(&settings.dns.proxy),
             );
         }
         RoutingPolicy::Direct => {
@@ -260,10 +277,7 @@ fn materialize_dns(
             insert(
                 &mut dns,
                 "nameserver",
-                string_sequence(&[
-                    "https://dns.alidns.com/dns-query",
-                    "https://doh.pub/dns-query",
-                ]),
+                dns_server_sequence(&settings.dns.direct),
             );
         }
     }
@@ -271,11 +285,30 @@ fn materialize_dns(
     Ok(())
 }
 
-fn string_sequence(values: &[&str]) -> Value {
+fn dns_server_sequence(values: &[DnsServer]) -> Value {
     Value::Sequence(
         values
             .iter()
+            .map(|value| Value::String(value.endpoint.clone()))
+            .collect(),
+    )
+}
+
+fn fake_ip_filter_sequence(custom: &[String]) -> Value {
+    const FIXED: [&str; 7] = [
+        "*.lan",
+        "*.local",
+        "localhost",
+        "time.*.com",
+        "time.*.gov",
+        "time.*.edu.cn",
+        "time.*.apple.com",
+    ];
+    Value::Sequence(
+        FIXED
+            .iter()
             .map(|value| Value::String((*value).into()))
+            .chain(custom.iter().cloned().map(Value::String))
             .collect(),
     )
 }
@@ -471,7 +504,7 @@ mod tests {
     use super::RuntimeMaterializer;
     use crate::{
         routing_overrides::{RoutingOverrideSet, RuleMatcher, RuleOverride},
-        runtime::{NetworkSettings, RoutingPolicy},
+        runtime::{DnsSettings, NetworkSettings, RoutingPolicy},
         tun::{CaptureMode, TunSettings},
     };
     use std::fs;
@@ -1004,6 +1037,11 @@ mod tests {
                     let settings = NetworkSettings {
                         routing_policy,
                         allow_lan,
+                        dns: DnsSettings {
+                            ecs: Some("203.0.113.0/24".into()),
+                            cache_ttl: Some(300),
+                            ..DnsSettings::default()
+                        },
                         ..NetworkSettings::default()
                     };
                     let tun_settings = TunSettings {

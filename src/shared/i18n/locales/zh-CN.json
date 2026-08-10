@@ -278,7 +278,38 @@
       }
     },
     "dns": {
+      "title": "DNS 控制",
+      "description": "选择 DNS 来源，并按流量路径安全生成上游配置；TUN 模式始终保留防泄漏字段。",
       "source": "DNS 策略",
+      "sourceNames": {
+        "managed": "受管 DNS",
+        "follow_profile": "跟随 Profile"
+      },
+      "sourceDescriptions": {
+        "managed": "使用下方已校验服务器并重建运行时 DNS 策略。",
+        "follow_profile": "捕获策略允许时保留 Profile DNS；TUN 安全字段仍具有最高优先级。"
+      },
+      "enhancedMode": "增强模式",
+      "ipv6": "解析 IPv6 记录",
+      "ecs": "EDNS 客户端子网",
+      "cacheTtl": "缓存 TTL（秒）",
+      "advanced": "高级 DNS 服务器与兼容设置",
+      "groups": {
+        "bootstrap": "引导服务器",
+        "direct": "直连路径服务器",
+        "proxy": "代理路径服务器",
+        "final_servers": "最终回退服务器"
+      },
+      "serverHelp": "每行一个端点，最多 8 个。支持 IP、udp://、tcp://、tls:// 与 HTTPS DoH。",
+      "hosts": "静态 Hosts（域名=IP）",
+      "fakeFilters": "附加 Fake-IP 过滤规则",
+      "testServer": "测试已保存服务器",
+      "testResult": "{{protocol}} 在 {{latency}} 毫秒内响应。",
+      "flushCache": "清理 DNS 缓存",
+      "cacheFlushed": "Mihomo DNS 缓存已清理。",
+      "leakTest": "打开 DNS 泄漏测试",
+      "leakConfirmation": "是否打开固定的 browserleaks.com DNS 诊断页面？外部站点将获得你的公网网络信息。",
+      "saved": "DNS 设置已校验并应用。",
       "sources": {
         "smart": "clashT 智能分流 DNS",
         "managed_tun": "clashT 受管 TUN DNS",
@@ -698,6 +729,9 @@
     "invalid_routing_policy": "分流策略无效。",
     "global_proxy_unavailable": "当前 Profile 没有可用代理节点，无法启用全局代理。",
     "invalid_network_settings": "网络设置无效或不受支持。",
+    "invalid_dns_settings": "DNS 设置包含无效端点、Hosts、ECS、TTL、重复 ID，或超过数量限制。",
+    "dns_server_not_found": "所选 DNS 服务器已不在保存的设置中。",
+    "dns_server_test_failed": "DNS 服务器未能及时响应固定的 example.com 查询。",
     "invalid_proxy_bypass": "绕过列表包含无效项或超过大小限制。",
     "lan_confirmation_required": "启用局域网访问前必须确认风险。",
     "system_proxy_read_failed": "无法读取 Windows 当前用户系统代理。",

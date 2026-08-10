@@ -17,6 +17,15 @@ struct NetworkSettingsV1 {
 }
 
 #[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NetworkSettingsV2 {
+    schema_version: u16,
+    routing_policy: RoutingPolicy,
+    allow_lan: bool,
+    bypass: Vec<String>,
+}
+
+#[derive(serde::Deserialize)]
 struct VersionProbe {
     schema_version: u16,
 }
@@ -85,6 +94,21 @@ fn parse_settings(bytes: &[u8]) -> Result<NetworkSettings, AppError> {
                 },
                 allow_lan: previous.allow_lan,
                 bypass: previous.bypass,
+                dns: Default::default(),
+            }
+        }
+        2 => {
+            let previous: NetworkSettingsV2 =
+                serde_json::from_slice(bytes).map_err(|_| AppError::InvalidNetworkSettings)?;
+            if previous.schema_version != 2 {
+                return Err(AppError::InvalidNetworkSettings);
+            }
+            NetworkSettings {
+                schema_version: super::model::NETWORK_SETTINGS_VERSION,
+                routing_policy: previous.routing_policy,
+                allow_lan: previous.allow_lan,
+                bypass: previous.bypass,
+                dns: Default::default(),
             }
         }
         super::model::NETWORK_SETTINGS_VERSION => {
@@ -157,7 +181,7 @@ mod tests {
             let settings = NetworkSettingsRepository::load(path.clone()).unwrap().get();
             assert_eq!(settings.routing_policy, expected);
             let persisted = fs::read_to_string(path).unwrap();
-            assert!(persisted.contains("\"schema_version\": 2"));
+            assert!(persisted.contains("\"schema_version\": 3"));
             assert!(persisted.contains("\"routing_policy\""));
             assert!(!persisted.contains("\"mode\""));
         }
@@ -170,5 +194,26 @@ mod tests {
             .unwrap()
             .get();
         assert_eq!(settings.routing_policy, RoutingPolicy::Smart);
+    }
+
+    #[test]
+    fn migrates_v2_with_equivalent_profile_dns_behavior() {
+        let root = tempdir().unwrap();
+        let path = root.path().join("network-settings.json");
+        fs::write(
+            &path,
+            r#"{"schema_version":2,"routing_policy":"follow_profile","allow_lan":false,"bypass":["localhost"]}"#,
+        )
+        .unwrap();
+
+        let settings = NetworkSettingsRepository::load(path.clone()).unwrap().get();
+        assert_eq!(settings.routing_policy, RoutingPolicy::FollowProfile);
+        assert_eq!(
+            settings.dns.source,
+            crate::runtime::DnsSource::FollowProfile
+        );
+        assert!(fs::read_to_string(path)
+            .unwrap()
+            .contains("\"schema_version\": 3"));
     }
 }

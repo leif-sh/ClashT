@@ -179,6 +179,12 @@ pub enum AppError {
     InvalidRuleCheckTarget,
     #[error("rule checks are rate limited")]
     RuleCheckRateLimited,
+    #[error("the DNS settings are invalid")]
+    InvalidDnsSettings,
+    #[error("the saved DNS server was not found")]
+    DnsServerNotFound,
+    #[error("the DNS server test failed")]
+    DnsServerTestFailed,
     #[error("network settings are invalid")]
     InvalidNetworkSettings,
     #[error("TUN settings are invalid")]
@@ -360,6 +366,9 @@ impl From<AppError> for CommandError {
             AppError::GlobalProxyUnavailable => "global_proxy_unavailable",
             AppError::InvalidRuleCheckTarget => "invalid_rule_check_target",
             AppError::RuleCheckRateLimited => "rule_check_rate_limited",
+            AppError::InvalidDnsSettings => "invalid_dns_settings",
+            AppError::DnsServerNotFound => "dns_server_not_found",
+            AppError::DnsServerTestFailed => "dns_server_test_failed",
             AppError::InvalidNetworkSettings => "invalid_network_settings",
             AppError::InvalidTunSettings => "invalid_tun_settings",
             AppError::LanConfirmationRequired => "lan_confirmation_required",
@@ -517,6 +526,11 @@ impl From<AppError> for CommandError {
             }
             AppError::InvalidNetworkSettings => {
                 "network settings are invalid or unsupported".to_string()
+            }
+            AppError::InvalidDnsSettings => "DNS settings are invalid or unsupported".to_string(),
+            AppError::DnsServerNotFound => "the saved DNS server no longer exists".to_string(),
+            AppError::DnsServerTestFailed => {
+                "the DNS server did not answer the fixed test query".to_string()
             }
             AppError::InvalidTunSettings => "TUN settings are invalid or unsupported".to_string(),
             AppError::LanConfirmationRequired => {

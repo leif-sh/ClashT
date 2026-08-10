@@ -18,6 +18,7 @@ import {
   type RuleMatcherKind,
 } from "../../shared/api/routingOverrides";
 import { SwitchControl } from "../../shared/ui/SwitchControl";
+import { DnsSettingsPanel } from "../../features/network/DnsSettingsPanel";
 
 type BusyState = "loading" | "idle" | "validating" | "saving" | "rollback";
 
@@ -234,6 +235,8 @@ export function RoutingPage() {
           </strong>
         </div>
       </div>
+
+      <DnsSettingsPanel />
 
       <section className="panel routing-section">
         <div className="panel-heading">

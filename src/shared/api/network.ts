@@ -34,6 +34,69 @@ export interface RuleCheckResult {
   predicted: boolean;
 }
 
+export type DnsSource = "follow_profile" | "managed";
+export type DnsEnhancedMode = "fake_ip" | "redir_host";
+export interface DnsServer {
+  id: string;
+  endpoint: string;
+}
+export interface DnsHost {
+  domain: string;
+  address: string;
+}
+export interface DnsSettings {
+  schema_version: number;
+  source: DnsSource;
+  ipv6: boolean;
+  enhanced_mode: DnsEnhancedMode;
+  ecs: string | null;
+  cache_ttl: number | null;
+  bootstrap: DnsServer[];
+  direct: DnsServer[];
+  proxy: DnsServer[];
+  final_servers: DnsServer[];
+  hosts: DnsHost[];
+  fake_ip_filters: string[];
+}
+export interface DnsValidation {
+  valid: boolean;
+  issues: string[];
+}
+export interface DnsTestResult {
+  server_id: string;
+  protocol: string;
+  latency_ms: number;
+}
+export interface DnsLeakTest {
+  url: string;
+  notice: string;
+}
+
+export function getDnsSettings(): Promise<DnsSettings> {
+  return invoke<DnsSettings>("get_dns_settings");
+}
+export function validateDnsSettings(
+  settings: DnsSettings,
+): Promise<DnsValidation> {
+  return invoke<DnsValidation>("validate_dns_settings", {
+    input: { settings },
+  });
+}
+export function applyDnsSettings(settings: DnsSettings): Promise<DnsSettings> {
+  return invoke<DnsSettings>("apply_dns_settings", { input: { settings } });
+}
+export function testDnsServer(serverId: string): Promise<DnsTestResult> {
+  return invoke<DnsTestResult>("test_dns_server", {
+    input: { server_id: serverId },
+  });
+}
+export function flushDnsCache(): Promise<void> {
+  return invoke("flush_dns_cache");
+}
+export function prepareDnsLeakTest(): Promise<DnsLeakTest> {
+  return invoke<DnsLeakTest>("prepare_dns_leak_test");
+}
+
 export function getNetworkStatus(): Promise<NetworkStatus> {
   return invoke<NetworkStatus>("get_network_status");
 }

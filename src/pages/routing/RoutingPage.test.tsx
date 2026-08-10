@@ -40,6 +40,25 @@ vi.mock("../../shared/api/routingOverrides", async (importOriginal) => ({
 }));
 vi.mock("../../shared/api/network", () => ({
   getNetworkStatus: vi.fn().mockResolvedValue({ routing_policy: "smart" }),
+  getDnsSettings: vi.fn().mockResolvedValue({
+    schema_version: 1,
+    source: "follow_profile",
+    ipv6: false,
+    enhanced_mode: "fake_ip",
+    ecs: null,
+    cache_ttl: null,
+    bootstrap: [],
+    direct: [],
+    proxy: [],
+    final_servers: [],
+    hosts: [],
+    fake_ip_filters: [],
+  }),
+  validateDnsSettings: vi.fn(),
+  applyDnsSettings: vi.fn(),
+  testDnsServer: vi.fn(),
+  flushDnsCache: vi.fn(),
+  prepareDnsLeakTest: vi.fn(),
 }));
 vi.mock("../../shared/api/profiles", () => ({
   listProfiles: vi.fn().mockResolvedValue([{ name: "Work", is_active: true }]),

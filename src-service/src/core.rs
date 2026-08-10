@@ -2,6 +2,7 @@ use clasht_tun_protocol::MAX_FRAME_BYTES;
 use serde_yaml_ng::{Mapping, Value};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
+use url::Url;
 
 const MIXED_PORT: u16 = 7890;
 const CONTROLLER_PORT: u16 = 9090;
@@ -82,6 +83,7 @@ pub fn harden_tun_config(
         Value::String("tun".into()),
         Value::Mapping(fixed_tun_mapping(strict_route)),
     );
+    harden_dns_mapping(root)?;
 
     let bytes = serde_yaml_ng::to_string(&document)
         .map_err(|_| CoreConfigError::InvalidYaml)?
@@ -93,6 +95,86 @@ pub fn harden_tun_config(
         sha256: Sha256::digest(&bytes).into(),
         bytes,
     })
+}
+
+fn harden_dns_mapping(root: &mut Mapping) -> Result<(), CoreConfigError> {
+    let key = Value::String("dns".into());
+    let mut dns = match root.remove(&key) {
+        Some(Value::Mapping(dns)) => dns,
+        Some(_) => return Err(CoreConfigError::InvalidManagedField),
+        None => Mapping::new(),
+    };
+    for field in [
+        "default-nameserver",
+        "proxy-server-nameserver",
+        "direct-nameserver",
+        "nameserver",
+    ] {
+        if let Some(value) = dns.get(Value::String(field.into())) {
+            let servers = value.as_sequence().ok_or(CoreConfigError::InvalidManagedField)?;
+            if servers.is_empty()
+                || servers.len() > 8
+                || servers.iter().any(|value| {
+                    value
+                        .as_str()
+                        .is_none_or(|endpoint| !valid_dns_endpoint(endpoint))
+                })
+            {
+                return Err(CoreConfigError::InvalidManagedField);
+            }
+        }
+    }
+    if !dns.contains_key(Value::String("default-nameserver".into())) {
+        insert(
+            &mut dns,
+            "default-nameserver",
+            Value::Sequence(vec![Value::String("223.5.5.5".into())]),
+        );
+    }
+    if !dns.contains_key(Value::String("nameserver".into())) {
+        insert(
+            &mut dns,
+            "nameserver",
+            Value::Sequence(vec![Value::String(
+                "https://1.1.1.1/dns-query".into(),
+            )]),
+        );
+    }
+    insert(&mut dns, "enable", Value::Bool(true));
+    insert(&mut dns, "prefer-h3", Value::Bool(false));
+    insert(&mut dns, "use-hosts", Value::Bool(true));
+    insert(&mut dns, "use-system-hosts", Value::Bool(true));
+    insert(&mut dns, "fake-ip-range", Value::String("198.18.0.1/16".into()));
+    root.insert(key, Value::Mapping(dns));
+    Ok(())
+}
+
+fn valid_dns_endpoint(endpoint: &str) -> bool {
+    if endpoint.is_empty() || endpoint.len() > 512 || endpoint.chars().any(char::is_control) {
+        return false;
+    }
+    if !endpoint.contains("://") {
+        return endpoint.parse::<std::net::IpAddr>().is_ok()
+            || endpoint.parse::<std::net::SocketAddr>().is_ok();
+    }
+    let Ok(url) = Url::parse(endpoint) else {
+        return false;
+    };
+    if !url.username().is_empty()
+        || url.password().is_some()
+        || url.fragment().is_some()
+        || url.query().is_some_and(|query| query.len() > 256)
+    {
+        return false;
+    }
+    match url.scheme() {
+        "https" => url.host().is_some() && !url.path().is_empty(),
+        "tls" => url.host().is_some(),
+        "udp" | "tcp" => url
+            .host_str()
+            .is_some_and(|host| host.parse::<std::net::IpAddr>().is_ok()),
+        _ => false,
+    }
 }
 
 fn fixed_tun_mapping(strict_route: bool) -> Mapping {
@@ -174,6 +256,21 @@ rules: [MATCH,DIRECT]
         assert!(value["tun"]["device"].is_null());
         assert!(value["tun"]["mtu"].is_null());
         assert!(value["tun"]["route-address"].is_null());
+        assert_eq!(value["dns"]["enable"].as_bool(), Some(true));
+        assert_eq!(value["dns"]["prefer-h3"].as_bool(), Some(false));
+        assert_eq!(
+            value["dns"]["fake-ip-range"].as_str(),
+            Some("198.18.0.1/16")
+        );
+    }
+
+    #[test]
+    fn service_rejects_invalid_dns_endpoints_before_starting_the_core() {
+        let source = b"secret: controller-secret\ndns:\n  nameserver: [http://127.0.0.1/admin]\nrules: [MATCH,DIRECT]\n";
+        assert_eq!(
+            harden_tun_config(source, Sha256::digest(source).into()),
+            Err(CoreConfigError::InvalidManagedField)
+        );
     }
 
     #[cfg(target_os = "windows")]
