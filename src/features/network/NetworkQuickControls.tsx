@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import type { RoutingPolicy } from "../../shared/api/network";
+import { SwitchControl } from "../../shared/ui/SwitchControl";
 import { systemProxyStateKey } from "./systemProxyPresentation";
 import { useNetworkStatus } from "./useNetworkStatus";
 
@@ -67,25 +68,22 @@ export function NetworkQuickControls() {
             </button>
           ))}
         </div>
-        <button
-          aria-pressed={proxyState === "managed"}
-          className={
-            proxyState === "managed" ? "proxy-toggle active" : "proxy-toggle"
-          }
+        <SwitchControl
+          checked={proxyState === "managed"}
           disabled={
             busy ||
             proxyState === "guard_corrupt" ||
             proxyState === "recovery_required"
           }
-          onClick={() => void network.toggleSystemProxy()}
-        >
-          <span aria-hidden="true" />
-          {network.operation === "systemProxy"
-            ? t("common.working")
-            : proxyState === "managed"
-              ? t("network.disableSystemProxy")
-              : t("network.enableSystemProxy")}
-        </button>
+          label={
+            network.operation === "systemProxy"
+              ? t("common.working")
+              : proxyState === "managed"
+                ? t("network.disableSystemProxy")
+                : t("network.enableSystemProxy")
+          }
+          onCheckedChange={() => void network.toggleSystemProxy()}
+        />
       </div>
     </section>
   );

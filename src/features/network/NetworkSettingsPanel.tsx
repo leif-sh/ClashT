@@ -7,6 +7,7 @@ import {
 } from "../../shared/api/network";
 import { normalizeCommandError } from "../../shared/api/errors";
 import { getTunStatus } from "../../shared/api/tun";
+import { SwitchControl } from "../../shared/ui/SwitchControl";
 import { systemProxyStateKey } from "./systemProxyPresentation";
 import { useNetworkStatus } from "./useNetworkStatus";
 import { useRoutingAssets } from "./useRoutingAssets";
@@ -260,16 +261,12 @@ export function NetworkSettingsPanel() {
         <div>
           <h2>{t("network.lan")}</h2>
         </div>
-        <button
-          aria-pressed={network.status.allow_lan}
-          className={network.status.allow_lan ? "selected" : ""}
+        <SwitchControl
+          checked={network.status.allow_lan}
           disabled={busy}
-          onClick={toggleLan}
-        >
-          {network.status.allow_lan
-            ? t("common.enabled")
-            : t("common.disabled")}
-        </button>
+          label={t("network.lan")}
+          onCheckedChange={toggleLan}
+        />
       </div>
 
       <details className="bypass-editor">

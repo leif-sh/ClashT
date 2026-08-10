@@ -6,6 +6,7 @@ import { NetworkSettingsPanel } from "../../features/network/NetworkSettingsPane
 import { DiagnosticExportPanel } from "../../features/diagnostics/DiagnosticExportPanel";
 import { UpdatePanel } from "../../features/updates/UpdatePanel";
 import { TunSettingsPanel } from "../../features/tun/TunSettingsPanel";
+import { SwitchControl } from "../../shared/ui/SwitchControl";
 
 const themeModes: ThemeMode[] = ["system", "light", "dark"];
 
@@ -68,17 +69,14 @@ export function SettingsPage() {
             <h2>{t("settings.closeToTray")}</h2>
             <p>{t("settings.closeToTrayDescription")}</p>
           </div>
-          <button
-            className={settings.close_to_tray ? "selected" : ""}
+          <SwitchControl
+            checked={settings.close_to_tray}
             disabled={loading}
-            onClick={() =>
-              void update({ close_to_tray: !settings.close_to_tray })
+            label={t("settings.closeToTray")}
+            onCheckedChange={(checked) =>
+              void update({ close_to_tray: checked })
             }
-          >
-            {settings.close_to_tray
-              ? t("common.enabled")
-              : t("common.disabled")}
-          </button>
+          />
         </div>
 
         <div className="setting-row">
@@ -86,19 +84,16 @@ export function SettingsPage() {
             <h2>{t("settings.startCoreOnLaunch")}</h2>
             <p>{t("settings.startCoreOnLaunchDescription")}</p>
           </div>
-          <button
-            className={settings.start_core_on_launch ? "selected" : ""}
+          <SwitchControl
+            checked={settings.start_core_on_launch}
             disabled={loading}
-            onClick={() =>
+            label={t("settings.startCoreOnLaunch")}
+            onCheckedChange={(checked) =>
               void update({
-                start_core_on_launch: !settings.start_core_on_launch,
+                start_core_on_launch: checked,
               })
             }
-          >
-            {settings.start_core_on_launch
-              ? t("common.enabled")
-              : t("common.disabled")}
-          </button>
+          />
         </div>
       </section>
       <TunSettingsPanel />

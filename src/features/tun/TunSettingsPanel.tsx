@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { SwitchControl } from "../../shared/ui/SwitchControl";
 import { useTunStatus } from "./useTunStatus";
 
 export function TunSettingsPanel() {
@@ -131,20 +132,18 @@ export function TunSettingsPanel() {
 
           <details className="tun-advanced">
             <summary>{t("tun.advanced")}</summary>
-            <label className="tun-checkbox">
-              <input
+            <div className="tun-checkbox">
+              <SwitchControl
                 checked={strictRoute}
                 disabled={busy || active}
-                onChange={(event) =>
-                  setStrictRouteOverride(event.target.checked)
-                }
-                type="checkbox"
+                label={t("tun.strictRoute")}
+                onCheckedChange={setStrictRouteOverride}
               />
               <span>
                 <strong>{t("tun.strictRoute")}</strong>
                 <small>{t("tun.strictRouteWarning")}</small>
               </span>
-            </label>
+            </div>
           </details>
 
           {tun.status.phase === "recovery_required" ? (

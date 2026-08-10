@@ -151,6 +151,75 @@ button:disabled {
   opacity: 0.46;
 }
 
+.switch-control {
+  position: relative;
+  width: 3rem;
+  min-width: 3rem;
+  height: 1.72rem;
+  min-height: 1.72rem;
+  flex: 0 0 auto;
+  border-color: color-mix(in srgb, var(--text-muted) 38%, var(--border));
+  border-radius: 999px;
+  padding: 0.17rem;
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 3%), transparent),
+    color-mix(in srgb, var(--canvas) 58%, var(--surface-raised));
+  box-shadow:
+    inset 0 1px 5px rgb(0 0 0 / 28%),
+    inset 0 1px rgb(255 255 255 / 3%);
+}
+
+.switch-control:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--accent) 54%, var(--border));
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface-raised));
+}
+
+.switch-control[aria-checked="true"] {
+  border-color: color-mix(in srgb, var(--success) 50%, var(--border));
+  background: color-mix(in srgb, var(--success) 17%, var(--surface-raised));
+  box-shadow:
+    inset 0 1px 5px rgb(0 0 0 / 20%),
+    0 0 16px color-mix(in srgb, var(--success) 16%, transparent);
+}
+
+.switch-control-thumb {
+  display: grid;
+  width: 1.24rem;
+  height: 1.24rem;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--text-secondary) 38%, var(--border));
+  border-radius: 50%;
+  color: var(--text-muted);
+  background: color-mix(in srgb, var(--text-secondary) 18%, var(--surface));
+  box-shadow: 0 2px 7px rgb(0 0 0 / 34%);
+  transform: translateX(0);
+  transition:
+    transform var(--transition-fast),
+    border-color var(--transition-fast),
+    color var(--transition-fast),
+    background-color var(--transition-fast),
+    box-shadow var(--transition-fast);
+}
+
+.switch-control-thumb svg {
+  width: 0.7rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+
+.switch-control[aria-checked="true"] .switch-control-thumb {
+  border-color: color-mix(in srgb, var(--success) 58%, var(--text));
+  color: color-mix(in srgb, var(--success) 74%, var(--text));
+  background: color-mix(in srgb, var(--success) 25%, var(--surface));
+  box-shadow:
+    0 2px 7px rgb(0 0 0 / 30%),
+    0 0 10px color-mix(in srgb, var(--success) 34%, transparent);
+  transform: translateX(1.28rem);
+}
+
 button.primary,
 .button-link {
   border-color: color-mix(in srgb, var(--accent) 70%, var(--border));
@@ -982,8 +1051,7 @@ button.primary,
   background: transparent;
 }
 
-.segmented button.selected,
-.setting-row > button.selected {
+.segmented button.selected {
   border-color: color-mix(in srgb, var(--accent) 46%, var(--border));
   color: var(--accent-strong);
   background: color-mix(in srgb, var(--accent) 14%, var(--surface-raised));
@@ -1509,25 +1577,6 @@ button.selected {
   box-shadow: inset 0 1px rgb(255 255 255 / 5%);
 }
 
-.proxy-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.58rem;
-}
-
-.proxy-toggle > span {
-  width: 0.55rem;
-  height: 0.55rem;
-  border-radius: 50%;
-  background: var(--text-muted);
-}
-
-.proxy-toggle.active {
-  border-color: color-mix(in srgb, var(--success) 34%, var(--border));
-  color: var(--success);
-}
-
-.proxy-toggle.active > span,
 .status-surface-managed .sidebar-status-icon {
   background: var(--success);
   box-shadow: 0 0 12px rgb(39 230 173 / 45%);
