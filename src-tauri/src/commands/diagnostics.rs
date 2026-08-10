@@ -48,6 +48,7 @@ pub fn export_diagnostic_bundle(
         .map_err(|_| AppError::StateUnavailable)?
         .get();
     let routing_update = super::routing::diagnostic_state(&app);
+    let routing_overrides = super::routing_overrides::diagnostic_state(&app)?;
     let routing_status = RoutingDiagnosticDto {
         schema_version: network.schema_version,
         routing_policy: match network.routing_policy {
@@ -83,6 +84,12 @@ pub fn export_diagnostic_bundle(
         last_update_attempt: routing_update.last_attempt,
         last_update_error: routing_update.last_error,
         last_rollback_succeeded: routing_update.last_rollback_succeeded,
+        override_schema_version: routing_overrides.schema_version,
+        override_revision: routing_overrides.revision,
+        override_rule_count: routing_overrides.rule_count,
+        override_group_count: routing_overrides.group_count,
+        override_validation_valid: routing_overrides.validation_valid,
+        override_validation_issue_count: routing_overrides.validation_issue_count,
     };
     let transition = app
         .state::<Mutex<TunOrchestrator>>()

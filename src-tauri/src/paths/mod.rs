@@ -83,6 +83,10 @@ impl AppPaths {
         self.runtime_control_dir().join("routing-update-state.json")
     }
 
+    pub fn routing_overrides_file(&self) -> PathBuf {
+        self.runtime_control_dir().join("routing-overrides.json")
+    }
+
     pub fn client_log_file(&self) -> PathBuf {
         self.logs.join("client.log")
     }
@@ -172,6 +176,13 @@ mod tests {
         assert_eq!(
             paths.proxy_guard_file(),
             paths.data.join("runtime-control").join("proxy-guard.json")
+        );
+        assert_eq!(
+            paths.routing_overrides_file(),
+            paths
+                .data
+                .join("runtime-control")
+                .join("routing-overrides.json")
         );
         assert_eq!(
             paths.profile_index_file(),

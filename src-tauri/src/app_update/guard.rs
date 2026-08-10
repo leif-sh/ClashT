@@ -122,20 +122,26 @@ impl UpdateInstallGuard {
 mod tests {
     use super::{PreparedUpdateInstall, UpdateInstallGuard};
 
+    fn newer_version() -> String {
+        let (base, prerelease) = env!("CARGO_PKG_VERSION").rsplit_once('-').unwrap();
+        format!("{base}-{}", prerelease.parse::<u64>().unwrap() + 1)
+    }
+
     #[test]
     fn requires_a_newer_version_and_blocks_mutations_during_prepare() {
         let guard = UpdateInstallGuard::default();
-        assert!(guard.begin_prepare("0.1.0-2").is_ok());
+        assert!(guard.begin_prepare(&newer_version()).is_ok());
         assert!(guard.ensure_mutations_allowed().is_err());
-        assert!(guard.begin_prepare("0.1.0-3").is_err());
+        assert!(guard.begin_prepare(&newer_version()).is_err());
     }
 
     #[test]
     fn prepared_snapshot_can_be_recovered_once() {
         let guard = UpdateInstallGuard::default();
-        guard.begin_prepare("0.1.0-2").unwrap();
+        let newer = newer_version();
+        guard.begin_prepare(&newer).unwrap();
         let snapshot = PreparedUpdateInstall {
-            version: "0.1.0-2".to_string(),
+            version: newer,
             core_owner: crate::core::CoreOwner::Service,
             core_was_running: true,
             proxy_intended: true,
@@ -153,7 +159,7 @@ mod tests {
     #[test]
     fn rejects_same_older_and_invalid_versions() {
         let guard = UpdateInstallGuard::default();
-        assert!(guard.begin_prepare("0.1.0-1").is_err());
+        assert!(guard.begin_prepare(env!("CARGO_PKG_VERSION")).is_err());
         assert!(guard.begin_prepare("0.0.9").is_err());
         assert!(guard.begin_prepare("not-a-version").is_err());
     }

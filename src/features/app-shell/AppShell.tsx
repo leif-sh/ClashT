@@ -10,11 +10,18 @@ import { useTunStatus } from "../tun/useTunStatus";
 import { useUpdates } from "../updates/UpdateProvider";
 
 type NavigationIcon =
-  "dashboard" | "profiles" | "proxies" | "connections" | "logs" | "settings";
+  | "dashboard"
+  | "profiles"
+  | "proxies"
+  | "routing"
+  | "connections"
+  | "logs"
+  | "settings";
 type PageKey =
   | "dashboard"
   | "profiles"
   | "proxies"
+  | "routing"
   | "connections"
   | "logs"
   | "settings"
@@ -58,6 +65,14 @@ function NavIcon({ name }: { name: NavigationIcon }) {
           <circle cx="8" cy="7" r="2" />
           <circle cx="16" cy="12" r="2" />
           <circle cx="10" cy="17" r="2" />
+        </>
+      )}
+      {name === "routing" && (
+        <>
+          <path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h7M15 18h5" />
+          <circle cx="16" cy="6" r="2" />
+          <circle cx="8" cy="12" r="2" />
+          <circle cx="13" cy="18" r="2" />
         </>
       )}
       {name === "logs" && (
@@ -129,15 +144,17 @@ export function AppShell() {
     ? "profiles"
     : pathname.startsWith("/proxies")
       ? "proxies"
-      : pathname.startsWith("/connections")
-        ? "connections"
-        : pathname.startsWith("/logs")
-          ? "logs"
-          : pathname.startsWith("/settings")
-            ? "settings"
-            : pathname.startsWith("/dashboard")
-              ? "dashboard"
-              : "notFound";
+      : pathname.startsWith("/routing")
+        ? "routing"
+        : pathname.startsWith("/connections")
+          ? "connections"
+          : pathname.startsWith("/logs")
+            ? "logs"
+            : pathname.startsWith("/settings")
+              ? "settings"
+              : pathname.startsWith("/dashboard")
+                ? "dashboard"
+                : "notFound";
 
   useEffect(() => {
     let active = true;
@@ -176,6 +193,10 @@ export function AppShell() {
           <NavLink to="/proxies">
             <NavIcon name="proxies" />
             {t("navigation.proxies")}
+          </NavLink>
+          <NavLink to="/routing">
+            <NavIcon name="routing" />
+            {t("navigation.routing")}
           </NavLink>
           <NavLink to="/connections">
             <NavIcon name="connections" />

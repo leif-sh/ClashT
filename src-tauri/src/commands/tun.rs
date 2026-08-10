@@ -408,7 +408,20 @@ impl<'a> AppTunBackend<'a> {
             ensure_runtime_routing_assets(self.app, &self.app.state::<AppPaths>().runtime)?;
         }
         let secret = self.app.state::<ControllerSecret>();
-        RuntimeMaterializer::materialize(&generated, path, &network, settings, secret.value())
+        let routing_overrides = self
+            .app
+            .state::<Mutex<crate::routing_overrides::RoutingOverrideRepository>>()
+            .lock()
+            .map_err(|_| AppError::StateUnavailable)?
+            .get();
+        RuntimeMaterializer::materialize_with_overrides(
+            &generated,
+            path,
+            &network,
+            settings,
+            secret.value(),
+            &routing_overrides,
+        )
     }
 
     fn activate(&self, candidate: &Path) -> Result<(), AppError> {

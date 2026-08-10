@@ -329,12 +329,18 @@ where
             .lock()
             .map_err(|_| AppError::StateUnavailable)?
             .get();
-        RuntimeMaterializer::materialize(
+        let routing_overrides = app
+            .state::<Mutex<crate::routing_overrides::RoutingOverrideRepository>>()
+            .lock()
+            .map_err(|_| AppError::StateUnavailable)?
+            .get();
+        RuntimeMaterializer::materialize_with_overrides(
             &generated,
             &candidate,
             &next,
             &tun_settings,
             secret.value(),
+            &routing_overrides,
         )?;
         core.test_config(&app, &candidate)?;
         profiles.apply_active_runtime_candidate(

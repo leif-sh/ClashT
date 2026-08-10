@@ -240,12 +240,18 @@ fn create_subscription_from_app(
             if network_settings.routing_policy == RoutingPolicy::Smart {
                 ensure_runtime_routing_assets(app, &paths.runtime)?;
             }
-            RuntimeMaterializer::materialize(
+            let routing_overrides = app
+                .state::<Mutex<crate::routing_overrides::RoutingOverrideRepository>>()
+                .lock()
+                .map_err(|_| AppError::StateUnavailable)?
+                .get();
+            RuntimeMaterializer::materialize_with_overrides(
                 &generated,
                 &candidate,
                 &network_settings,
                 &tun_settings,
                 secret.value(),
+                &routing_overrides,
             )?;
             core.test_config(app, &candidate)?;
             let record = profiles.switch_profile_candidate(
@@ -437,12 +443,18 @@ pub async fn switch_profile(app: AppHandle, id: String) -> Result<ProfileDto, Co
             if network_settings.routing_policy == RoutingPolicy::Smart {
                 ensure_runtime_routing_assets(&app, &paths.runtime)?;
             }
-            RuntimeMaterializer::materialize(
+            let routing_overrides = app
+                .state::<Mutex<crate::routing_overrides::RoutingOverrideRepository>>()
+                .lock()
+                .map_err(|_| AppError::StateUnavailable)?
+                .get();
+            RuntimeMaterializer::materialize_with_overrides(
                 &generated,
                 &candidate,
                 &network_settings,
                 &tun_settings,
                 secret.value(),
+                &routing_overrides,
             )?;
             core.test_config(&app, &candidate)?;
             let result = profiles.switch_profile_candidate(

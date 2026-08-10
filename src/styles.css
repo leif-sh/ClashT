@@ -92,12 +92,14 @@ body {
 
 button,
 a,
-input {
+input,
+select {
   font: inherit;
 }
 
 button,
-input {
+input,
+select {
   min-height: 2.5rem;
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
@@ -119,17 +121,212 @@ input {
   box-shadow: inset 0 1px 7px rgb(0 0 0 / 13%);
 }
 
+select {
+  width: 100%;
+  margin-top: 0.45rem;
+  padding: 0.58rem 2rem 0.58rem 0.72rem;
+}
+
 input::placeholder {
   color: var(--text-muted);
 }
 
 input:focus-visible,
+select:focus-visible,
 button:focus-visible,
 .button-link:focus-visible,
 .sidebar nav a:focus-visible {
   border-color: var(--accent);
   outline: 2px solid color-mix(in srgb, var(--accent) 36%, transparent);
   outline-offset: 2px;
+}
+
+.routing-page {
+  display: grid;
+  gap: 1rem;
+}
+
+.routing-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.9rem;
+}
+
+.routing-summary-card {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.routing-summary-card small {
+  color: var(--text-muted);
+}
+
+.routing-summary-card strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.status-good {
+  color: var(--success);
+}
+
+.status-warning {
+  color: var(--warning);
+}
+
+.routing-section {
+  display: grid;
+  gap: 1rem;
+}
+
+.routing-section .panel-heading {
+  align-items: start;
+}
+
+.routing-section .panel-heading p:not(.eyebrow) {
+  max-width: 54rem;
+  margin: 0.4rem 0 0;
+  color: var(--text-secondary);
+}
+
+.routing-list {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.routing-editor {
+  display: grid;
+  gap: 0.85rem;
+  padding: 0.9rem;
+  border: 1px solid var(--divider);
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--surface-raised) 48%, transparent);
+}
+
+.routing-editor-toolbar,
+.routing-actions,
+.routing-preview,
+.routing-selector {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.routing-editor-toolbar > span {
+  min-width: 1.7rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.routing-editor-toolbar .danger-button {
+  margin-left: auto;
+}
+
+.danger-button {
+  color: var(--danger);
+}
+
+.routing-form-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.routing-form-grid label {
+  color: var(--text-secondary);
+  font-size: 0.82rem;
+}
+
+.routing-preview input {
+  max-width: 21rem;
+  margin: 0;
+}
+
+.routing-preview code {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-secondary);
+}
+
+.routing-selectors {
+  display: grid;
+  gap: 0.55rem;
+}
+
+.routing-selector select,
+.routing-selector input {
+  min-width: 0;
+  max-width: 22rem;
+  margin: 0;
+}
+
+.routing-selector span {
+  min-width: 10rem;
+  color: var(--text-secondary);
+}
+
+.routing-empty {
+  margin: 0;
+  padding: 1.25rem;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-control);
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.routing-validation ul {
+  margin: 0.75rem 0 0;
+  padding-left: 1.2rem;
+  color: var(--warning);
+}
+
+.routing-validation code {
+  color: var(--text-muted);
+}
+
+.routing-actions {
+  position: sticky;
+  z-index: 2;
+  bottom: 1rem;
+  justify-content: flex-end;
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: color-mix(in srgb, var(--shell) 90%, transparent);
+  box-shadow: var(--shadow-card);
+  backdrop-filter: blur(10px);
+}
+
+.primary-action {
+  border-color: var(--border-strong);
+  color: var(--accent-strong);
+  box-shadow: var(--glow-accent);
+}
+
+@media (max-width: 1100px) {
+  .routing-summary,
+  .routing-form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .routing-summary,
+  .routing-form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .routing-editor-toolbar,
+  .routing-preview,
+  .routing-selector {
+    flex-wrap: wrap;
+  }
+
+  .routing-editor-toolbar .danger-button {
+    margin-left: 0;
+  }
 }
 
 button {

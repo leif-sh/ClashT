@@ -508,7 +508,7 @@ dependencies = [
 
 [[package]]
 name = "clasht"
-version = "0.1.0-1"
+version = "0.1.0-2"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -516,6 +516,7 @@ dependencies = [
  "getrandom 0.4.2",
  "minisign-verify",
  "percent-encoding",
+ "regex",
  "reqwest",
  "ring",
  "semver",

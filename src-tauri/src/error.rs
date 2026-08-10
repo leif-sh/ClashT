@@ -49,6 +49,23 @@ pub enum AppError {
     RoutingAssetsRollbackFailed,
     #[error("restoring the bundled routing data requires explicit confirmation")]
     RoutingAssetsRestoreConfirmationRequired,
+    #[error("routing overrides are invalid")]
+    RoutingOverridesInvalid,
+    #[error("routing overrides storage is corrupt")]
+    RoutingOverridesCorrupt,
+    #[error("routing overrides changed in another window")]
+    RoutingOverridesConflict,
+    #[error("a routing outbound is unavailable")]
+    RoutingOutboundMissing,
+    #[error("a custom routing group contains a cycle")]
+    RoutingGroupCycle,
+    #[error("a custom routing group expands to no nodes")]
+    RoutingGroupEmpty,
+    #[error("mihomo rejected the routing candidate")]
+    RoutingCandidateRejected,
+    #[error("routing rollback failed")]
+    #[allow(dead_code)]
+    RoutingApplyRollbackFailed,
     #[error("system proxy cannot be enabled while TUN capture is active")]
     TunSystemProxyConflict,
     #[error("a valid profile is required")]
@@ -267,6 +284,14 @@ impl From<AppError> for CommandError {
             AppError::RoutingAssetsRestoreConfirmationRequired => {
                 "routing_assets_restore_confirmation_required"
             }
+            AppError::RoutingOverridesInvalid => "routing_overrides_invalid",
+            AppError::RoutingOverridesCorrupt => "routing_overrides_corrupt",
+            AppError::RoutingOverridesConflict => "routing_overrides_conflict",
+            AppError::RoutingOutboundMissing => "routing_outbound_missing",
+            AppError::RoutingGroupCycle => "routing_group_cycle",
+            AppError::RoutingGroupEmpty => "routing_group_empty",
+            AppError::RoutingCandidateRejected => "routing_candidate_rejected",
+            AppError::RoutingApplyRollbackFailed => "routing_apply_rollback_failed",
             AppError::TunSystemProxyConflict => "tun_system_proxy_conflict",
             AppError::ProfileRequired => "profile_required",
             AppError::InvalidRuntimeConfig => "invalid_runtime_config",

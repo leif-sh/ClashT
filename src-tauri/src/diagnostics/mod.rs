@@ -56,6 +56,12 @@ pub struct RoutingDiagnosticDto {
     pub last_update_attempt: Option<DateTime<Utc>>,
     pub last_update_error: Option<String>,
     pub last_rollback_succeeded: Option<bool>,
+    pub override_schema_version: u16,
+    pub override_revision: u64,
+    pub override_rule_count: usize,
+    pub override_group_count: usize,
+    pub override_validation_valid: bool,
+    pub override_validation_issue_count: usize,
 }
 
 pub struct DiagnosticStatusSnapshot {
@@ -397,6 +403,12 @@ mod tests {
             last_update_attempt: None,
             last_update_error: None,
             last_rollback_succeeded: None,
+            override_schema_version: 1,
+            override_revision: 2,
+            override_rule_count: 3,
+            override_group_count: 1,
+            override_validation_valid: true,
+            override_validation_issue_count: 0,
         }
     }
 
@@ -494,6 +506,12 @@ mod tests {
                     "last_rollback_succeeded",
                     "last_update_attempt",
                     "last_update_error",
+                    "override_group_count",
+                    "override_revision",
+                    "override_rule_count",
+                    "override_schema_version",
+                    "override_validation_issue_count",
+                    "override_validation_valid",
                     "previous_bundle_version",
                     "routing_policy",
                     "schema_version",

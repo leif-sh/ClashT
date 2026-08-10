@@ -6,6 +6,7 @@ use crate::{
     error::AppError,
     profile::storage::atomic_write,
     proxy::RuntimeMode,
+    routing_overrides::{materialize_overrides, RoutingOverrideSet},
     runtime::{NetworkSettings, RoutingPolicy},
     tun::{CaptureMode, TunSettings},
 };
@@ -33,6 +34,24 @@ impl RuntimeMaterializer {
         settings: &NetworkSettings,
         tun_settings: &TunSettings,
         controller_secret: &str,
+    ) -> Result<(), AppError> {
+        Self::materialize_with_overrides(
+            generated_path,
+            candidate_path,
+            settings,
+            tun_settings,
+            controller_secret,
+            &RoutingOverrideSet::default(),
+        )
+    }
+
+    pub(crate) fn materialize_with_overrides(
+        generated_path: &Path,
+        candidate_path: &Path,
+        settings: &NetworkSettings,
+        tun_settings: &TunSettings,
+        controller_secret: &str,
+        overrides: &RoutingOverrideSet,
     ) -> Result<(), AppError> {
         if !settings.validate() || !tun_settings.validate() || controller_secret.is_empty() {
             return Err(AppError::InvalidNetworkSettings);
@@ -86,7 +105,8 @@ impl RuntimeMaterializer {
             insert(root, "geodata-mode", Value::Bool(false));
             insert(root, "geo-auto-update", Value::Bool(false));
         }
-        materialize_routing_rules(root, settings)?;
+        let user_rules = materialize_overrides(root, overrides)?;
+        materialize_routing_rules(root, settings, user_rules)?;
 
         let bytes = serde_yaml_ng::to_string(&document)
             .map_err(|_| AppError::InvalidRuntimeConfig)?
@@ -263,11 +283,17 @@ fn string_sequence(values: &[&str]) -> Value {
 fn materialize_routing_rules(
     root: &mut Mapping,
     settings: &NetworkSettings,
+    user_rules: Vec<Value>,
 ) -> Result<(), AppError> {
     match settings.routing_policy {
-        RoutingPolicy::Smart => materialize_smart_rules(root, settings),
-        RoutingPolicy::FollowProfile => materialize_follow_profile_rules(root, settings),
-        RoutingPolicy::GlobalProxy | RoutingPolicy::Direct => Ok(()),
+        RoutingPolicy::Smart => materialize_smart_rules(root, settings, user_rules),
+        RoutingPolicy::FollowProfile => {
+            materialize_follow_profile_rules(root, settings, user_rules)
+        }
+        RoutingPolicy::GlobalProxy => {
+            materialize_forced_rules(root, settings, user_rules, "GLOBAL")
+        }
+        RoutingPolicy::Direct => materialize_forced_rules(root, settings, user_rules, "DIRECT"),
     }
 }
 
@@ -290,9 +316,14 @@ fn bypass_rules(settings: &NetworkSettings) -> Result<Vec<Value>, AppError> {
         .collect()
 }
 
-fn materialize_smart_rules(root: &mut Mapping, settings: &NetworkSettings) -> Result<(), AppError> {
+fn materialize_smart_rules(
+    root: &mut Mapping,
+    settings: &NetworkSettings,
+    user_rules: Vec<Value>,
+) -> Result<(), AppError> {
     let existing = profile_rules(root, false)?;
     let mut rules = bypass_rules(settings)?;
+    rules.extend(user_rules);
     rules.extend(existing);
     let rules = insert_smart_rules(rules, &MANAGED_SMART_DIRECT_RULES);
     root.insert(Value::String("rules".into()), Value::Sequence(rules));
@@ -302,27 +333,40 @@ fn materialize_smart_rules(root: &mut Mapping, settings: &NetworkSettings) -> Re
 fn materialize_follow_profile_rules(
     root: &mut Mapping,
     settings: &NetworkSettings,
+    user_rules: Vec<Value>,
 ) -> Result<(), AppError> {
     let existing = profile_rules(root, true)?;
-    if existing.is_empty() {
-        return Err(AppError::InvalidRuntimeConfig);
-    }
+    let terminal = existing
+        .iter()
+        .find(|rule| is_terminal_match(rule))
+        .cloned()
+        .ok_or(AppError::InvalidRuntimeConfig)?;
     let mut rules = bypass_rules(settings)?;
-    rules.extend(existing);
+    rules.extend(user_rules);
+    rules.extend(existing.into_iter().filter(|rule| !is_terminal_match(rule)));
+    rules.push(terminal);
+    root.insert(Value::String("rules".into()), Value::Sequence(rules));
+    Ok(())
+}
+
+fn materialize_forced_rules(
+    root: &mut Mapping,
+    settings: &NetworkSettings,
+    user_rules: Vec<Value>,
+    terminal: &str,
+) -> Result<(), AppError> {
+    let existing = profile_rules(root, false)?;
+    let mut rules = bypass_rules(settings)?;
+    rules.extend(user_rules);
+    rules.extend(existing.into_iter().filter(|rule| !is_terminal_match(rule)));
+    rules.push(Value::String(format!("MATCH,{terminal}")));
     root.insert(Value::String("rules".into()), Value::Sequence(rules));
     Ok(())
 }
 
 fn insert_smart_rules(existing: Vec<Value>, managed_rules: &[&str]) -> Vec<Value> {
-    let terminal = existing.iter().position(is_terminal_match);
     let mut result = Vec::with_capacity(existing.len() + managed_rules.len() + 1);
-    result.extend(
-        existing
-            .iter()
-            .enumerate()
-            .filter(|(index, _)| Some(*index) != terminal)
-            .map(|(_, rule)| rule.clone()),
-    );
+    result.extend(existing.into_iter().filter(|rule| !is_terminal_match(rule)));
     for managed in managed_rules {
         let already_present = result.iter().any(|rule| {
             rule.as_str()
@@ -426,6 +470,7 @@ fn ipv4_wildcard_cidr(entry: &str) -> Option<String> {
 mod tests {
     use super::RuntimeMaterializer;
     use crate::{
+        routing_overrides::{RoutingOverrideSet, RuleMatcher, RuleOverride},
         runtime::{NetworkSettings, RoutingPolicy},
         tun::{CaptureMode, TunSettings},
     };
@@ -433,6 +478,65 @@ mod tests {
     #[cfg(target_os = "windows")]
     use std::process::{Command, Stdio};
     use tempfile::tempdir;
+    use uuid::Uuid;
+
+    #[test]
+    fn structured_rules_keep_fixed_priority_and_one_terminal_for_every_policy() {
+        let root = tempdir().unwrap();
+        let generated = root.path().join("generated.yaml");
+        fs::write(
+            &generated,
+            "proxies:\n  - {name: Node, type: socks5, server: 127.0.0.1, port: 1080}\nproxy-groups:\n  - {name: Proxy, type: select, proxies: [Node]}\nrules:\n  - DOMAIN,profile.example,Proxy\n  - MATCH,Proxy\n  - MATCH,DIRECT\n",
+        )
+        .unwrap();
+        let overrides = RoutingOverrideSet {
+            schema_version: 1,
+            revision: 4,
+            groups: Vec::new(),
+            rules: vec![RuleOverride {
+                id: Uuid::new_v4(),
+                name: "User".into(),
+                enabled: true,
+                matcher: RuleMatcher::Domain("user.example".into()),
+                outbound: "builtin:direct".into(),
+            }],
+        };
+        for policy in [
+            RoutingPolicy::Smart,
+            RoutingPolicy::FollowProfile,
+            RoutingPolicy::GlobalProxy,
+            RoutingPolicy::Direct,
+        ] {
+            let candidate = root.path().join(format!("candidate-{policy:?}.yaml"));
+            let settings = NetworkSettings {
+                routing_policy: policy,
+                bypass: vec!["bypass.example".into()],
+                ..NetworkSettings::default()
+            };
+            RuntimeMaterializer::materialize_with_overrides(
+                &generated,
+                &candidate,
+                &settings,
+                &TunSettings::default(),
+                "secret",
+                &overrides,
+            )
+            .unwrap();
+            let value: serde_yaml_ng::Value =
+                serde_yaml_ng::from_slice(&fs::read(candidate).unwrap()).unwrap();
+            let rules = value["rules"].as_sequence().unwrap();
+            assert_eq!(rules[0].as_str(), Some("DOMAIN,bypass.example,DIRECT"));
+            assert_eq!(rules[1].as_str(), Some("DOMAIN,user.example,DIRECT"));
+            assert_eq!(rules[2].as_str(), Some("DOMAIN,profile.example,Proxy"));
+            assert_eq!(
+                rules
+                    .iter()
+                    .filter(|rule| super::is_terminal_match(rule))
+                    .count(),
+                1
+            );
+        }
+    }
 
     #[test]
     fn managed_runtime_fields_win_over_profile_values() {

@@ -7,6 +7,7 @@ import { ProfilesPage } from "../pages/profiles/ProfilesPage";
 import { ProxiesPage } from "../pages/proxies/ProxiesPage";
 import { ConnectionsPage } from "../pages/connections/ConnectionsPage";
 import { LogsPage } from "../pages/logs/LogsPage";
+import { RoutingPage } from "../pages/routing/RoutingPage";
 
 export function App() {
   return (
@@ -16,6 +17,7 @@ export function App() {
         <Route path="/dashboard" element={<DashboardPage />} />
         <Route path="/profiles" element={<ProfilesPage />} />
         <Route path="/proxies" element={<ProxiesPage />} />
+        <Route path="/routing" element={<RoutingPage />} />
         <Route path="/connections" element={<ConnectionsPage />} />
         <Route path="/logs" element={<LogsPage />} />
         <Route path="/settings" element={<SettingsPage />} />

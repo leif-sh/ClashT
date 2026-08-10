@@ -189,12 +189,18 @@ fn run_scheduled_update(
             if network_settings.routing_policy == RoutingPolicy::Smart {
                 ensure_runtime_routing_assets(app, &paths.runtime)?;
             }
-            RuntimeMaterializer::materialize(
+            let routing_overrides = app
+                .state::<Mutex<crate::routing_overrides::RoutingOverrideRepository>>()
+                .lock()
+                .map_err(|_| AppError::StateUnavailable)?
+                .get();
+            RuntimeMaterializer::materialize_with_overrides(
                 &generated,
                 &candidate,
                 &network_settings,
                 &tun_settings,
                 secret.value(),
+                &routing_overrides,
             )?;
             core.test_config(app, &candidate)?;
             if let Err(error) = profiles.switch_profile_candidate(

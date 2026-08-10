@@ -11,6 +11,7 @@ mod profile;
 mod proxy;
 mod recovery;
 mod routing_assets;
+mod routing_overrides;
 mod runtime;
 mod security;
 mod settings;
@@ -32,6 +33,7 @@ use paths::AppPaths;
 use profile::{ProfileScheduler, ProfileService};
 use proxy::{DelayJobRegistry, SelectionRepository};
 use recovery::RecoveryHistoryRepository;
+use routing_overrides::RoutingOverrideRepository;
 use runtime::{NetworkSettingsRepository, RuntimeCoordinator};
 use security::ControllerSecret;
 use settings::SettingsRepository;
@@ -72,6 +74,8 @@ pub fn run() {
                 && persisted_tun_settings.capture_mode != CaptureMode::Tun;
             let selections = SelectionRepository::load(paths.proxy_selections_file())?;
             let proxy_guard = ProxyGuardRepository::load(paths.proxy_guard_file())?;
+            let routing_overrides =
+                RoutingOverrideRepository::load(paths.routing_overrides_file())?;
             let mut system_proxy = SystemProxyService::new(
                 proxy_guard,
                 Box::new(RegistryProxyBackend::current_user()),
@@ -98,6 +102,7 @@ pub fn run() {
             app.manage(Mutex::new(TunOrchestrator::default()));
             app.manage(Mutex::new(selections));
             app.manage(Mutex::new(RuntimeCoordinator));
+            app.manage(Mutex::new(routing_overrides));
             app.manage(Mutex::new(system_proxy));
             app.manage(Mutex::new(DelayJobRegistry::default()));
             app.manage(Mutex::new(core));
@@ -176,6 +181,11 @@ pub fn run() {
             commands::routing::get_routing_asset_status,
             commands::routing::check_routing_asset_update,
             commands::routing::restore_bundled_routing_assets,
+            commands::routing_overrides::get_routing_overrides,
+            commands::routing_overrides::validate_routing_overrides,
+            commands::routing_overrides::apply_routing_overrides,
+            commands::routing_overrides::preview_routing_rule,
+            commands::routing_overrides::get_outbound_catalog,
             commands::tun::get_tun_transition_status,
             commands::tun::get_tun_status,
             commands::tun::enable_tun,
