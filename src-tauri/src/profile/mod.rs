@@ -1,4 +1,5 @@
 mod base64_subscription;
+mod composite;
 mod generator;
 mod importer;
 mod model;
@@ -11,9 +12,10 @@ mod subscription;
 mod switcher;
 mod validator;
 
+pub(crate) use composite::CompositePreview;
 pub(crate) use model::{
-    ProfileId, ProfileRecord, ProfileSourceKind, ProfileStatus, SubscriptionUsage,
-    DEFAULT_SUBSCRIPTION_USER_AGENT,
+    CompositeDefinition, CompositeMember, ProfileId, ProfileRecord, ProfileSourceKind,
+    ProfileStatus, SubscriptionUsage, DEFAULT_SUBSCRIPTION_USER_AGENT,
 };
 pub(crate) use redaction::sanitize_mihomo_error;
 pub(crate) use scheduler::{PauseReason, ProfileScheduler};

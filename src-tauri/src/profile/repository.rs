@@ -7,13 +7,15 @@ use std::{
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use crate::{
     error::AppError,
     profile::{
         model::{
-            PrivateProfileRecord, ProfileId, ProfileIndex, ProfileRecord, ProfileSourceKind,
-            SubscriptionUsage, PROFILE_SCHEMA_VERSION,
+            CompositeDefinition, CompositeMember, PrivateProfileRecord, ProfileId, ProfileIndex,
+            ProfileRecord, ProfileSourceKind, ProfileStatus, SubscriptionUsage,
+            COMPOSITE_SCHEMA_VERSION, PROFILE_SCHEMA_VERSION,
         },
         redaction::mask_url,
         storage::{atomic_write, backup_corrupt_file, recover_interrupted_write},
@@ -33,16 +35,23 @@ impl ProfileRepository {
         fs::create_dir_all(&root)?;
         let index_path = root.join("index.json");
         recover_interrupted_write(&index_path)?;
+        let mut migrated = false;
         let index = match fs::read(&index_path) {
             Ok(bytes) => match serde_json::from_slice::<ProfileIndex>(&bytes) {
-                Ok(index) => match validate_index(&index) {
-                    Ok(()) => index,
-                    Err(AppError::ProfileIndexCorrupt) => {
-                        backup_corrupt_file(&index_path)?;
-                        return Err(AppError::ProfileIndexCorrupt);
+                Ok(mut index) => {
+                    if index.schema_version == 1 {
+                        index.schema_version = PROFILE_SCHEMA_VERSION;
+                        migrated = true;
                     }
-                    Err(error) => return Err(error),
-                },
+                    match validate_index(&index) {
+                        Ok(()) => index,
+                        Err(AppError::ProfileIndexCorrupt) => {
+                            backup_corrupt_file(&index_path)?;
+                            return Err(AppError::ProfileIndexCorrupt);
+                        }
+                        Err(error) => return Err(error),
+                    }
+                }
                 Err(_) => {
                     backup_corrupt_file(&index_path)?;
                     return Err(AppError::ProfileIndexCorrupt);
@@ -64,7 +73,7 @@ impl ProfileRepository {
             index_path,
             index,
         };
-        if !repository.index_path.exists() {
+        if !repository.index_path.exists() || migrated {
             repository.save_index(&repository.index)?;
         }
         Ok(repository)
@@ -89,9 +98,10 @@ impl ProfileRepository {
 
     pub(crate) fn generated_config_path(&self, id: ProfileId) -> Result<PathBuf, AppError> {
         let profile = self.get(id)?;
-        if profile.status != crate::profile::model::ProfileStatus::Ready
-            || profile.config_version == 0
-        {
+        let runnable = profile.status == ProfileStatus::Ready
+            || (profile.source_kind == ProfileSourceKind::Composite
+                && profile.status == ProfileStatus::Degraded);
+        if !runnable || profile.config_version == 0 {
             return Err(AppError::ProfileRequired);
         }
         let path = self.profile_dir(id).join("generated.yaml");
@@ -124,6 +134,185 @@ impl ProfileRepository {
         let path = self.profile_dir(id).join("generated.candidate.yaml");
         atomic_write(&path, bytes)?;
         Ok(path)
+    }
+
+    pub(crate) fn profile_directory(&self, id: ProfileId) -> Result<PathBuf, AppError> {
+        self.ensure_profile_exists(id)?;
+        Ok(self.profile_dir(id))
+    }
+
+    pub(crate) fn read_generated_config(&self, id: ProfileId) -> Result<Vec<u8>, AppError> {
+        let profile = self.get(id)?;
+        if profile.config_version == 0 {
+            return Err(AppError::CompositeMemberUnready);
+        }
+        let path = self.profile_dir(id).join("generated.yaml");
+        if !path.is_file() {
+            return Err(AppError::CompositeMemberUnready);
+        }
+        fs::read(path).map_err(AppError::from)
+    }
+
+    pub(crate) fn discard_composite_candidates(&self, id: ProfileId) {
+        for name in [
+            "composite.candidate.json",
+            "source.candidate.yaml",
+            "generated.candidate.yaml",
+        ] {
+            let _ = fs::remove_file(self.profile_dir(id).join(name));
+        }
+    }
+
+    pub(crate) fn abort_created_profile(&mut self, id: ProfileId) -> Result<(), AppError> {
+        let mut next = self.index.clone();
+        next.profiles.retain(|profile| profile.id != id);
+        self.save_index(&next)?;
+        self.index = next;
+        let _ = fs::remove_dir_all(self.profile_dir(id));
+        Ok(())
+    }
+
+    pub(crate) fn set_composite_status(
+        &mut self,
+        id: ProfileId,
+        status: crate::profile::model::ProfileStatus,
+        error: Option<&str>,
+        now: DateTime<Utc>,
+    ) -> Result<ProfileRecord, AppError> {
+        let mut next = self.index.clone();
+        let profile = next
+            .profiles
+            .iter_mut()
+            .find(|profile| profile.id == id)
+            .ok_or(AppError::ProfileNotFound)?;
+        if profile.source_kind != ProfileSourceKind::Composite {
+            return Err(AppError::CompositeInvalid);
+        }
+        profile.status = status;
+        profile.last_error = error.map(str::to_owned);
+        profile.updated_at = now;
+        let record = profile.clone();
+        self.save_index(&next)?;
+        self.index = next;
+        Ok(record)
+    }
+
+    pub(crate) fn create_composite(
+        &mut self,
+        name: &str,
+        members: Vec<CompositeMember>,
+        now: DateTime<Utc>,
+    ) -> Result<(ProfileRecord, CompositeDefinition), AppError> {
+        let name = validate_name(name)?;
+        self.ensure_unique_name(&name, None)?;
+        let member_count = u16::try_from(members.len()).map_err(|_| AppError::CompositeInvalid)?;
+        let profile = ProfileRecord::composite(name, member_count, now);
+        let definition = CompositeDefinition {
+            schema_version: COMPOSITE_SCHEMA_VERSION,
+            profile_id: profile.id,
+            revision: 1,
+            members,
+        };
+        crate::profile::composite::validate_definition(&definition, profile.id)?;
+        self.validate_composite_members(&definition)?;
+        let profile_dir = self.profile_dir(profile.id);
+        fs::create_dir(&profile_dir)?;
+        let result = (|| {
+            self.stage_composite_definition(&definition)?;
+            let mut next = self.index.clone();
+            next.profiles.push(profile.clone());
+            self.save_index(&next)?;
+            self.index = next;
+            Ok((profile.clone(), definition.clone()))
+        })();
+        if result.is_err() {
+            let _ = fs::remove_dir_all(profile_dir);
+        }
+        result
+    }
+
+    pub(crate) fn update_composite_definition(
+        &mut self,
+        id: ProfileId,
+        members: Vec<CompositeMember>,
+    ) -> Result<CompositeDefinition, AppError> {
+        let current = self.get(id)?;
+        if current.source_kind != ProfileSourceKind::Composite {
+            return Err(AppError::CompositeInvalid);
+        }
+        let previous = self.composite_definition(id)?;
+        let definition = CompositeDefinition {
+            schema_version: COMPOSITE_SCHEMA_VERSION,
+            profile_id: id,
+            revision: previous
+                .revision
+                .checked_add(1)
+                .ok_or(AppError::CompositeInvalid)?,
+            members,
+        };
+        crate::profile::composite::validate_definition(&definition, id)?;
+        self.validate_composite_members(&definition)?;
+        self.stage_composite_definition(&definition)?;
+        Ok(definition)
+    }
+
+    pub(crate) fn composite_definition(
+        &self,
+        id: ProfileId,
+    ) -> Result<CompositeDefinition, AppError> {
+        let profile = self.get(id)?;
+        if profile.source_kind != ProfileSourceKind::Composite {
+            return Err(AppError::CompositeInvalid);
+        }
+        let bytes = fs::read(self.profile_dir(id).join("composite.json"))?;
+        let definition: CompositeDefinition =
+            serde_json::from_slice(&bytes).map_err(|_| AppError::CompositeInvalid)?;
+        crate::profile::composite::validate_definition(&definition, id)?;
+        Ok(definition)
+    }
+
+    fn stage_composite_definition(&self, definition: &CompositeDefinition) -> Result<(), AppError> {
+        let bytes =
+            serde_json::to_vec_pretty(definition).map_err(|_| AppError::CompositeInvalid)?;
+        atomic_write(
+            &self
+                .profile_dir(definition.profile_id)
+                .join("composite.candidate.json"),
+            &bytes,
+        )
+    }
+
+    pub(crate) fn stage_composite_source(
+        &self,
+        id: ProfileId,
+        bytes: &[u8],
+    ) -> Result<(), AppError> {
+        self.ensure_profile_exists(id)?;
+        atomic_write(&self.profile_dir(id).join("source.candidate.yaml"), bytes)
+    }
+
+    fn validate_composite_members(&self, definition: &CompositeDefinition) -> Result<(), AppError> {
+        for member in &definition.members {
+            let profile = self
+                .index
+                .profiles
+                .iter()
+                .find(|profile| profile.id == member.profile_id)
+                .ok_or(AppError::CompositeMemberMissing)?;
+            if profile.source_kind == ProfileSourceKind::Composite {
+                return Err(AppError::CompositeInvalid);
+            }
+            if member.enabled
+                && (profile.config_version == 0
+                    || !self
+                        .profile_dir(profile.id)
+                        .join("generated.yaml")
+                        .is_file())
+            {
+                return Err(AppError::CompositeMemberUnready);
+            }
+        }
+        Ok(())
     }
 
     // 私有记录必须先安全落盘，公共索引最后提交；任一步失败都会删除本次创建的目录。
@@ -258,7 +447,7 @@ impl ProfileRepository {
         let bytes = fs::read(self.profile_dir(id).join("private.json"))?;
         let private: PrivateProfileRecord =
             serde_json::from_slice(&bytes).map_err(|_| AppError::ProfileStorageInvalid)?;
-        if private.schema_version != PROFILE_SCHEMA_VERSION {
+        if !matches!(private.schema_version, 1 | PROFILE_SCHEMA_VERSION) {
             return Err(AppError::UnsupportedProfileSchema);
         }
         Ok(private.source_url)
@@ -350,6 +539,23 @@ impl ProfileRepository {
         if !source_candidate.is_file() || !generated_candidate.is_file() {
             return Err(AppError::ProfileStorageInvalid);
         }
+        let is_composite = current.source_kind == ProfileSourceKind::Composite;
+        let composite_candidate = profile_dir.join("composite.candidate.json");
+        let next_definition = if is_composite {
+            let bytes =
+                fs::read(&composite_candidate).map_err(|_| AppError::CompositeGenerationFailed)?;
+            let definition: CompositeDefinition =
+                serde_json::from_slice(&bytes).map_err(|_| AppError::CompositeInvalid)?;
+            crate::profile::composite::validate_definition(&definition, id)?;
+            Some(definition)
+        } else {
+            None
+        };
+        let previous_definition = if is_composite && profile_dir.join("composite.json").is_file() {
+            Some(self.composite_definition(id)?)
+        } else {
+            None
+        };
 
         let journal_path = profile_dir.join("config.commit.json");
         let mut journal = ConfigCommitJournal {
@@ -363,6 +569,13 @@ impl ProfileRepository {
             backup_config_file(&profile_dir.join("source.yaml"))?;
             backup_config_file(&profile_dir.join("generated.yaml"))?;
             backup_config_file(&profile_dir.join("previous.yaml"))?;
+            if is_composite {
+                backup_config_file(&profile_dir.join("composite.json"))?;
+                let backup = commit_backup_path(&profile_dir.join("composite.json"))?;
+                if backup.is_file() {
+                    fs::copy(backup, profile_dir.join("previous-composite.json"))?;
+                }
+            }
             journal.phase = ConfigCommitPhase::BackedUp;
             write_commit_journal(&journal_path, &journal)?;
 
@@ -372,8 +585,17 @@ impl ProfileRepository {
                 fs::copy(&generated_backup, profile_dir.join("previous.yaml"))?;
             }
             fs::rename(&generated_candidate, profile_dir.join("generated.yaml"))?;
+            if is_composite {
+                fs::rename(&composite_candidate, profile_dir.join("composite.json"))?;
+            }
 
             let mut next = self.index.clone();
+            if let Some(previous) = &previous_definition {
+                update_reference_counts(&mut next, previous, false)?;
+            }
+            if let Some(definition) = &next_definition {
+                update_reference_counts(&mut next, definition, true)?;
+            }
             let profile = next
                 .profiles
                 .iter_mut()
@@ -391,6 +613,10 @@ impl ProfileRepository {
                 .map(|minutes| now + chrono::Duration::minutes(i64::from(minutes)));
             profile.config_version = target_version;
             profile.config_hash = Some(hash);
+            if let Some(definition) = &next_definition {
+                profile.composite_member_count = u16::try_from(definition.members.len())
+                    .map_err(|_| AppError::CompositeInvalid)?;
+            }
             let updated = profile.clone();
             self.save_index(&next)?;
             self.index = next;
@@ -423,6 +649,59 @@ impl ProfileRepository {
             .collect();
         due.sort_by_key(|profile| (profile.next_update_at, profile.created_at));
         due.into_iter().map(|profile| profile.id).collect()
+    }
+
+    pub(crate) fn restore_previous_composite(
+        &mut self,
+        id: ProfileId,
+        now: DateTime<Utc>,
+    ) -> Result<ProfileRecord, AppError> {
+        let profile = self.get(id)?;
+        if profile.source_kind != ProfileSourceKind::Composite || profile.config_version < 2 {
+            return Err(AppError::ProfileRollbackFailed);
+        }
+        let profile_dir = self.profile_dir(id);
+        let previous_generated = profile_dir.join("previous.yaml");
+        let previous_definition_path = profile_dir.join("previous-composite.json");
+        if !previous_generated.is_file() || !previous_definition_path.is_file() {
+            return Err(AppError::ProfileRollbackFailed);
+        }
+        let current_definition = self.composite_definition(id)?;
+        let previous_definition: CompositeDefinition =
+            serde_json::from_slice(&fs::read(&previous_definition_path)?)
+                .map_err(|_| AppError::ProfileRollbackFailed)?;
+        crate::profile::composite::validate_definition(&previous_definition, id)
+            .map_err(|_| AppError::ProfileRollbackFailed)?;
+        let generated = fs::read(&previous_generated)?;
+        atomic_write(&profile_dir.join("generated.yaml"), &generated)?;
+        atomic_write(&profile_dir.join("source.yaml"), &generated)?;
+        atomic_write(
+            &profile_dir.join("composite.json"),
+            &fs::read(previous_definition_path)?,
+        )?;
+
+        let mut next = self.index.clone();
+        update_reference_counts(&mut next, &current_definition, false)
+            .map_err(|_| AppError::ProfileRollbackFailed)?;
+        update_reference_counts(&mut next, &previous_definition, true)
+            .map_err(|_| AppError::ProfileRollbackFailed)?;
+        let record = next
+            .profiles
+            .iter_mut()
+            .find(|record| record.id == id)
+            .ok_or(AppError::ProfileRollbackFailed)?;
+        record.config_version -= 1;
+        record.config_hash = Some(sha256_hex(&generated));
+        record.composite_member_count = u16::try_from(previous_definition.members.len())
+            .map_err(|_| AppError::ProfileRollbackFailed)?;
+        record.status = ProfileStatus::Ready;
+        record.last_error = None;
+        record.updated_at = now;
+        let restored = record.clone();
+        self.save_index(&next)
+            .map_err(|_| AppError::ProfileRollbackFailed)?;
+        self.index = next;
+        Ok(restored)
     }
 
     pub(crate) fn record_update_failure(
@@ -461,9 +740,13 @@ impl ProfileRepository {
         if self.index.active_profile_id == Some(id) {
             return Err(AppError::ActiveProfileDelete);
         }
-        if !self.index.profiles.iter().any(|profile| profile.id == id) {
-            return Err(AppError::ProfileNotFound);
+        let deleting = self.get(id)?;
+        if deleting.referenced_by_count > 0 {
+            return Err(AppError::CompositeMemberReferenced);
         }
+        let composite_definition = (deleting.source_kind == ProfileSourceKind::Composite)
+            .then(|| self.composite_definition(id))
+            .transpose()?;
 
         let profile_dir = self.profile_dir(id);
         let deleting_dir = self.root.join(format!("{id}.deleting"));
@@ -473,6 +756,9 @@ impl ProfileRepository {
         fs::rename(&profile_dir, &deleting_dir)?;
 
         let mut next = self.index.clone();
+        if let Some(definition) = &composite_definition {
+            update_reference_counts(&mut next, definition, false)?;
+        }
         next.profiles.retain(|profile| profile.id != id);
         if let Err(error) = self.save_index(&next) {
             let _ = fs::rename(&deleting_dir, &profile_dir);
@@ -566,7 +852,12 @@ fn rollback_config_commit(
     if matches!(journal.phase, ConfigCommitPhase::BackedUp) {
         return rollback_backed_up_commit(profile_dir);
     }
-    for name in ["source.yaml", "generated.yaml", "previous.yaml"] {
+    for name in [
+        "source.yaml",
+        "generated.yaml",
+        "previous.yaml",
+        "composite.json",
+    ] {
         restore_commit_backup(&profile_dir.join(name))?;
     }
     remove_commit_journal(profile_dir)
@@ -576,6 +867,7 @@ fn rollback_backed_up_commit(profile_dir: &Path) -> Result<(), AppError> {
     for (target, candidate) in [
         ("source.yaml", "source.candidate.yaml"),
         ("generated.yaml", "generated.candidate.yaml"),
+        ("composite.json", "composite.candidate.json"),
     ] {
         let target = profile_dir.join(target);
         let candidate = profile_dir.join(candidate);
@@ -583,7 +875,7 @@ fn rollback_backed_up_commit(profile_dir: &Path) -> Result<(), AppError> {
             fs::rename(target, candidate)?;
         }
     }
-    for name in ["source.yaml", "generated.yaml"] {
+    for name in ["source.yaml", "generated.yaml", "composite.json"] {
         restore_commit_backup(&profile_dir.join(name))?;
     }
     let previous = profile_dir.join("previous.yaml");
@@ -611,7 +903,12 @@ fn restore_commit_backup(path: &Path) -> Result<(), AppError> {
 }
 
 fn finalize_config_commit(profile_dir: &Path) -> Result<(), AppError> {
-    for name in ["source.yaml", "generated.yaml", "previous.yaml"] {
+    for name in [
+        "source.yaml",
+        "generated.yaml",
+        "previous.yaml",
+        "composite.json",
+    ] {
         let backup = commit_backup_path(&profile_dir.join(name))?;
         if backup.exists() {
             fs::remove_file(backup)?;
@@ -645,6 +942,32 @@ fn validate_index(index: &ProfileIndex) -> Result<(), AppError> {
     Ok(())
 }
 
+fn update_reference_counts(
+    index: &mut ProfileIndex,
+    definition: &CompositeDefinition,
+    increment: bool,
+) -> Result<(), AppError> {
+    for member in &definition.members {
+        let profile = index
+            .profiles
+            .iter_mut()
+            .find(|profile| profile.id == member.profile_id)
+            .ok_or(AppError::CompositeMemberMissing)?;
+        profile.referenced_by_count = if increment {
+            profile
+                .referenced_by_count
+                .checked_add(1)
+                .ok_or(AppError::ProfileStorageInvalid)?
+        } else {
+            profile
+                .referenced_by_count
+                .checked_sub(1)
+                .ok_or(AppError::ProfileStorageInvalid)?
+        };
+    }
+    Ok(())
+}
+
 fn validate_name(name: &str) -> Result<String, AppError> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > 80 || name.chars().any(char::is_control) {
@@ -659,6 +982,13 @@ fn validate_update_interval(value: u32) -> Result<(), AppError> {
     } else {
         Err(AppError::InvalidUpdateInterval)
     }
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 fn has_profile_directories(root: &Path) -> Result<bool, AppError> {
@@ -744,10 +1074,163 @@ fn recover_config_commits(root: &Path, index: &ProfileIndex) -> Result<(), AppEr
 #[cfg(test)]
 mod tests {
     use super::ProfileRepository;
-    use crate::{error::AppError, profile::model::SubscriptionUsage};
+    use crate::{
+        error::AppError,
+        profile::model::{CompositeMember, SubscriptionUsage},
+    };
     use chrono::{TimeZone, Utc};
     use std::fs;
     use tempfile::tempdir;
+
+    fn ready_local(
+        repository: &mut ProfileRepository,
+        name: &str,
+        now: chrono::DateTime<Utc>,
+    ) -> crate::profile::ProfileRecord {
+        let profile = repository
+            .create_local_source(name, b"proxies: []", now)
+            .unwrap();
+        repository
+            .stage_generated_config(profile.id, b"proxies: []")
+            .unwrap();
+        repository
+            .commit_validated_config(profile.id, format!("hash-{name}"), now)
+            .unwrap()
+    }
+
+    #[test]
+    fn migrates_v1_index_without_changing_active_profile_or_records() {
+        let root = tempdir().unwrap();
+        let now = Utc.with_ymd_and_hms(2026, 8, 10, 1, 0, 0).unwrap();
+        let mut repository = ProfileRepository::load(root.path().to_path_buf()).unwrap();
+        let profile = ready_local(&mut repository, "Legacy", now);
+        repository.set_active_profile(profile.id).unwrap();
+        drop(repository);
+
+        let index_path = root.path().join("index.json");
+        let mut index: serde_json::Value =
+            serde_json::from_slice(&fs::read(&index_path).unwrap()).unwrap();
+        index["schema_version"] = serde_json::json!(1);
+        index["profiles"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("composite_member_count");
+        index["profiles"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("referenced_by_count");
+        fs::write(&index_path, serde_json::to_vec_pretty(&index).unwrap()).unwrap();
+
+        let migrated = ProfileRepository::load(root.path().to_path_buf()).unwrap();
+        assert_eq!(migrated.active_profile_id(), Some(profile.id));
+        assert_eq!(migrated.get(profile.id).unwrap().name, "Legacy");
+        let persisted: serde_json::Value =
+            serde_json::from_slice(&fs::read(index_path).unwrap()).unwrap();
+        assert_eq!(persisted["schema_version"], 2);
+    }
+
+    #[test]
+    fn composite_references_block_member_deletion_and_release_on_delete() {
+        let root = tempdir().unwrap();
+        let now = Utc.with_ymd_and_hms(2026, 8, 10, 1, 0, 0).unwrap();
+        let mut repository = ProfileRepository::load(root.path().to_path_buf()).unwrap();
+        let first = ready_local(&mut repository, "First", now);
+        let second = ready_local(&mut repository, "Second", now);
+        let members = vec![
+            CompositeMember {
+                profile_id: first.id,
+                alias: "One".into(),
+                enabled: true,
+                order: 0,
+            },
+            CompositeMember {
+                profile_id: second.id,
+                alias: "Two".into(),
+                enabled: true,
+                order: 1,
+            },
+        ];
+        let (composite, _) = repository
+            .create_composite("Combined", members, now)
+            .unwrap();
+        repository
+            .stage_composite_source(composite.id, b"proxies: []")
+            .unwrap();
+        repository
+            .stage_generated_config(composite.id, b"proxies: []")
+            .unwrap();
+        repository
+            .commit_validated_config(composite.id, "hash-composite".into(), now)
+            .unwrap();
+
+        assert!(matches!(
+            repository.delete(first.id),
+            Err(AppError::CompositeMemberReferenced)
+        ));
+        repository.delete(composite.id).unwrap();
+        assert_eq!(repository.get(first.id).unwrap().referenced_by_count, 0);
+        repository.delete(first.id).unwrap();
+    }
+
+    #[test]
+    fn restores_previous_composite_definition_and_member_references() {
+        let root = tempdir().unwrap();
+        let now = Utc.with_ymd_and_hms(2026, 8, 10, 1, 0, 0).unwrap();
+        let mut repository = ProfileRepository::load(root.path().to_path_buf()).unwrap();
+        let first = ready_local(&mut repository, "First", now);
+        let second = ready_local(&mut repository, "Second", now);
+        let third = ready_local(&mut repository, "Third", now);
+        let member = |profile_id, alias: &str, order| CompositeMember {
+            profile_id,
+            alias: alias.into(),
+            enabled: true,
+            order,
+        };
+        let (composite, _) = repository
+            .create_composite(
+                "Combined",
+                vec![member(first.id, "One", 0), member(second.id, "Two", 1)],
+                now,
+            )
+            .unwrap();
+        repository
+            .stage_composite_source(composite.id, b"proxies: [old]")
+            .unwrap();
+        repository
+            .stage_generated_config(composite.id, b"proxies: [old]")
+            .unwrap();
+        repository
+            .commit_validated_config(composite.id, "old-hash".into(), now)
+            .unwrap();
+        repository
+            .update_composite_definition(
+                composite.id,
+                vec![member(first.id, "One", 0), member(third.id, "Three", 1)],
+            )
+            .unwrap();
+        repository
+            .stage_composite_source(composite.id, b"proxies: [new]")
+            .unwrap();
+        repository
+            .stage_generated_config(composite.id, b"proxies: [new]")
+            .unwrap();
+        repository
+            .commit_validated_config(composite.id, "new-hash".into(), now)
+            .unwrap();
+
+        repository
+            .restore_previous_composite(composite.id, now)
+            .unwrap();
+
+        let definition = repository.composite_definition(composite.id).unwrap();
+        assert_eq!(definition.members[1].profile_id, second.id);
+        assert_eq!(repository.get(second.id).unwrap().referenced_by_count, 1);
+        assert_eq!(repository.get(third.id).unwrap().referenced_by_count, 0);
+        assert_eq!(
+            repository.read_generated_config(composite.id).unwrap(),
+            b"proxies: [old]"
+        );
+    }
 
     #[test]
     fn creates_subscription_without_leaking_url_into_the_index() {

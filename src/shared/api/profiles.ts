@@ -2,9 +2,15 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 
-export type ProfileSourceKind = "subscription" | "local";
+export type ProfileSourceKind = "subscription" | "local" | "composite";
 export type ProfileStatus =
-  "pending" | "ready" | "updating" | "invalid" | "failed" | "disabled";
+  | "pending"
+  | "ready"
+  | "degraded"
+  | "updating"
+  | "invalid"
+  | "failed"
+  | "disabled";
 
 export interface SubscriptionUsage {
   upload: number | null;
@@ -34,6 +40,44 @@ export interface Profile {
   config_version: number;
   config_hash: string | null;
   is_active: boolean;
+  composite_member_count: number;
+  referenced_by_count: number;
+}
+
+export interface CompositeMemberInput {
+  profile_id: string;
+  alias: string;
+  enabled: boolean;
+  order: number;
+}
+
+export interface CompositePreview {
+  node_count: number;
+  provider_count: number;
+  enabled_member_count: number;
+  warnings: Array<{ code: string; member_id: string }>;
+  generated_names: string[];
+  group_names: string[];
+}
+
+export interface CompositeProfileResult {
+  profile: Profile;
+  preview: CompositePreview;
+}
+
+export interface CompositeHealth {
+  profile_id: string;
+  revision: number;
+  status: ProfileStatus;
+  members: Array<{
+    profile_id: string;
+    alias: string;
+    enabled: boolean;
+    order: number;
+    status: ProfileStatus;
+    last_success_at: string | null;
+    last_error: string | null;
+  }>;
 }
 
 export interface ProfileProgress {
@@ -96,6 +140,37 @@ export function refreshProfile(id: string): Promise<Profile> {
 
 export function switchProfile(id: string): Promise<Profile> {
   return invoke<Profile>("switch_profile", { id });
+}
+
+export function previewCompositeProfile(input: {
+  name: string;
+  members: CompositeMemberInput[];
+}): Promise<CompositePreview> {
+  return invoke<CompositePreview>("preview_composite_profile", { input });
+}
+
+export function createCompositeProfile(input: {
+  name: string;
+  members: CompositeMemberInput[];
+}): Promise<CompositeProfileResult> {
+  return invoke<CompositeProfileResult>("create_composite_profile", { input });
+}
+
+export function updateCompositeProfile(input: {
+  id: string;
+  members: CompositeMemberInput[];
+}): Promise<CompositeProfileResult> {
+  return invoke<CompositeProfileResult>("update_composite_profile", { input });
+}
+
+export function refreshCompositeProfile(
+  id: string,
+): Promise<CompositeProfileResult> {
+  return invoke<CompositeProfileResult>("refresh_composite_profile", { id });
+}
+
+export function getCompositeHealth(id: string): Promise<CompositeHealth> {
+  return invoke<CompositeHealth>("get_composite_health", { id });
 }
 
 export async function importLocalProfile(

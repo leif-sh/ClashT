@@ -118,6 +118,16 @@ pub enum AppError {
     InvalidSubscriptionUserAgent,
     #[error("the active profile cannot be deleted")]
     ActiveProfileDelete,
+    #[error("the composite profile definition is invalid")]
+    CompositeInvalid,
+    #[error("a composite member is missing")]
+    CompositeMemberMissing,
+    #[error("a composite member has no runnable configuration")]
+    CompositeMemberUnready,
+    #[error("the profile is referenced by a composite profile")]
+    CompositeMemberReferenced,
+    #[error("the composite profile could not be generated")]
+    CompositeGenerationFailed,
     #[error("subscription credentials were rejected")]
     SubscriptionAuthentication,
     #[error("subscription source is unavailable")]
@@ -317,6 +327,11 @@ impl From<AppError> for CommandError {
             AppError::InvalidSubscriptionUrl => "invalid_subscription_url",
             AppError::InvalidSubscriptionUserAgent => "invalid_subscription_user_agent",
             AppError::ActiveProfileDelete => "active_profile_delete",
+            AppError::CompositeInvalid => "composite_invalid",
+            AppError::CompositeMemberMissing => "composite_member_missing",
+            AppError::CompositeMemberUnready => "composite_member_unready",
+            AppError::CompositeMemberReferenced => "composite_member_referenced",
+            AppError::CompositeGenerationFailed => "composite_generation_failed",
             AppError::SubscriptionAuthentication => "subscription_authentication",
             AppError::SubscriptionUnavailable => "subscription_unavailable",
             AppError::SubscriptionTemporary => "subscription_temporary",
@@ -436,6 +451,19 @@ impl From<AppError> for CommandError {
             }
             AppError::ActiveProfileDelete => {
                 "switch to another profile before deleting the active profile".to_string()
+            }
+            AppError::CompositeInvalid => "the composite profile definition is invalid".to_string(),
+            AppError::CompositeMemberMissing => {
+                "a selected composite member no longer exists".to_string()
+            }
+            AppError::CompositeMemberUnready => {
+                "every enabled composite member needs a runnable configuration".to_string()
+            }
+            AppError::CompositeMemberReferenced => {
+                "remove this profile from its composite profiles before deleting it".to_string()
+            }
+            AppError::CompositeGenerationFailed => {
+                "the composite profile could not be generated safely".to_string()
             }
             AppError::SubscriptionAuthentication => {
                 "subscription credentials were rejected".to_string()

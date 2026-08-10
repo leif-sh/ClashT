@@ -42,12 +42,15 @@ const profile: Profile = {
   config_version: 1,
   config_hash: "hash",
   is_active: false,
+  composite_member_count: 0,
+  referenced_by_count: 0,
 };
 
 const handlers = {
   onRename: vi.fn(),
   onUpdate: vi.fn(),
   onRefresh: vi.fn(),
+  onRefreshComposite: vi.fn(),
   onSwitch: vi.fn(),
   onDelete: vi.fn(),
 };

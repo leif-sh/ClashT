@@ -13,6 +13,7 @@ export function ProxiesPage() {
   const proxies = useProxyCatalog();
   const [preferredGroup, setPreferredGroup] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const [source, setSource] = useState("all");
   const [viewPreferences, setViewPreferences] = useState(
     loadProxyViewPreferences,
   );
@@ -29,6 +30,14 @@ export function ProxiesPage() {
     proxies.catalog?.groups[0] ??
     null;
   const selectedGroup = group?.name ?? null;
+  const sources = useMemo(() => {
+    const values = new Set<string>();
+    for (const node of group?.nodes ?? []) {
+      const match = /^\[([^\]]+)]\s/.exec(node.name);
+      if (match) values.add(match[1]);
+    }
+    return [...values].sort((left, right) => left.localeCompare(right));
+  }, [group]);
   const nodes = useMemo(() => {
     if (!group) return [];
     const needle = query.trim().toLocaleLowerCase();
@@ -40,7 +49,8 @@ export function ProxiesPage() {
           (!needle ||
             node.name.toLocaleLowerCase().includes(needle) ||
             node.proxy_type.toLocaleLowerCase().includes(needle)) &&
-          (availability === "all" || currentAvailability === availability)
+          (availability === "all" || currentAvailability === availability) &&
+          (source === "all" || node.name.startsWith(`[${source}] `))
         );
       })
       .sort((left, right) => {
@@ -55,7 +65,7 @@ export function ProxiesPage() {
           Number.MAX_SAFE_INTEGER;
         return leftDelay - rightDelay || left.name.localeCompare(right.name);
       });
-  }, [availability, group, proxies.delayResults, query, sort]);
+  }, [availability, group, proxies.delayResults, query, sort, source]);
 
   return (
     <div className="page proxies-page">
@@ -106,6 +116,22 @@ export function ProxiesPage() {
               <option value="failed">{t("proxies.filters.failed")}</option>
             </select>
           </label>
+          {sources.length > 0 && (
+            <label>
+              <span>{t("proxies.source")}</span>
+              <select
+                value={source}
+                onChange={(event) => setSource(event.target.value)}
+              >
+                <option value="all">{t("proxies.sourcesAll")}</option>
+                {sources.map((item) => (
+                  <option key={item} value={item}>
+                    {item}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <label>
             <span>{t("proxies.sort")}</span>
             <select
@@ -229,7 +255,14 @@ export function ProxiesPage() {
                           />
                           <span className="node-identity">
                             <strong>{node.name}</strong>
-                            <small>{node.proxy_type}</small>
+                            <small>
+                              {/^\[([^\]]+)]\s/.exec(node.name)?.[1] && (
+                                <span className="source-tag">
+                                  {/^\[([^\]]+)]\s/.exec(node.name)?.[1]}
+                                </span>
+                              )}
+                              {node.proxy_type}
+                            </small>
                           </span>
                           {selected ? (
                             <span className="current-mark">

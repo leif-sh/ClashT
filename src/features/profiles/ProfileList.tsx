@@ -13,6 +13,7 @@ interface Props {
     userAgent: string,
   ) => Promise<unknown>;
   onRefresh: (id: string) => Promise<unknown>;
+  onRefreshComposite: (id: string) => Promise<unknown>;
   onSwitch: (id: string) => Promise<unknown>;
   onDelete: (id: string) => Promise<unknown>;
 }
@@ -36,6 +37,7 @@ export function ProfileList({
   onRename,
   onUpdate,
   onRefresh,
+  onRefreshComposite,
   onSwitch,
   onDelete,
 }: Props) {
@@ -127,6 +129,22 @@ export function ProfileList({
                     <dd>{profile.subscription_user_agent}</dd>
                   </div>
                 )}
+                {profile.source_kind === "composite" && (
+                  <div>
+                    <dt>{t("profiles.composite.members")}</dt>
+                    <dd>{profile.composite_member_count}</dd>
+                  </div>
+                )}
+                {profile.referenced_by_count > 0 && (
+                  <div>
+                    <dt>{t("profiles.composite.references")}</dt>
+                    <dd>
+                      {t("profiles.composite.referenceCount", {
+                        count: profile.referenced_by_count,
+                      })}
+                    </dd>
+                  </div>
+                )}
               </dl>
 
               {operation && (
@@ -176,10 +194,24 @@ export function ProfileList({
                       {t("profiles.refresh")}
                     </button>
                   )}
+                  {profile.source_kind === "composite" && (
+                    <button
+                      disabled={busy}
+                      onClick={() => void onRefreshComposite(profile.id)}
+                    >
+                      {t("profiles.composite.refresh")}
+                    </button>
+                  )}
                   <button
                     className="primary"
                     disabled={
-                      busy || profile.is_active || profile.status !== "ready"
+                      busy ||
+                      profile.is_active ||
+                      (profile.status !== "ready" &&
+                        !(
+                          profile.source_kind === "composite" &&
+                          profile.status === "degraded"
+                        ))
                     }
                     onClick={() => {
                       if (window.confirm(t("profiles.confirmSwitch"))) {
@@ -191,7 +223,11 @@ export function ProfileList({
                   </button>
                   <button
                     className="danger-button"
-                    disabled={busy || profile.is_active}
+                    disabled={
+                      busy ||
+                      profile.is_active ||
+                      profile.referenced_by_count > 0
+                    }
                     onClick={() => openDeleteConfirmation(profile)}
                   >
                     {t("profiles.delete")}

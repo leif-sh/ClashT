@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { ProfileForm } from "../../features/profiles/ProfileForm";
+import { CompositeProfileDialog } from "../../features/profiles/CompositeProfileDialog";
 import { ProfileList } from "../../features/profiles/ProfileList";
 import { useProfiles } from "../../features/profiles/useProfiles";
 
@@ -29,6 +30,17 @@ export function ProfilesPage() {
         onImport={profiles.importLocal}
       />
 
+      <section className="panel composite-profile-panel">
+        <CompositeProfileDialog
+          profiles={profiles.profiles}
+          busy={busyImport}
+          onPreview={profiles.previewComposite}
+          onCreate={profiles.createComposite}
+          onUpdate={profiles.updateComposite}
+          onGetHealth={profiles.getCompositeHealth}
+        />
+      </section>
+
       <div className="profiles-heading">
         <h2>{t("profiles.saved")}</h2>
         <button
@@ -50,6 +62,7 @@ export function ProfilesPage() {
           onRename={profiles.rename}
           onUpdate={profiles.update}
           onRefresh={profiles.refresh}
+          onRefreshComposite={profiles.refreshComposite}
           onSwitch={profiles.switchActive}
           onDelete={profiles.remove}
         />

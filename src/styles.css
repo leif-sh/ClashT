@@ -1123,6 +1123,181 @@ button.primary,
   margin: 0;
 }
 
+.composite-profile-panel {
+  padding: 1rem 1.15rem;
+}
+
+.composite-profile-entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.composite-profile-entry h2,
+.composite-profile-entry p {
+  margin: 0.25rem 0 0;
+}
+
+.composite-profile-entry > div > p:last-child {
+  max-width: 48rem;
+  color: var(--text-secondary);
+  font-size: 0.76rem;
+}
+
+.composite-edit-shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-top: 0.8rem;
+}
+
+.composite-dialog {
+  width: min(58rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 2rem);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-card), var(--glow-accent);
+}
+
+.composite-dialog::backdrop {
+  background: rgb(1 6 14 / 76%);
+  backdrop-filter: blur(4px);
+}
+
+.composite-dialog form {
+  display: grid;
+  gap: 1rem;
+}
+
+.composite-dialog form > label {
+  color: var(--text-secondary);
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+.composite-candidates {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.45rem;
+}
+
+.composite-candidates label {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  padding: 0.65rem;
+  background: rgb(5 13 24 / 55%);
+}
+
+.composite-candidates input,
+.inline-toggle input {
+  width: auto;
+  margin: 0;
+}
+
+.composite-candidates span,
+.composite-candidates small {
+  display: block;
+}
+
+.composite-candidates small,
+.member-state {
+  margin-top: 0.15rem;
+  color: var(--text-muted);
+  font-size: 0.67rem;
+}
+
+.composite-members {
+  display: grid;
+  gap: 0.45rem;
+}
+
+.composite-member-row {
+  display: grid;
+  grid-template-columns: auto minmax(10rem, 1fr) auto auto auto;
+  align-items: center;
+  gap: 0.6rem;
+  border-top: 1px solid var(--divider);
+  padding-top: 0.55rem;
+}
+
+.composite-member-row label > span {
+  display: block;
+  margin-bottom: 0.25rem;
+  color: var(--text-muted);
+  font-size: 0.66rem;
+}
+
+.composite-order {
+  display: grid;
+  width: 1.7rem;
+  height: 1.7rem;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  color: var(--accent-strong);
+  font-size: 0.7rem;
+}
+
+.inline-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+}
+
+.compact-actions {
+  gap: 0.25rem;
+}
+
+.compact-actions button {
+  min-width: 2rem;
+  padding: 0.35rem;
+}
+
+.composite-preview {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.55rem;
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--border));
+  border-radius: var(--radius-control);
+  padding: 0.75rem;
+  background: rgb(49 136 255 / 7%);
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+}
+
+.composite-preview strong {
+  color: var(--text);
+}
+
+.warning-text {
+  color: var(--warning);
+}
+
+.composite-dialog-actions {
+  justify-content: flex-end;
+}
+
+@media (max-width: 760px) {
+  .composite-profile-entry {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .composite-candidates,
+  .composite-preview,
+  .composite-member-row {
+    grid-template-columns: 1fr;
+  }
+}
+
 .profile-list {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -2140,7 +2315,9 @@ button.selected {
 
 .proxy-toolbar {
   display: grid;
-  grid-template-columns: minmax(11rem, 1fr) minmax(12rem, 1.35fr) auto auto auto;
+  grid-template-columns:
+    minmax(11rem, 1fr) minmax(12rem, 1.35fr)
+    auto auto auto auto;
   align-items: end;
   gap: 0.75rem;
   border-bottom: 1px solid var(--divider);
@@ -2335,6 +2512,16 @@ button.selected {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.source-tag {
+  display: inline-block;
+  margin-right: 0.4rem;
+  border: 1px solid rgb(49 136 255 / 28%);
+  border-radius: 0.35rem;
+  padding: 0.08rem 0.3rem;
+  color: var(--accent-strong);
+  background: rgb(49 136 255 / 8%);
 }
 
 .node-identity strong {

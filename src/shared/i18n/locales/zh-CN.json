@@ -127,11 +127,13 @@
     "confirmSwitch": "确定切换运行配置？核心运行时将执行热加载，失败会自动回滚。",
     "source": {
       "subscription": "订阅",
-      "local": "本地 YAML"
+      "local": "本地 YAML",
+      "composite": "组合 Profile"
     },
     "status": {
       "pending": "等待更新",
       "ready": "配置已保存",
+      "degraded": "正在使用成员的最近可运行版本",
       "updating": "更新中",
       "invalid": "配置无效",
       "failed": "更新失败",
@@ -144,6 +146,30 @@
       "retrying_validation": "首次检查较慢，正在自动重试",
       "saved": "Profile 已导入并校验通过",
       "switched": "运行配置已切换"
+    },
+    "composite": {
+      "eyebrow": "组合 PROFILE",
+      "title": "组合可信 Profile 来源",
+      "description": "仅合并显式成员的节点与 Provider，并保留每个来源独立更新和报错能力。",
+      "create": "新建组合",
+      "createTitle": "创建组合 Profile",
+      "editTitle": "编辑组合成员",
+      "edit": "编辑 {{name}} 的成员",
+      "alias": "来源别名",
+      "enabled": "启用",
+      "readyMember": "已有可运行版本",
+      "unreadyMember": "需要先成功更新",
+      "moveUp": "上移成员",
+      "moveDown": "下移成员",
+      "preview": "预览结果",
+      "previewTitle": "安全预览",
+      "previewCounts": "{{nodes}} 个节点 · {{providers}} 个 Provider",
+      "previewGroups": "受管组：{{groups}}",
+      "previewWarnings": "{{count}} 条稳定命名提示",
+      "members": "成员数",
+      "references": "组合引用",
+      "referenceCount": "被 {{count}} 个组合引用",
+      "refresh": "刷新全部成员"
     }
   },
   "dashboard": {
@@ -174,6 +200,8 @@
     "search": "搜索节点",
     "searchPlaceholder": "名称或协议类型",
     "filter": "可用状态",
+    "source": "来源",
+    "sourcesAll": "全部来源",
     "sort": "排序",
     "filters": {
       "all": "全部",
@@ -690,6 +718,12 @@
     "invalid_subscription_url": "订阅地址必须使用 HTTP 或 HTTPS。",
     "invalid_subscription_user_agent": "订阅 User-Agent 必须为 1–256 个有效字符。",
     "active_profile_delete": "请先切换到其他 Profile，再删除当前 Profile。",
+    "composite_invalid": "请选择 2–32 个不重复的普通 Profile，并使用唯一别名。",
+    "composite_member_missing": "选中的组合成员已不存在。",
+    "composite_member_unready": "每个已启用成员都必须先有成功校验的可运行配置。",
+    "composite_member_referenced": "请先从组合 Profile 中移除此成员，再执行删除。",
+    "composite_generation_failed": "无法安全合成这些成员配置。",
+    "composite_degraded": "部分成员刷新失败，当前继续使用其最近可运行版本。",
     "subscription_authentication": "订阅凭据已被服务端拒绝。",
     "subscription_unavailable": "订阅来源当前不可用。",
     "subscription_temporary": "订阅更新暂时失败，请稍后重试。",

@@ -4,7 +4,8 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-pub(crate) const PROFILE_SCHEMA_VERSION: u16 = 1;
+pub(crate) const PROFILE_SCHEMA_VERSION: u16 = 2;
+pub(crate) const COMPOSITE_SCHEMA_VERSION: u16 = 1;
 pub(crate) const DEFAULT_SUBSCRIPTION_USER_AGENT: &str = "mihomo";
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
@@ -36,6 +37,7 @@ impl FromStr for ProfileId {
 pub(crate) enum ProfileSourceKind {
     Subscription,
     Local,
+    Composite,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -43,6 +45,7 @@ pub(crate) enum ProfileSourceKind {
 pub(crate) enum ProfileStatus {
     Pending,
     Ready,
+    Degraded,
     Updating,
     Invalid,
     Failed,
@@ -82,6 +85,10 @@ pub(crate) struct ProfileRecord {
     pub subscription_usage: SubscriptionUsage,
     pub config_version: u64,
     pub config_hash: Option<String>,
+    #[serde(default)]
+    pub composite_member_count: u16,
+    #[serde(default)]
+    pub referenced_by_count: u16,
 }
 
 impl ProfileRecord {
@@ -111,6 +118,8 @@ impl ProfileRecord {
             subscription_usage: SubscriptionUsage::default(),
             config_version: 0,
             config_hash: None,
+            composite_member_count: 0,
+            referenced_by_count: 0,
         }
     }
 
@@ -135,8 +144,35 @@ impl ProfileRecord {
             subscription_usage: SubscriptionUsage::default(),
             config_version: 0,
             config_hash: None,
+            composite_member_count: 0,
+            referenced_by_count: 0,
         }
     }
+
+    pub(crate) fn composite(name: String, member_count: u16, now: DateTime<Utc>) -> Self {
+        let mut record = Self::local(name, now);
+        record.source_kind = ProfileSourceKind::Composite;
+        record.composite_member_count = member_count;
+        record
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CompositeDefinition {
+    pub schema_version: u16,
+    pub profile_id: ProfileId,
+    pub revision: u64,
+    pub members: Vec<CompositeMember>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct CompositeMember {
+    pub profile_id: ProfileId,
+    pub alias: String,
+    pub enabled: bool,
+    pub order: u16,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

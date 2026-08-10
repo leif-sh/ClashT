@@ -6,9 +6,13 @@ use tauri::AppHandle;
 use crate::{
     error::AppError,
     profile::{
+        composite::{build_composite, CompositeBuild, CompositeMemberSource},
         generator::ConfigGenerator,
         importer::LocalImporter,
-        model::{ProfileId, ProfileRecord},
+        model::{
+            CompositeDefinition, CompositeMember, ProfileId, ProfileRecord, ProfileSourceKind,
+            ProfileStatus, COMPOSITE_SCHEMA_VERSION,
+        },
         repository::ProfileRepository,
         scheduler::{
             is_permanent, public_error_code, public_error_detail, random_sample,
@@ -110,6 +114,140 @@ impl ProfileService {
             update_interval_minutes,
             now,
         )
+    }
+
+    pub(crate) fn composite_definition(
+        &self,
+        id: ProfileId,
+    ) -> Result<CompositeDefinition, AppError> {
+        self.repository.composite_definition(id)
+    }
+
+    pub(crate) fn restore_previous_composite(
+        &mut self,
+        id: ProfileId,
+        now: DateTime<Utc>,
+    ) -> Result<ProfileRecord, AppError> {
+        self.repository.restore_previous_composite(id, now)
+    }
+
+    pub(crate) fn preview_composite(
+        &self,
+        members: Vec<CompositeMember>,
+    ) -> Result<crate::profile::CompositePreview, AppError> {
+        let definition = CompositeDefinition {
+            schema_version: COMPOSITE_SCHEMA_VERSION,
+            profile_id: ProfileId::new(),
+            revision: 0,
+            members,
+        };
+        Ok(self.build_composite(&definition)?.preview)
+    }
+
+    pub(crate) fn create_composite(
+        &mut self,
+        app: &AppHandle,
+        name: &str,
+        members: Vec<CompositeMember>,
+        runtime_dir: &Path,
+        controller_secret: &str,
+        now: DateTime<Utc>,
+    ) -> Result<(ProfileRecord, crate::profile::CompositePreview), AppError> {
+        let (profile, definition) = self.repository.create_composite(name, members, now)?;
+        let result =
+            self.prepare_composite(app, &definition, runtime_dir, controller_secret, now, || {});
+        match result {
+            Ok(result) => Ok(result),
+            Err(error) => {
+                let _ = self.repository.abort_created_profile(profile.id);
+                Err(error)
+            }
+        }
+    }
+
+    pub(crate) fn update_composite(
+        &mut self,
+        app: &AppHandle,
+        id: ProfileId,
+        members: Vec<CompositeMember>,
+        runtime_dir: &Path,
+        controller_secret: &str,
+        now: DateTime<Utc>,
+    ) -> Result<(ProfileRecord, crate::profile::CompositePreview), AppError> {
+        let definition = self.repository.update_composite_definition(id, members)?;
+        let result =
+            self.prepare_composite(app, &definition, runtime_dir, controller_secret, now, || {});
+        if result.is_err() {
+            self.repository.discard_composite_candidates(id);
+        }
+        result
+    }
+
+    pub(crate) fn refresh_composite<F>(
+        &mut self,
+        app: &AppHandle,
+        id: ProfileId,
+        runtime_dir: &Path,
+        controller_secret: &str,
+        now: DateTime<Utc>,
+        on_progress: F,
+    ) -> Result<(ProfileRecord, crate::profile::CompositePreview), AppError>
+    where
+        F: Fn(&'static str, u8),
+    {
+        let definition = self.repository.composite_definition(id)?;
+        let enabled = definition
+            .members
+            .iter()
+            .filter(|member| member.enabled)
+            .count();
+        let mut degraded = false;
+        for (index, member) in definition
+            .members
+            .iter()
+            .filter(|member| member.enabled)
+            .enumerate()
+        {
+            let profile = self.repository.get(member.profile_id)?;
+            if profile.source_kind == ProfileSourceKind::Subscription {
+                let percent = 10 + ((index * 45) / enabled.max(1)) as u8;
+                on_progress("downloading", percent);
+                if self
+                    .refresh_and_prepare(
+                        app,
+                        member.profile_id,
+                        runtime_dir,
+                        controller_secret,
+                        now,
+                        |_, _| {},
+                    )
+                    .is_err()
+                {
+                    self.repository.read_generated_config(member.profile_id)?;
+                    degraded = true;
+                }
+            } else if profile.status != ProfileStatus::Ready {
+                self.repository.read_generated_config(member.profile_id)?;
+                degraded = true;
+            }
+        }
+        on_progress("validating", 70);
+        let staged = self
+            .repository
+            .update_composite_definition(id, definition.members.clone())?;
+        let (mut record, preview) =
+            self.prepare_composite(app, &staged, runtime_dir, controller_secret, now, || {
+                on_progress("retrying_validation", 80)
+            })?;
+        if degraded {
+            record = self.repository.set_composite_status(
+                id,
+                ProfileStatus::Degraded,
+                Some("composite_degraded"),
+                now,
+            )?;
+        }
+        Ok((record, preview))
     }
 
     #[allow(dead_code)]
@@ -301,6 +439,58 @@ impl ProfileService {
         ConfigValidator::validate(app, runtime_dir, &candidate_path, on_validation_retry)?;
         self.repository
             .commit_validated_config(id, generated.hash, now)
+    }
+
+    fn build_composite(
+        &self,
+        definition: &CompositeDefinition,
+    ) -> Result<CompositeBuild, AppError> {
+        let loaded = definition
+            .members
+            .iter()
+            .map(|member| {
+                Ok((
+                    member,
+                    self.repository.profile_directory(member.profile_id)?,
+                    self.repository.read_generated_config(member.profile_id)?,
+                ))
+            })
+            .collect::<Result<Vec<_>, AppError>>()?;
+        let sources = loaded
+            .iter()
+            .map(|(member, directory, generated)| CompositeMemberSource {
+                member,
+                profile_dir: directory,
+                generated,
+            })
+            .collect();
+        build_composite(definition, sources)
+    }
+
+    fn prepare_composite<F>(
+        &mut self,
+        app: &AppHandle,
+        definition: &CompositeDefinition,
+        runtime_dir: &Path,
+        controller_secret: &str,
+        now: DateTime<Utc>,
+        on_validation_retry: F,
+    ) -> Result<(ProfileRecord, crate::profile::CompositePreview), AppError>
+    where
+        F: FnOnce(),
+    {
+        let build = self.build_composite(definition)?;
+        let generated = ConfigGenerator::generate(&build.source, controller_secret)?;
+        self.repository
+            .stage_composite_source(definition.profile_id, &build.source)?;
+        let candidate = self
+            .repository
+            .stage_generated_config(definition.profile_id, &generated.bytes)?;
+        ConfigValidator::validate(app, runtime_dir, &candidate, on_validation_retry)?;
+        let record =
+            self.repository
+                .commit_validated_config(definition.profile_id, generated.hash, now)?;
+        Ok((record, build.preview))
     }
 }
 

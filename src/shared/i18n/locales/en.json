@@ -127,11 +127,13 @@
     "confirmSwitch": "Switch the runtime configuration? A running core will hot reload and roll back on failure.",
     "source": {
       "subscription": "Subscription",
-      "local": "Local YAML"
+      "local": "Local YAML",
+      "composite": "Composite"
     },
     "status": {
       "pending": "Waiting for update",
       "ready": "Configuration saved",
+      "degraded": "Using last runnable member data",
       "updating": "Updating",
       "invalid": "Invalid configuration",
       "failed": "Update failed",
@@ -144,6 +146,30 @@
       "retrying_validation": "The first check is taking longer; retrying automatically",
       "saved": "Profile imported and validated",
       "switched": "Runtime configuration switched"
+    },
+    "composite": {
+      "eyebrow": "COMPOSITE PROFILE",
+      "title": "Combine trusted profile sources",
+      "description": "Merge nodes and providers from explicit members while keeping each source independently updateable.",
+      "create": "New composite",
+      "createTitle": "Create composite profile",
+      "editTitle": "Edit composite members",
+      "edit": "Edit {{name}} members",
+      "alias": "Source alias",
+      "enabled": "Enabled",
+      "readyMember": "Runnable",
+      "unreadyMember": "Needs a successful update",
+      "moveUp": "Move member up",
+      "moveDown": "Move member down",
+      "preview": "Preview result",
+      "previewTitle": "Safe preview",
+      "previewCounts": "{{nodes}} nodes · {{providers}} providers",
+      "previewGroups": "Managed groups: {{groups}}",
+      "previewWarnings": "{{count}} stable naming warning(s)",
+      "members": "Members",
+      "references": "Composite references",
+      "referenceCount": "Used by {{count}} composite(s)",
+      "refresh": "Refresh all members"
     }
   },
   "dashboard": {
@@ -174,6 +200,8 @@
     "search": "Search nodes",
     "searchPlaceholder": "Name or protocol type",
     "filter": "Availability",
+    "source": "Source",
+    "sourcesAll": "All sources",
     "sort": "Sort",
     "filters": {
       "all": "All",
@@ -690,6 +718,12 @@
     "invalid_subscription_url": "Subscription URLs must use HTTP or HTTPS.",
     "invalid_subscription_user_agent": "Subscription User-Agent must contain 1–256 valid characters.",
     "active_profile_delete": "Switch to another profile before deleting the active profile.",
+    "composite_invalid": "Use 2–32 unique non-composite members with unique aliases.",
+    "composite_member_missing": "A selected member no longer exists.",
+    "composite_member_unready": "Every enabled member needs a successfully validated configuration.",
+    "composite_member_referenced": "Remove this profile from its composite profiles before deleting it.",
+    "composite_generation_failed": "The member configurations could not be combined safely.",
+    "composite_degraded": "One or more members could not refresh; the last runnable versions remain active.",
     "subscription_authentication": "The subscription credentials were rejected.",
     "subscription_unavailable": "The subscription source is unavailable.",
     "subscription_temporary": "The subscription update failed temporarily. Try again later.",

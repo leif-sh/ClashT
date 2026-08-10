@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   createSubscription,
+  createCompositeProfile,
   deleteProfile,
   importLocalProfile,
   listProfiles,
@@ -9,9 +10,14 @@ import {
   onProfileOperationFailed,
   onProfileProgress,
   refreshProfile,
+  refreshCompositeProfile,
   renameProfile,
   switchProfile,
   updateSubscription,
+  updateCompositeProfile,
+  previewCompositeProfile,
+  getCompositeHealth,
+  type CompositeMemberInput,
   type Profile,
   type ProfileProgress,
 } from "../../shared/api/profiles";
@@ -168,6 +174,14 @@ export function useProfiles() {
         }),
       ),
     refresh: (id: string) => run(() => refreshProfile(id)),
+    refreshComposite: (id: string) => run(() => refreshCompositeProfile(id)),
+    previewComposite: (name: string, members: CompositeMemberInput[]) =>
+      run(() => previewCompositeProfile({ name, members })),
+    createComposite: (name: string, members: CompositeMemberInput[]) =>
+      run(() => createCompositeProfile({ name, members })),
+    updateComposite: (id: string, members: CompositeMemberInput[]) =>
+      run(() => updateCompositeProfile({ id, members })),
+    getCompositeHealth: (id: string) => run(() => getCompositeHealth(id)),
     switchActive: (id: string) => run(() => switchProfile(id)),
     remove: (id: string) => run(() => deleteProfile(id)),
   };

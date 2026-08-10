@@ -11,8 +11,9 @@ use crate::{
     monitoring::MonitoringSupervisor,
     paths::AppPaths,
     profile::{
-        ProfileId, ProfileRecord, ProfileService, ProfileSourceKind, ProfileStatus,
-        SubscriptionUsage, DEFAULT_SUBSCRIPTION_USER_AGENT,
+        CompositeDefinition, CompositeMember, CompositePreview, ProfileId, ProfileRecord,
+        ProfileService, ProfileSourceKind, ProfileStatus, SubscriptionUsage,
+        DEFAULT_SUBSCRIPTION_USER_AGENT,
     },
     proxy::{replay_selections, DelayJobRegistry, SelectionRepository},
     routing_assets::ensure_runtime_routing_assets,
@@ -49,6 +50,8 @@ pub struct ProfileDto {
     config_version: u64,
     config_hash: Option<String>,
     is_active: bool,
+    composite_member_count: u16,
+    referenced_by_count: u16,
 }
 
 impl ProfileDto {
@@ -74,6 +77,8 @@ impl ProfileDto {
             config_version: record.config_version,
             config_hash: record.config_hash,
             is_active: active_id == Some(record.id),
+            composite_member_count: record.composite_member_count,
+            referenced_by_count: record.referenced_by_count,
         }
     }
 }
@@ -104,6 +109,51 @@ pub struct ImportLocalProfileInput {
 pub struct RenameProfileInput {
     id: String,
     name: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CompositeMemberInput {
+    profile_id: String,
+    alias: String,
+    enabled: bool,
+    order: u16,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreateCompositeProfileInput {
+    name: String,
+    members: Vec<CompositeMemberInput>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateCompositeProfileInput {
+    id: String,
+    members: Vec<CompositeMemberInput>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct CompositeProfileResult {
+    profile: ProfileDto,
+    preview: CompositePreview,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct CompositeHealthDto {
+    profile_id: String,
+    revision: u64,
+    status: ProfileStatus,
+    members: Vec<CompositeMemberHealthDto>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct CompositeMemberHealthDto {
+    profile_id: String,
+    alias: String,
+    enabled: bool,
+    order: u16,
+    status: ProfileStatus,
+    last_success_at: Option<String>,
+    last_error: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -360,6 +410,242 @@ pub fn rename_profile(
     let dto = ProfileDto::from_record(record, service.active_profile_id());
     emit_list_changed(&app)?;
     Ok(dto)
+}
+
+#[tauri::command(async)]
+pub fn preview_composite_profile(
+    input: CreateCompositeProfileInput,
+    service: State<'_, Mutex<ProfileService>>,
+) -> Result<CompositePreview, CommandError> {
+    validate_name(&input.name)?;
+    let members = parse_composite_members(input.members)?;
+    let service = service.lock().map_err(|_| AppError::StateUnavailable)?;
+    service
+        .preview_composite(members)
+        .map_err(CommandError::from)
+}
+
+#[tauri::command]
+pub async fn create_composite_profile(
+    app: AppHandle,
+    input: CreateCompositeProfileInput,
+) -> Result<CompositeProfileResult, CommandError> {
+    ensure_mutations_allowed(&app)?;
+    validate_name(&input.name)?;
+    let members = parse_composite_members(input.members)?;
+    let event_app = app.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let paths = app.state::<AppPaths>();
+        let secret = app.state::<ControllerSecret>();
+        let coordinator = app.state::<Mutex<RuntimeCoordinator>>();
+        let _coordinator = coordinator.lock().map_err(|_| AppError::StateUnavailable)?;
+        let profiles = app.state::<Mutex<ProfileService>>();
+        let mut profiles = profiles.lock().map_err(|_| AppError::StateUnavailable)?;
+        let (record, preview) = profiles.create_composite(
+            &app,
+            &input.name,
+            members,
+            &paths.runtime,
+            secret.value(),
+            Utc::now(),
+        )?;
+        let dto = ProfileDto::from_record(record, profiles.active_profile_id());
+        drop(profiles);
+        emit_list_changed(&app)?;
+        Ok::<_, AppError>(CompositeProfileResult {
+            profile: dto,
+            preview,
+        })
+    })
+    .await
+    .map_err(|_| CommandError::from(AppError::StateUnavailable))?;
+    result.map_err(|error| emit_operation_failed(&event_app, None, error))
+}
+
+#[tauri::command]
+pub async fn update_composite_profile(
+    app: AppHandle,
+    input: UpdateCompositeProfileInput,
+) -> Result<CompositeProfileResult, CommandError> {
+    ensure_mutations_allowed(&app)?;
+    let id = parse_id(&input.id)?;
+    let members = parse_composite_members(input.members)?;
+    mutate_composite(app, id, move |app, profiles| {
+        let paths = app.state::<AppPaths>();
+        let secret = app.state::<ControllerSecret>();
+        profiles.update_composite(app, id, members, &paths.runtime, secret.value(), Utc::now())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn refresh_composite_profile(
+    app: AppHandle,
+    id: String,
+) -> Result<CompositeProfileResult, CommandError> {
+    ensure_mutations_allowed(&app)?;
+    let id = parse_id(&id)?;
+    let progress_app = app.clone();
+    mutate_composite(app, id, move |app, profiles| {
+        let paths = app.state::<AppPaths>();
+        let secret = app.state::<ControllerSecret>();
+        profiles.refresh_composite(
+            app,
+            id,
+            &paths.runtime,
+            secret.value(),
+            Utc::now(),
+            |stage, percent| {
+                let _ = emit_progress(&progress_app, Some(id), stage, percent);
+            },
+        )
+    })
+    .await
+}
+
+#[tauri::command(async)]
+pub fn get_composite_health(
+    id: String,
+    service: State<'_, Mutex<ProfileService>>,
+) -> Result<CompositeHealthDto, CommandError> {
+    let id = parse_id(&id)?;
+    let service = service.lock().map_err(|_| AppError::StateUnavailable)?;
+    let record = service.get(id)?;
+    let definition = service.composite_definition(id)?;
+    composite_health(&service, record.status, definition).map_err(CommandError::from)
+}
+
+async fn mutate_composite<F>(
+    app: AppHandle,
+    id: ProfileId,
+    operation: F,
+) -> Result<CompositeProfileResult, CommandError>
+where
+    F: FnOnce(
+            &AppHandle,
+            &mut ProfileService,
+        ) -> Result<(ProfileRecord, CompositePreview), AppError>
+        + Send
+        + 'static,
+{
+    let event_app = app.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let coordinator = app.state::<Mutex<RuntimeCoordinator>>();
+        let _coordinator = coordinator.lock().map_err(|_| AppError::StateUnavailable)?;
+        let profiles = app.state::<Mutex<ProfileService>>();
+        let mut profiles = profiles.lock().map_err(|_| AppError::StateUnavailable)?;
+        let (record, preview) = operation(&app, &mut profiles)?;
+        if profiles.active_profile_id() == Some(id) {
+            if let Err(error) = apply_composite_runtime(&app, &mut profiles, id) {
+                profiles
+                    .restore_previous_composite(id, Utc::now())
+                    .map_err(|_| AppError::ProfileRollbackFailed)?;
+                return Err(error);
+            }
+        }
+        let dto = ProfileDto::from_record(record, profiles.active_profile_id());
+        drop(profiles);
+        emit_progress(&app, Some(id), "saved", 100)?;
+        emit_list_changed(&app)?;
+        Ok::<_, AppError>(CompositeProfileResult {
+            profile: dto,
+            preview,
+        })
+    })
+    .await
+    .map_err(|_| CommandError::from(AppError::StateUnavailable))?;
+    result.map_err(|error| emit_operation_failed(&event_app, Some(id), error))
+}
+
+fn apply_composite_runtime(
+    app: &AppHandle,
+    profiles: &mut ProfileService,
+    id: ProfileId,
+) -> Result<(), AppError> {
+    let paths = app.state::<AppPaths>();
+    let network_settings = app
+        .state::<Mutex<NetworkSettingsRepository>>()
+        .lock()
+        .map_err(|_| AppError::StateUnavailable)?
+        .get();
+    let tun_settings = app
+        .state::<Mutex<crate::tun::TunSettingsRepository>>()
+        .lock()
+        .map_err(|_| AppError::StateUnavailable)?
+        .get();
+    if network_settings.routing_policy == RoutingPolicy::Smart {
+        ensure_runtime_routing_assets(app, &paths.runtime)?;
+    }
+    let overrides = app
+        .state::<Mutex<crate::routing_overrides::RoutingOverrideRepository>>()
+        .lock()
+        .map_err(|_| AppError::StateUnavailable)?
+        .get();
+    let secret = app.state::<ControllerSecret>();
+    let generated = profiles.generated_config_path(id)?;
+    let candidate = paths.runtime.join("candidate-active.yaml");
+    RuntimeMaterializer::materialize_with_overrides(
+        &generated,
+        &candidate,
+        &network_settings,
+        &tun_settings,
+        secret.value(),
+        &overrides,
+    )?;
+    let core = app.state::<Mutex<CoreManager>>();
+    let mut core = core.lock().map_err(|_| AppError::StateUnavailable)?;
+    core.test_config(app, &candidate)?;
+    profiles.apply_active_runtime_candidate(
+        id,
+        &candidate,
+        &paths.active_config_file(),
+        &paths.previous_active_config_file(),
+        &mut *core,
+        || Ok(()),
+    )?;
+    Ok(())
+}
+
+fn parse_composite_members(
+    members: Vec<CompositeMemberInput>,
+) -> Result<Vec<CompositeMember>, CommandError> {
+    members
+        .into_iter()
+        .map(|member| {
+            Ok(CompositeMember {
+                profile_id: parse_id(&member.profile_id)?,
+                alias: member.alias,
+                enabled: member.enabled,
+                order: member.order,
+            })
+        })
+        .collect()
+}
+
+fn composite_health(
+    service: &ProfileService,
+    status: ProfileStatus,
+    definition: CompositeDefinition,
+) -> Result<CompositeHealthDto, AppError> {
+    let mut members = Vec::with_capacity(definition.members.len());
+    for member in definition.members {
+        let profile = service.get(member.profile_id)?;
+        members.push(CompositeMemberHealthDto {
+            profile_id: member.profile_id.to_string(),
+            alias: member.alias,
+            enabled: member.enabled,
+            order: member.order,
+            status: profile.status,
+            last_success_at: profile.last_success_at.map(|value| value.to_rfc3339()),
+            last_error: profile.last_error,
+        });
+    }
+    Ok(CompositeHealthDto {
+        profile_id: definition.profile_id.to_string(),
+        revision: definition.revision,
+        status,
+        members,
+    })
 }
 
 #[tauri::command(async)]
