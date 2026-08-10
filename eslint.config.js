@@ -5,6 +5,7 @@ import tseslint from "typescript-eslint";
 export default tseslint.config(
   {
     ignores: [
+      ".codex-ci-*",
       ".tools",
       "dist",
       "node_modules",

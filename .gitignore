@@ -3,6 +3,7 @@ dist/
 target/
 src-tauri/target/
 .codegraph/
+.codex-ci-*/
 .tools/
 node-v*.msi
 node-v*.zip

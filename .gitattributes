@@ -1,2 +1,4 @@
 src-tauri/resources/routing/GeoSite.dat binary
 src-tauri/resources/routing/Country.mmdb binary
+src-tauri/resources/routing/manifest.json text eol=lf
+src-tauri/resources/routing/manifest.sig text eol=lf

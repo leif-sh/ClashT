@@ -14,7 +14,7 @@
     "preview": "vite preview",
     "release:test": "node --test scripts/release/*.test.mjs",
     "release:version": "node scripts/release/version-contract.mjs",
-    "test": "vitest run src",
+    "test": "vitest run --dir src",
     "tauri": "tauri"
   },
   "dependencies": {
