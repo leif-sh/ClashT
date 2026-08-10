@@ -340,6 +340,10 @@ button.primary,
     0 0 12px rgb(49 136 255 / 45%);
 }
 
+.sidebar-status-copy {
+  min-width: 0;
+}
+
 .sidebar-status small {
   color: var(--text-muted);
   font-size: 0.66rem;
@@ -353,6 +357,14 @@ button.primary,
   font-weight: 550;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.sidebar-version {
+  display: block;
+  margin-top: 0.28rem;
+  color: var(--text-muted);
+  font-size: 0.62rem;
+  letter-spacing: 0.04em;
 }
 
 .app-main {
@@ -408,27 +420,6 @@ button.primary,
   font-size: 0.62rem;
   font-weight: 720;
   letter-spacing: 0.12em;
-}
-
-.topbar-stage {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  padding: 0.48rem 0.72rem;
-  color: var(--text-secondary);
-  background: color-mix(in srgb, var(--surface-raised) 52%, transparent);
-  font-size: 0.72rem;
-  white-space: nowrap;
-}
-
-.topbar-stage span {
-  width: 0.4rem;
-  height: 0.4rem;
-  border-radius: 50%;
-  background: var(--accent-strong);
-  box-shadow: 0 0 9px var(--accent);
 }
 
 .topbar-title,
@@ -1304,10 +1295,6 @@ button.primary,
     min-height: 72px;
     gap: 1rem;
     padding: 0.75rem 1rem;
-  }
-
-  .topbar-stage {
-    display: none;
   }
 
   .workspace {

@@ -195,9 +195,12 @@ export function AppShell() {
           className={`sidebar-status status-surface-${capture.surfaceState}`}
         >
           <span className="sidebar-status-icon" aria-hidden="true" />
-          <div>
+          <div className="sidebar-status-copy">
             <small>{t(capture.labelKey)}</small>
             <strong>{t(capture.stateKey)}</strong>
+            <span className="sidebar-version">
+              v{version ?? t("common.unknown")}
+            </span>
           </div>
         </div>
       </aside>
@@ -212,9 +215,6 @@ export function AppShell() {
           </div>
           <p data-tauri-drag-region>{t(`${page}.description`)}</p>
           <div className="topbar-actions">
-            <span className="topbar-stage">
-              <span aria-hidden="true" />v{version ?? t("common.unknown")}
-            </span>
             <WindowControls />
           </div>
         </header>
