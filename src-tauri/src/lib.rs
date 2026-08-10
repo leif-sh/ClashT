@@ -28,7 +28,7 @@ use core::CoreManager;
 use desktop::{handle_close_request, setup_tray, show_main_window};
 use diagnostics::DiagnosticExportRegistry;
 use logging::StructuredLogService;
-use monitoring::MonitoringSupervisor;
+use monitoring::{ApplicationResourceMonitor, MonitoringSupervisor};
 use paths::AppPaths;
 use profile::{ProfileScheduler, ProfileService};
 use proxy::{DelayJobRegistry, SelectionRepository};
@@ -107,6 +107,7 @@ pub fn run() {
             app.manage(Mutex::new(DelayJobRegistry::default()));
             app.manage(Mutex::new(core));
             app.manage(MonitoringSupervisor::default());
+            app.manage(Mutex::new(ApplicationResourceMonitor::default()));
             app.manage(DiagnosticExportRegistry::default());
             app.manage(Mutex::new(recovery_history));
             app.manage(StructuredLogService::new(
@@ -214,6 +215,7 @@ pub fn run() {
             commands::window::hide_main,
             commands::window::quit_app,
             commands::monitoring::get_monitoring_status,
+            commands::monitoring::get_application_resource_snapshot,
             commands::monitoring::start_monitoring,
             commands::monitoring::stop_monitoring,
             commands::monitoring::get_traffic_snapshot,

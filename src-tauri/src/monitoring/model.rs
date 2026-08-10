@@ -6,6 +6,13 @@ pub const MAX_CONNECTIONS: usize = 2_000;
 pub const MAX_TRAFFIC_SAMPLES: usize = 600;
 pub const MAX_LOG_ENTRIES: usize = 2_000;
 
+#[derive(Clone, Debug, Serialize)]
+pub struct ApplicationResourceSnapshotDto {
+    pub observed_at: DateTime<Utc>,
+    pub cpu_percent: Option<f64>,
+    pub memory_bytes: u64,
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MonitoringStream {

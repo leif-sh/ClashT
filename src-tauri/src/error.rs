@@ -209,6 +209,8 @@ pub enum AppError {
     SystemProxyCoreUnavailable,
     #[error("monitoring payload is invalid")]
     MonitoringProtocolInvalid,
+    #[error("application resource usage could not be read")]
+    ApplicationResourceReadFailed,
     #[error("monitoring core is unavailable")]
     #[allow(dead_code)]
     MonitoringCoreUnavailable,
@@ -373,6 +375,7 @@ impl From<AppError> for CommandError {
             AppError::SystemProxyOwnershipLost => "system_proxy_ownership_lost",
             AppError::SystemProxyCoreUnavailable => "system_proxy_core_unavailable",
             AppError::MonitoringProtocolInvalid => "monitoring_protocol_invalid",
+            AppError::ApplicationResourceReadFailed => "application_resource_read_failed",
             AppError::MonitoringCoreUnavailable => "monitoring_core_unavailable",
             AppError::MonitoringStreamFailed => "monitoring_stream_failed",
             AppError::MonitoringMessageTooLarge => "monitoring_message_too_large",

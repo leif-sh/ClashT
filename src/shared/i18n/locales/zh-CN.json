@@ -193,6 +193,16 @@
     "profileCount": "共 {{count}} 个 Profile",
     "manageProfiles": "管理 Profile"
   },
+  "resources": {
+    "summary": "clashT 实时资源占用",
+    "cpu": "CPU 占用",
+    "memory": "内存占用",
+    "cpuDescription": "clashT 进程在全部逻辑处理器中的占用",
+    "memoryDescription": "clashT 进程当前工作集",
+    "measuring": "正在测量",
+    "live": "实时",
+    "unavailable": "暂不可用"
+  },
   "proxies": {
     "title": "代理节点",
     "description": "浏览当前 Profile 的策略组与节点，选择节点并执行有界延迟测试。",
@@ -526,9 +536,6 @@
     "total": "会话累计：{{value}}",
     "waiting": "正在等待真实流量采样，不显示虚构数据。",
     "chartLabel": "流量趋势。下载 {{download}}，上传 {{upload}}。",
-    "routeTraffic": "按出口估算流量",
-    "routeUnavailable": "正在等待可分类的连接快照。",
-    "routeEstimate": "数据来自会话内连接计数估算，不等同于供应商账单。",
     "phase": {
       "idle": "空闲",
       "connecting": "连接中",

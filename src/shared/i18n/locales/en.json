@@ -193,6 +193,16 @@
     "profileCount": "{{count}} profiles",
     "manageProfiles": "Manage profiles"
   },
+  "resources": {
+    "summary": "Live clashT resource usage",
+    "cpu": "CPU usage",
+    "memory": "Memory usage",
+    "cpuDescription": "clashT process share across all logical processors",
+    "memoryDescription": "Current clashT process working set",
+    "measuring": "Measuring",
+    "live": "Live",
+    "unavailable": "Unavailable"
+  },
   "proxies": {
     "title": "Proxies",
     "description": "Browse groups and nodes from the active profile, select nodes, and run bounded delay tests.",
@@ -526,9 +536,6 @@
     "total": "Session total: {{value}}",
     "waiting": "Waiting for real traffic samples. No synthetic data is shown.",
     "chartLabel": "Traffic trend. Download {{download}}, upload {{upload}}.",
-    "routeTraffic": "Traffic by route",
-    "routeUnavailable": "Waiting for a classified connection snapshot.",
-    "routeEstimate": "Session estimate from connection counters; it is not provider billing data.",
     "phase": {
       "idle": "Idle",
       "connecting": "Connecting",

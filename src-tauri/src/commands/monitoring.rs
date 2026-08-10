@@ -6,11 +6,22 @@ use crate::{
     core::CoreManager,
     error::{AppError, CommandError},
     monitoring::{
-        CloseAllConfirmationDto, ConnectionSnapshotDto, CoreLogEntryDto, CoreLogLevel,
-        MonitoringStatusDto, MonitoringStream, MonitoringSubscriptionDto, MonitoringSupervisor,
-        TrafficSampleDto,
+        ApplicationResourceMonitor, ApplicationResourceSnapshotDto, CloseAllConfirmationDto,
+        ConnectionSnapshotDto, CoreLogEntryDto, CoreLogLevel, MonitoringStatusDto,
+        MonitoringStream, MonitoringSubscriptionDto, MonitoringSupervisor, TrafficSampleDto,
     },
 };
+
+#[tauri::command]
+pub fn get_application_resource_snapshot(
+    monitor: State<'_, Mutex<ApplicationResourceMonitor>>,
+) -> Result<ApplicationResourceSnapshotDto, CommandError> {
+    monitor
+        .lock()
+        .map_err(|_| AppError::StateUnavailable)?
+        .sample()
+        .map_err(Into::into)
+}
 
 #[tauri::command]
 pub fn get_monitoring_status(

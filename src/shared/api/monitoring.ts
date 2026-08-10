@@ -11,6 +11,11 @@ export interface MonitoringStatus {
   connections: StreamPhase;
   core_logs: StreamPhase;
 }
+export interface ApplicationResourceSnapshot {
+  observed_at: string;
+  cpu_percent: number | null;
+  memory_bytes: number;
+}
 export interface TrafficSample {
   session_id: string;
   sequence: number;
@@ -81,6 +86,8 @@ export interface CoreLogBatch {
 
 export const getMonitoringStatus = () =>
   invoke<MonitoringStatus>("get_monitoring_status");
+export const getApplicationResourceSnapshot = () =>
+  invoke<ApplicationResourceSnapshot>("get_application_resource_snapshot");
 export const startMonitoring = (streams: MonitoringStream[]) =>
   invoke<{ consumer_id: string }>("start_monitoring", { streams });
 export const stopMonitoring = (consumerId: string) =>

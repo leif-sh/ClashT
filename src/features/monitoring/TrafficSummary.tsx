@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import type { RouteTraffic, TrafficSample } from "../../shared/api/monitoring";
+import type { TrafficSample } from "../../shared/api/monitoring";
 import { formatBytes } from "./format";
 
 function points(
@@ -26,12 +26,10 @@ export function TrafficSummary({
   samples,
   connectionCount,
   phase,
-  routeTraffic,
 }: {
   samples: TrafficSample[];
   connectionCount: number;
   phase: string;
-  routeTraffic?: RouteTraffic;
 }) {
   const { t } = useTranslation();
   const latest = samples.at(-1);
@@ -102,43 +100,6 @@ export function TrafficSummary({
           <span className="legend-download">{t("monitoring.download")}</span>
           <span className="legend-upload">{t("monitoring.upload")}</span>
         </div>
-      </article>
-      <article className="panel route-traffic-panel">
-        <div className="panel-heading">
-          <div>
-            <span className="eyebrow">ROUTE ESTIMATE</span>
-            <h2>{t("monitoring.routeTraffic")}</h2>
-          </div>
-        </div>
-        {routeTraffic ? (
-          <div className="route-traffic-grid">
-            {(["proxy", "direct", "reject", "unknown"] as const).map(
-              (decision) => {
-                const bucket = routeTraffic[decision];
-                return (
-                  <div className={`route-traffic-${decision}`} key={decision}>
-                    <span>{t(`connections.route.${decision}`)}</span>
-                    <strong>
-                      {formatBytes(
-                        bucket.upload_bytes_per_second +
-                          bucket.download_bytes_per_second,
-                        true,
-                      )}
-                    </strong>
-                    <small>
-                      ↑ {formatBytes(bucket.upload_bytes_per_second, true)} · ↓{" "}
-                      {formatBytes(bucket.download_bytes_per_second, true)} ·{" "}
-                      {bucket.active_connections}
-                    </small>
-                  </div>
-                );
-              },
-            )}
-          </div>
-        ) : (
-          <p className="monitor-empty">{t("monitoring.routeUnavailable")}</p>
-        )}
-        <p className="route-estimate-note">{t("monitoring.routeEstimate")}</p>
       </article>
     </section>
   );
