@@ -6,6 +6,11 @@
 - `design/clashT主界面设计风格.png` 是视觉基准；提示词与参考图冲突时，以参考图呈现的视觉语言为准。
 - 开始前端工作前先阅读完整设计提示词，完成后按其中的自检清单核对；不要引入与其冲突的通用后台模板风格。
 
+## Rust 后端开发规范
+
+- 所有新增或修改的 Rust 后端代码，包括 `src-tauri`、`src-service` 和 `crates/tun-protocol`，必须遵循 `docs/rust-backend-development-guidelines.md`。
+- 开始 Rust 后端工作前必须完整阅读该规范，并按其中的架构边界、安全、恢复、测试、版本和代码审查要求执行；项目级 skill 入口为 `.agents/skills/rust-backend-development/SKILL.md`。
+
 ## 自动提交
 
 - 当提交包含程序源码、测试代码或构建与自动化脚本修改时，提交前必须读取并执行 `.agents/skills/pre-commit-ci/SKILL.md`；只有完整的本地 CI 等价校验通过后才能创建提交。
