@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { isTauri } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getAppInfo } from "../../shared/api/app";
 import { capturePresentation } from "../network/capturePresentation";
 import { useNetworkStatus } from "../network/useNetworkStatus";
@@ -65,6 +67,52 @@ function NavIcon({ name }: { name: NavigationIcon }) {
         </>
       )}
     </svg>
+  );
+}
+
+function WindowControls() {
+  const { t } = useTranslation();
+
+  return (
+    <div className="window-controls" aria-label={t("windowControls.label")}>
+      <button
+        type="button"
+        aria-label={t("windowControls.minimize")}
+        title={t("windowControls.minimize")}
+        onClick={() => {
+          if (isTauri()) void getCurrentWindow().minimize();
+        }}
+      >
+        <svg aria-hidden="true" viewBox="0 0 16 16">
+          <path d="M3.5 8.5h9" />
+        </svg>
+      </button>
+      <button
+        type="button"
+        aria-label={t("windowControls.maximizeRestore")}
+        title={t("windowControls.maximizeRestore")}
+        onClick={() => {
+          if (isTauri()) void getCurrentWindow().toggleMaximize();
+        }}
+      >
+        <svg aria-hidden="true" viewBox="0 0 16 16">
+          <rect x="3.5" y="3.5" width="9" height="9" rx="0.8" />
+        </svg>
+      </button>
+      <button
+        className="window-control-close"
+        type="button"
+        aria-label={t("windowControls.close")}
+        title={t("windowControls.close")}
+        onClick={() => {
+          if (isTauri()) void getCurrentWindow().close();
+        }}
+      >
+        <svg aria-hidden="true" viewBox="0 0 16 16">
+          <path d="m4 4 8 8M12 4l-8 8" />
+        </svg>
+      </button>
+    </div>
   );
 }
 
@@ -155,17 +203,20 @@ export function AppShell() {
       </aside>
 
       <div className="app-main">
-        <header className="topbar">
-          <div>
+        <header className="topbar" data-tauri-drag-region>
+          <div className="topbar-title" data-tauri-drag-region>
             <p className="topbar-path">
               CLASHT / {page === "notFound" ? "404" : page.toUpperCase()}
             </p>
             <h1>{t(`${page}.title`)}</h1>
           </div>
-          <p>{t(`${page}.description`)}</p>
-          <span className="topbar-stage">
-            <span aria-hidden="true" />v{version ?? t("common.unknown")}
-          </span>
+          <p data-tauri-drag-region>{t(`${page}.description`)}</p>
+          <div className="topbar-actions">
+            <span className="topbar-stage">
+              <span aria-hidden="true" />v{version ?? t("common.unknown")}
+            </span>
+            <WindowControls />
+          </div>
         </header>
 
         <main

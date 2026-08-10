@@ -13,6 +13,7 @@
     "windows": [
       {
         "title": "clashT",
+        "decorations": false,
         "width": 960,
         "height": 680,
         "minWidth": 960,

@@ -537,6 +537,12 @@
     "cancel": "Cancel",
     "never": "Never"
   },
+  "windowControls": {
+    "label": "Window controls",
+    "minimize": "Minimize",
+    "maximizeRestore": "Maximize or restore",
+    "close": "Close"
+  },
   "errors": {
     "tun_service_unavailable": "The privileged TUN service is unavailable. Repair the complete clashT installation.",
     "tun_service_protocol_invalid": "The installed TUN service is incompatible or failed authentication.",

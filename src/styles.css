@@ -364,6 +364,7 @@ button.primary,
 }
 
 .topbar {
+  position: relative;
   display: grid;
   min-height: 82px;
   grid-template-columns: minmax(12rem, auto) minmax(16rem, 1fr) auto;
@@ -371,8 +372,16 @@ button.primary,
   gap: 2rem;
   border-bottom: 1px solid var(--divider);
   padding: 0.9rem clamp(1.3rem, 2.2vw, 2rem);
-  background: color-mix(in srgb, var(--shell) 78%, transparent);
+  background:
+    radial-gradient(circle at 88% 0%, rgb(55 109 194 / 14%), transparent 20rem),
+    linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--shell) 92%, transparent),
+      color-mix(in srgb, var(--surface-raised) 58%, transparent)
+    );
   backdrop-filter: blur(14px);
+  box-shadow: inset 0 1px rgb(255 255 255 / 3%);
+  user-select: none;
 }
 
 .topbar h1,
@@ -420,6 +429,74 @@ button.primary,
   border-radius: 50%;
   background: var(--accent-strong);
   box-shadow: 0 0 9px var(--accent);
+}
+
+.topbar-title,
+.topbar > p {
+  min-width: 0;
+}
+
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.window-controls {
+  display: grid;
+  overflow: hidden;
+  grid-template-columns: repeat(3, 2.55rem);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--surface-raised) 44%, transparent);
+  box-shadow:
+    inset 0 1px rgb(255 255 255 / 4%),
+    0 0 20px rgb(49 136 255 / 7%);
+}
+
+.window-controls button {
+  display: grid;
+  width: 2.55rem;
+  min-height: 2.25rem;
+  place-items: center;
+  border: 0;
+  border-right: 1px solid var(--divider);
+  border-radius: 0;
+  padding: 0;
+  color: var(--text-secondary);
+  background: transparent;
+  box-shadow: none;
+}
+
+.window-controls button:last-child {
+  border-right: 0;
+}
+
+.window-controls button:hover:not(:disabled) {
+  border-color: var(--divider);
+  color: var(--text);
+  background: color-mix(in srgb, var(--surface-hover) 72%, transparent);
+}
+
+.window-controls button:focus-visible {
+  position: relative;
+  z-index: 1;
+  outline-offset: -3px;
+}
+
+.window-controls .window-control-close:hover:not(:disabled) {
+  color: #fff;
+  background: color-mix(in srgb, var(--danger) 68%, var(--surface-raised));
+}
+
+.window-controls svg {
+  width: 0.9rem;
+  height: 0.9rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.35;
 }
 
 .workspace {
@@ -1230,8 +1307,7 @@ button.primary,
   }
 
   .topbar-stage {
-    padding: 0.4rem 0.55rem;
-    font-size: 0.66rem;
+    display: none;
   }
 
   .workspace {

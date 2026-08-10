@@ -537,6 +537,12 @@
     "cancel": "取消",
     "never": "从未"
   },
+  "windowControls": {
+    "label": "窗口控制",
+    "minimize": "最小化",
+    "maximizeRestore": "最大化或还原",
+    "close": "关闭"
+  },
   "errors": {
     "tun_service_unavailable": "特权 TUN 服务不可用，请修复完整 clashT 安装。",
     "tun_service_protocol_invalid": "已安装的 TUN 服务不兼容或认证失败。",
