@@ -1,0 +1,4 @@
+interface:
+  display_name: "Rust Backend Development"
+  short_description: "Develop clashT Rust backend safely and consistently"
+  default_prompt: "Use $rust-backend-development to implement and verify a clashT Rust backend change."
