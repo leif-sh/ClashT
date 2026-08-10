@@ -1,4 +1,4 @@
 interface:
   display_name: "Pre-commit CI"
-  short_description: "Run and repair CI checks before every commit"
-  default_prompt: "Use $pre-commit-ci to validate and repair this repository before committing."
+  short_description: "Run and repair CI before code-change commits"
+  default_prompt: "Use $pre-commit-ci to validate and repair code changes before committing."
