@@ -1111,6 +1111,114 @@ button.primary,
   gap: 1.1rem;
 }
 
+.import-profile-panel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.25rem;
+}
+
+.import-profile-panel h2,
+.import-profile-panel p {
+  margin: 0.25rem 0 0;
+}
+
+.import-profile-panel > div > p:last-child {
+  max-width: 48rem;
+  color: var(--text-secondary);
+  font-size: 0.76rem;
+}
+
+.import-dialog {
+  width: min(46rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 2rem);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-card);
+  padding: 1.25rem;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-card), var(--glow-accent);
+}
+
+.import-dialog::backdrop {
+  background: rgb(1 6 14 / 76%);
+  backdrop-filter: blur(4px);
+}
+
+.import-dialog > .panel-heading {
+  margin-bottom: 1rem;
+}
+
+.import-dialog label,
+.import-preview {
+  display: grid;
+  gap: 0.65rem;
+  color: var(--text-secondary);
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+.import-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.4rem;
+  margin-bottom: 1rem;
+}
+
+.import-tabs button.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.import-drop-zone {
+  width: 100%;
+  min-height: 9rem;
+  border-style: dashed;
+  color: var(--text-secondary);
+}
+
+.import-dialog > .actions,
+.import-preview > .actions {
+  justify-content: flex-end;
+  margin-top: 1rem;
+}
+
+.import-scheme-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-top: 1rem;
+  border-top: 1px solid var(--border);
+  padding-top: 0.8rem;
+  color: var(--text-muted);
+  font-size: 0.72rem;
+}
+
+.import-preview-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  padding: 0.85rem;
+  background: rgb(5 13 24 / 55%);
+}
+
+.import-preview-summary span,
+.import-safety-note {
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  font-weight: 400;
+}
+
+.import-preview .callout input {
+  width: auto;
+  margin: 0 0.5rem 0 0;
+}
+
 .profile-form,
 .profile-edit {
   display: grid;

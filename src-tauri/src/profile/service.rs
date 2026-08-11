@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Utc};
 use tauri::AppHandle;
+use uuid::Uuid;
 
 use crate::{
     error::AppError,
@@ -21,6 +22,7 @@ use crate::{
         subscription::{validate_user_agent, SubscriptionClient},
         switcher::{rollback_runtime, ActiveConfigTransaction, RuntimeConfigController},
         validator::ConfigValidator,
+        ImportCandidate,
     },
 };
 
@@ -59,6 +61,88 @@ impl ProfileService {
 
     pub(crate) fn generated_config_path(&self, id: ProfileId) -> Result<PathBuf, AppError> {
         self.repository.generated_config_path(id)
+    }
+
+    pub(crate) fn read_import_file(&self, path: &Path) -> Result<Vec<u8>, AppError> {
+        self.local_importer.read(path)
+    }
+
+    pub(crate) fn download_import_source(
+        &self,
+        source_url: &str,
+        runtime_dir: &Path,
+    ) -> Result<Vec<u8>, AppError> {
+        self.subscription_client
+            .download(
+                source_url,
+                crate::profile::model::DEFAULT_SUBSCRIPTION_USER_AGENT,
+                runtime_dir,
+            )
+            .map(|download| download.body)
+    }
+
+    pub(crate) fn duplicate_by_config_hash(&self, hash: &str) -> Option<ProfileRecord> {
+        self.repository
+            .list()
+            .into_iter()
+            .find(|profile| profile.config_hash.as_deref() == Some(hash))
+    }
+
+    pub(crate) fn suggest_unique_name(&self, requested: &str) -> String {
+        let names = self
+            .repository
+            .list()
+            .into_iter()
+            .map(|profile| profile.name.to_lowercase())
+            .collect::<std::collections::HashSet<_>>();
+        if !names.contains(&requested.to_lowercase()) {
+            return requested.to_owned();
+        }
+        (2..=999)
+            .map(|index| format!("{requested} ({index})"))
+            .find(|candidate| !names.contains(&candidate.to_lowercase()))
+            .unwrap_or_else(|| format!("Imported {}", Uuid::new_v4().simple()))
+    }
+
+    pub(crate) fn commit_import_candidate(
+        &mut self,
+        app: &AppHandle,
+        candidate: ImportCandidate,
+        name: &str,
+        runtime_dir: &Path,
+        controller_secret: &str,
+        now: DateTime<Utc>,
+    ) -> Result<ProfileRecord, AppError> {
+        let profile = if let Some(source_url) = candidate.source_url.as_deref() {
+            let profile = self.repository.create_subscription(
+                name,
+                source_url,
+                crate::profile::model::DEFAULT_SUBSCRIPTION_USER_AGENT,
+                1440,
+                now,
+            )?;
+            if let Err(error) = self.repository.stage_subscription_source(
+                profile.id,
+                &candidate.source,
+                Default::default(),
+                None,
+                now,
+            ) {
+                let _ = self.repository.delete(profile.id);
+                return Err(error);
+            }
+            profile
+        } else {
+            self.repository
+                .create_local_source(name, &candidate.source, now)?
+        };
+        match self.prepare_candidate(app, profile.id, runtime_dir, controller_secret, now, || {}) {
+            Ok(record) => Ok(record),
+            Err(error) => {
+                let _ = self.repository.delete(profile.id);
+                Err(error)
+            }
+        }
     }
 
     pub(crate) fn due_subscription_ids(&self, now: DateTime<Utc>) -> Vec<ProfileId> {

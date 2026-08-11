@@ -103,6 +103,37 @@
     "httpWarning": "HTTP 订阅未加密，可能暴露订阅凭据。建议使用 HTTPS。",
     "addSubscription": "添加订阅",
     "importLocal": "导入本地 YAML",
+    "import": {
+      "eyebrow": "SAFE IMPORT",
+      "title": "统一导入 Profile",
+      "description": "支持订阅、节点 URI、剪贴板和本地 YAML。所有内容先校验预览，确认后才保存。",
+      "open": "打开导入器",
+      "previewTitle": "确认导入内容",
+      "tabs": {
+        "url": "订阅地址",
+        "text": "节点 / YAML",
+        "clipboard": "剪贴板",
+        "file": "本地文件"
+      },
+      "urlLabel": "HTTPS / HTTP 订阅地址",
+      "textLabel": "代理 URI、Base64 订阅或 YAML",
+      "readClipboard": "读取剪贴板并安全预览",
+      "chooseOrDrop": "选择 YAML，或将文件拖放到此窗口",
+      "preview": "校验并预览",
+      "nodeCount": "{{count}} 个可导入节点 / Provider",
+      "duplicate": "与“{{name}}”内容相同；勾选以明确允许重复导入。",
+      "safetyNote": "保存后不会自动切换 Profile、启动核心、系统代理或 TUN。",
+      "confirm": "确认保存",
+      "schemeStatus": "clasht:// 已注册；clash:// 所有者：{{owner}}",
+      "schemeOwner": {
+        "clasht": "clashT",
+        "other": "其他应用",
+        "unregistered": "未注册"
+      },
+      "claimClashScheme": "接管 clash://",
+      "releaseClashScheme": "释放 clash://",
+      "schemeConflictConfirm": "clash:// 当前属于其他应用。确定要改由 clashT 接管吗？"
+    },
     "saved": "已保存的 Profile",
     "empty": "还没有 Profile。请添加订阅或导入本地 YAML。",
     "active": "当前",
@@ -668,6 +699,7 @@
   "common": {
     "none": "无",
     "working": "处理中…",
+    "close": "关闭",
     "refresh": "刷新状态",
     "enabled": "已启用",
     "disabled": "已关闭",
@@ -709,6 +741,13 @@
     "deleteConfirm": "确定永久删除此远程快照吗？"
   },
   "errors": {
+    "import_input_invalid": "导入内容为空、过大或包含不安全字段。",
+    "import_format_unsupported": "无法识别此订阅、YAML 或代理 URI 格式。",
+    "import_preview_expired": "导入预览已过期或已使用，请重新预览。",
+    "import_duplicate": "检测到相同 Profile；请明确允许重复导入。",
+    "import_candidate_rejected": "mihomo 未通过候选配置校验，未保存任何内容。",
+    "url_scheme_conflict": "该 URL 协议已由其他应用拥有，未覆盖现有设置。",
+    "url_scheme_registration_failed": "无法更新当前用户的 URL 协议注册。",
     "tun_service_unavailable": "特权 TUN 服务不可用，请修复完整 clashT 安装。",
     "tun_service_protocol_invalid": "已安装的 TUN 服务不兼容或认证失败。",
     "tun_service_rejected": "TUN 服务拒绝了此操作。",

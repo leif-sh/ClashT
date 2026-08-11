@@ -150,6 +150,20 @@ pub enum AppError {
     LocalProfileInvalid,
     #[error("profile YAML is invalid")]
     InvalidProfileYaml,
+    #[error("the import input is invalid")]
+    ImportInputInvalid,
+    #[error("the import format is not supported")]
+    ImportFormatUnsupported,
+    #[error("the import preview expired or was already used")]
+    ImportPreviewExpired,
+    #[error("the imported profile already exists")]
+    ImportDuplicate,
+    #[error("mihomo rejected the import candidate")]
+    ImportCandidateRejected,
+    #[error("the URL scheme is owned by another application")]
+    UrlSchemeConflict,
+    #[error("the URL scheme could not be registered")]
+    UrlSchemeRegistrationFailed,
     #[error("mihomo controller is unavailable")]
     #[allow(dead_code)]
     ControllerUnavailable,
@@ -371,6 +385,13 @@ impl From<AppError> for CommandError {
             AppError::SubscriptionEmpty => "subscription_empty",
             AppError::LocalProfileInvalid => "local_profile_invalid",
             AppError::InvalidProfileYaml => "invalid_profile_yaml",
+            AppError::ImportInputInvalid => "import_input_invalid",
+            AppError::ImportFormatUnsupported => "import_format_unsupported",
+            AppError::ImportPreviewExpired => "import_preview_expired",
+            AppError::ImportDuplicate => "import_duplicate",
+            AppError::ImportCandidateRejected => "import_candidate_rejected",
+            AppError::UrlSchemeConflict => "url_scheme_conflict",
+            AppError::UrlSchemeRegistrationFailed => "url_scheme_registration_failed",
             AppError::ControllerUnavailable => "controller_unavailable",
             AppError::ProxyGroupNotFound => "proxy_group_not_found",
             AppError::ProxyNodeNotFound => "proxy_node_not_found",

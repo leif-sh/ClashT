@@ -104,6 +104,25 @@ export interface ProfileOperationFailed {
   detail?: string;
 }
 
+export type ImportSourceKind =
+  "subscription_url" | "clipboard" | "local_file" | "deep_link" | "proxy_uri";
+
+export interface ImportPreview {
+  preview_id: string;
+  expires_at: string;
+  source_kind: ImportSourceKind;
+  suggested_name: string;
+  protocol_counts: Array<{ protocol: string; count: number }>;
+  node_count: number;
+  duplicate: { profile_id: string; profile_name: string } | null;
+  warnings: string[];
+}
+
+export interface UrlSchemeStatus {
+  clasht_owned: boolean;
+  clash_owner: "clasht" | "other" | "unregistered" | "unavailable";
+}
+
 export function listProfiles(): Promise<Profile[]> {
   return invoke<Profile[]>("list_profiles");
 }
@@ -184,6 +203,80 @@ export async function importLocalProfile(
   if (path === null) return null;
   return invoke<Profile>("import_local_profile", {
     input: { name, path },
+  });
+}
+
+export function previewImportText(input: {
+  text: string;
+  source_kind: ImportSourceKind;
+  suggested_name?: string;
+}): Promise<ImportPreview> {
+  return invoke<ImportPreview>("preview_import_text", { input });
+}
+
+export function previewImportFile(
+  path: string,
+  suggested_name?: string,
+): Promise<ImportPreview> {
+  return invoke<ImportPreview>("preview_import_file", {
+    input: { path, suggested_name },
+  });
+}
+
+export function getImportPreview(previewId: string): Promise<ImportPreview> {
+  return invoke<ImportPreview>("get_import_preview", {
+    previewId,
+  });
+}
+
+export function commitImport(input: {
+  preview_id: string;
+  name: string;
+  confirmed: boolean;
+  allow_duplicate: boolean;
+}): Promise<Profile> {
+  return invoke<Profile>("commit_import", { input });
+}
+
+export function discardImportPreview(previewId: string): Promise<void> {
+  return invoke("discard_import_preview", { previewId });
+}
+
+export async function chooseImportFile(): Promise<string | null> {
+  return open({
+    multiple: false,
+    directory: false,
+    filters: [{ name: "YAML", extensions: ["yaml", "yml"] }],
+  });
+}
+
+export function onImportPreviewReady(
+  handler: (previewId: string) => void,
+): Promise<UnlistenFn> {
+  return listen<{ preview_id: string }>("import://preview-ready", (event) =>
+    handler(event.payload.preview_id),
+  );
+}
+
+export function onImportPreviewFailed(
+  handler: (failure: { code: string; message: string }) => void,
+): Promise<UnlistenFn> {
+  return listen<{ code: string; message: string }>(
+    "import://preview-failed",
+    (event) => handler(event.payload),
+  );
+}
+
+export function getUrlSchemeStatus(): Promise<UrlSchemeStatus> {
+  return invoke<UrlSchemeStatus>("get_url_scheme_status");
+}
+
+export function setClashSchemeOwnership(
+  enabled: boolean,
+  confirmed: boolean,
+): Promise<UrlSchemeStatus> {
+  return invoke<UrlSchemeStatus>("set_clash_scheme_ownership", {
+    input: { enabled, confirmed },
   });
 }
 

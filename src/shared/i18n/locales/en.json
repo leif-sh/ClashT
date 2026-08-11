@@ -103,6 +103,37 @@
     "httpWarning": "HTTP subscriptions are not encrypted and may expose credentials. Prefer HTTPS.",
     "addSubscription": "Add subscription",
     "importLocal": "Import local YAML",
+    "import": {
+      "eyebrow": "SAFE IMPORT",
+      "title": "Unified profile import",
+      "description": "Import subscriptions, proxy URIs, clipboard content, or local YAML. Everything is validated and previewed before it is saved.",
+      "open": "Open importer",
+      "previewTitle": "Confirm imported content",
+      "tabs": {
+        "url": "Subscription URL",
+        "text": "Nodes / YAML",
+        "clipboard": "Clipboard",
+        "file": "Local file"
+      },
+      "urlLabel": "HTTPS / HTTP subscription URL",
+      "textLabel": "Proxy URIs, Base64 subscription, or YAML",
+      "readClipboard": "Read clipboard and preview safely",
+      "chooseOrDrop": "Choose YAML or drop a file onto this window",
+      "preview": "Validate and preview",
+      "nodeCount": "{{count}} importable nodes / providers",
+      "duplicate": "This matches “{{name}}”. Check to explicitly allow a duplicate import.",
+      "safetyNote": "Saving will not switch profiles or start the core, system proxy, or TUN.",
+      "confirm": "Confirm and save",
+      "schemeStatus": "clasht:// is registered; clash:// owner: {{owner}}",
+      "schemeOwner": {
+        "clasht": "clashT",
+        "other": "another app",
+        "unregistered": "unregistered"
+      },
+      "claimClashScheme": "Claim clash://",
+      "releaseClashScheme": "Release clash://",
+      "schemeConflictConfirm": "Another application owns clash://. Replace it with clashT?"
+    },
     "saved": "Saved profiles",
     "empty": "No profiles yet. Add a subscription or import local YAML.",
     "active": "Active",
@@ -668,6 +699,7 @@
   "common": {
     "none": "None",
     "working": "Working…",
+    "close": "Close",
     "refresh": "Refresh status",
     "enabled": "Enabled",
     "disabled": "Disabled",
@@ -709,6 +741,13 @@
     "deleteConfirm": "Permanently delete this remote snapshot?"
   },
   "errors": {
+    "import_input_invalid": "The import is empty, too large, or contains unsafe fields.",
+    "import_format_unsupported": "This subscription, YAML, or proxy URI format is not supported.",
+    "import_preview_expired": "The import preview expired or was already used. Preview it again.",
+    "import_duplicate": "An identical profile exists. Explicitly allow a duplicate import to continue.",
+    "import_candidate_rejected": "Mihomo rejected the candidate configuration. Nothing was saved.",
+    "url_scheme_conflict": "Another application owns this URL scheme. Its settings were not overwritten.",
+    "url_scheme_registration_failed": "The current-user URL scheme registration could not be updated.",
     "tun_service_unavailable": "The privileged TUN service is unavailable. Repair the complete clashT installation.",
     "tun_service_protocol_invalid": "The installed TUN service is incompatible or failed authentication.",
     "tun_service_rejected": "The TUN service rejected this operation.",

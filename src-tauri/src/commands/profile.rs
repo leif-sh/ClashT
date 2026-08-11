@@ -55,7 +55,7 @@ pub struct ProfileDto {
 }
 
 impl ProfileDto {
-    fn from_record(record: ProfileRecord, active_id: Option<ProfileId>) -> Self {
+    pub(crate) fn from_record(record: ProfileRecord, active_id: Option<ProfileId>) -> Self {
         Self {
             id: record.id.to_string(),
             name: record.name,
@@ -877,7 +877,7 @@ fn emit_progress(
     .map_err(|_| AppError::StateUnavailable)
 }
 
-fn emit_list_changed(app: &AppHandle) -> Result<(), AppError> {
+pub(crate) fn emit_list_changed(app: &AppHandle) -> Result<(), AppError> {
     app.emit(LIST_CHANGED, ())
         .map_err(|_| AppError::StateUnavailable)
 }

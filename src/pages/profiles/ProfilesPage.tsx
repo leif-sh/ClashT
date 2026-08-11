@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { ProfileForm } from "../../features/profiles/ProfileForm";
+import { ImportDialog } from "../../features/profiles/ImportDialog";
 import { CompositeProfileDialog } from "../../features/profiles/CompositeProfileDialog";
 import { ProfileList } from "../../features/profiles/ProfileList";
 import { useProfiles } from "../../features/profiles/useProfiles";
@@ -24,11 +24,7 @@ export function ProfilesPage() {
         </p>
       )}
 
-      <ProfileForm
-        busy={busyImport}
-        onCreate={profiles.create}
-        onImport={profiles.importLocal}
-      />
+      <ImportDialog busy={busyImport} onImported={profiles.reload} />
 
       <section className="panel composite-profile-panel">
         <CompositeProfileDialog

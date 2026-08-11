@@ -29,10 +29,11 @@ use commands::core::{run_from_app, CoreOperation};
 use core::CoreManager;
 use desktop::{handle_close_request, setup_tray, show_main_window};
 use diagnostics::DiagnosticExportRegistry;
+use error::{AppError, CommandError};
 use logging::StructuredLogService;
 use monitoring::{ApplicationResourceMonitor, MonitoringSupervisor};
 use paths::AppPaths;
-use profile::{ProfileScheduler, ProfileService};
+use profile::{ensure_clasht_scheme, ImportPreviewRegistry, ProfileScheduler, ProfileService};
 use proxy::{DelayJobRegistry, SelectionRepository};
 use recovery::RecoveryHistoryRepository;
 use routing_overrides::RoutingOverrideRepository;
@@ -48,8 +49,9 @@ use tun::{CaptureMode, TunOrchestrator, TunSettingsRepository};
 
 pub fn run() {
     let application = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+        .plugin(tauri_plugin_single_instance::init(|app, args, _| {
             let _ = show_main_window(app);
+            commands::import::handle_deep_link_args(app, args);
         }))
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
@@ -100,6 +102,7 @@ pub fn run() {
             app.manage(secret);
             app.manage(Mutex::new(settings));
             app.manage(Mutex::new(profiles));
+            app.manage(Mutex::new(ImportPreviewRegistry::default()));
             app.manage(Mutex::new(network_settings));
             app.manage(Mutex::new(tun_settings));
             app.manage(Mutex::new(TunOrchestrator::default()));
@@ -122,6 +125,23 @@ pub fn run() {
                 "ready",
                 None,
                 None,
+            );
+            match std::env::current_exe()
+                .map_err(|error| AppError::PathUnavailable(error.to_string()))
+                .and_then(|executable| ensure_clasht_scheme(&executable))
+            {
+                Ok(()) => {}
+                Err(error) => app.state::<StructuredLogService>().write(
+                    "warn",
+                    "url_scheme_registration",
+                    CommandError::from(error).code,
+                    None,
+                    None,
+                ),
+            }
+            commands::import::handle_deep_link_args(
+                app.handle(),
+                std::env::args().skip(1).collect(),
             );
             app.manage(SystemProxyReconciler::start(
                 app.handle().clone(),
@@ -231,6 +251,13 @@ pub fn run() {
             commands::profile::delete_profile,
             commands::profile::refresh_profile,
             commands::profile::switch_profile,
+            commands::import::preview_import_text,
+            commands::import::preview_import_file,
+            commands::import::get_import_preview,
+            commands::import::commit_import,
+            commands::import::discard_import_preview,
+            commands::import::get_url_scheme_status,
+            commands::import::set_clash_scheme_ownership,
             commands::window::show_main,
             commands::window::hide_main,
             commands::window::quit_app,
@@ -257,6 +284,9 @@ pub fn run() {
 
     application.run(|app, event| {
         if let tauri::RunEvent::ExitRequested { code, api, .. } = event {
+            if let Ok(mut previews) = app.state::<Mutex<ImportPreviewRegistry>>().lock() {
+                previews.clear();
+            }
             handle_exit_requested(app, code, &api);
         } else if matches!(event, tauri::RunEvent::Resumed) {
             let app = app.clone();

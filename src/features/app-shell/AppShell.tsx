@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import { NavLink, Outlet, useLocation } from "react-router-dom";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getAppInfo } from "../../shared/api/app";
+import { onImportPreviewReady } from "../../shared/api/profiles";
 import { capturePresentation } from "../network/capturePresentation";
 import { useNetworkStatus } from "../network/useNetworkStatus";
 import { useTunStatus } from "../tun/useTunStatus";
@@ -140,6 +141,7 @@ export function AppShell() {
   const [version, setVersion] = useState<string>();
   const updateLocked = ["preparing", "installing"].includes(updateState.status);
   const { pathname } = useLocation();
+  const navigate = useNavigate();
   const page: PageKey = pathname.startsWith("/profiles")
     ? "profiles"
     : pathname.startsWith("/proxies")
@@ -167,6 +169,23 @@ export function AppShell() {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    void onImportPreviewReady((previewId) => {
+      if (disposed) return;
+      sessionStorage.setItem("clasht.importPreviewId", previewId);
+      navigate("/profiles");
+    }).then((listener) => {
+      if (disposed) listener();
+      else unlisten = listener;
+    });
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [navigate]);
 
   return (
     <div className="app-shell">

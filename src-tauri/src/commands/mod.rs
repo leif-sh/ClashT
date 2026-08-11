@@ -2,6 +2,7 @@ pub mod app;
 pub mod backup;
 pub mod core;
 pub mod diagnostics;
+pub mod import;
 pub mod monitoring;
 pub mod network;
 pub mod profile;

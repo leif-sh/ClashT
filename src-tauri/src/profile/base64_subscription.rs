@@ -16,6 +16,10 @@ pub(crate) fn normalize_subscription_payload(body: &[u8]) -> Result<Vec<u8>, &'s
         return Ok(body.to_vec());
     }
 
+    if let Ok(converted) = convert_uri_list(body) {
+        return Ok(converted);
+    }
+
     let decoded = decode_base64(body).ok_or("response is neither Mihomo YAML nor Base64")?;
     if decoded.is_empty() || decoded.len() as u64 > MAX_SUBSCRIPTION_BYTES {
         return Err("decoded Base64 subscription is empty or too large");
@@ -92,9 +96,102 @@ fn parse_proxy_uri(line: &str, index: usize) -> Option<Mapping> {
         parse_url_proxy(line, "trojan", index)
     } else if line.starts_with("hysteria2://") || line.starts_with("hy2://") {
         parse_hysteria2(line, index)
+    } else if line.starts_with("tuic://") {
+        parse_tuic(line, index)
+    } else if line.starts_with("socks5://") || line.starts_with("socks://") {
+        parse_userinfo_proxy(line, "socks5", index)
+    } else if line.starts_with("http://") || line.starts_with("https://") {
+        parse_userinfo_proxy(line, "http", index)
     } else {
         None
     }
+}
+
+fn parse_tuic(line: &str, index: usize) -> Option<Mapping> {
+    let url = Url::parse(line).ok()?;
+    let uuid = percent_decode(url.username())?;
+    let password = percent_decode(url.password()?)?;
+    if uuid.is_empty()
+        || password.is_empty()
+        || !query_allowed(
+            &url,
+            &[
+                "congestion_control",
+                "udp_relay_mode",
+                "sni",
+                "alpn",
+                "allow_insecure",
+            ],
+        )
+    {
+        return None;
+    }
+    let query = url.query_pairs().into_owned().collect::<HashMap<_, _>>();
+    let mut proxy = Mapping::new();
+    insert(&mut proxy, "name", text(fragment_name(&url, "tuic", index)));
+    insert(&mut proxy, "type", text("tuic"));
+    insert(&mut proxy, "server", text(url.host_str()?.to_owned()));
+    insert(&mut proxy, "port", number(url.port()?));
+    insert(&mut proxy, "uuid", text(uuid));
+    insert(&mut proxy, "password", text(password));
+    copy_query(
+        &query,
+        &mut proxy,
+        "congestion_control",
+        "congestion-controller",
+    );
+    copy_query(&query, &mut proxy, "udp_relay_mode", "udp-relay-mode");
+    copy_query(&query, &mut proxy, "sni", "sni");
+    if query
+        .get("allow_insecure")
+        .is_some_and(|value| value == "1" || value.eq_ignore_ascii_case("true"))
+    {
+        insert(&mut proxy, "skip-cert-verify", Value::Bool(true));
+    }
+    Some(proxy)
+}
+
+fn parse_userinfo_proxy(line: &str, protocol: &str, index: usize) -> Option<Mapping> {
+    let url = Url::parse(line).ok()?;
+    if !query_allowed(&url, &["tls", "sni", "skip-cert-verify"]) {
+        return None;
+    }
+    let username = percent_decode(url.username())?;
+    let password = url.password().and_then(percent_decode);
+    if username.is_empty() && password.is_some() {
+        return None;
+    }
+    let mut proxy = Mapping::new();
+    insert(
+        &mut proxy,
+        "name",
+        text(fragment_name(&url, protocol, index)),
+    );
+    insert(&mut proxy, "type", text(protocol));
+    insert(&mut proxy, "server", text(url.host_str()?.to_owned()));
+    insert(&mut proxy, "port", number(url.port()?));
+    if !username.is_empty() {
+        insert(&mut proxy, "username", text(username));
+    }
+    if let Some(password) = password.filter(|value| !value.is_empty()) {
+        insert(&mut proxy, "password", text(password));
+    }
+    if line.starts_with("https://") {
+        insert(&mut proxy, "tls", Value::Bool(true));
+    }
+    Some(proxy)
+}
+
+fn query_allowed(url: &Url, allowed: &[&str]) -> bool {
+    url.query_pairs()
+        .all(|(key, _)| allowed.contains(&key.as_ref()))
+}
+
+fn fragment_name(url: &Url, protocol: &str, index: usize) -> String {
+    url.fragment()
+        .and_then(percent_decode)
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| format!("{protocol}-{index}"))
 }
 
 fn parse_ss(line: &str, index: usize) -> Option<Mapping> {
@@ -569,7 +666,7 @@ mod tests {
             normalize_subscription_payload(b"<html>not a subscription</html>"),
             Err("response is neither Mihomo YAML nor Base64")
         );
-        let encoded = STANDARD.encode("socks5://user:pass@example.com:1080");
+        let encoded = STANDARD.encode("unknown://user:pass@example.com:1080");
         assert_eq!(
             normalize_subscription_payload(encoded.as_bytes()),
             Err("decoded Base64 subscription contains an unsupported proxy URI")
@@ -604,5 +701,37 @@ mod tests {
         assert_eq!(proxies[0]["obfs-password"], text("mask"));
         assert_eq!(proxies[0]["skip-cert-verify"], Value::Bool(true));
         assert_eq!(proxies[1]["type"], text("vless"));
+    }
+
+    #[test]
+    fn converts_tuic_socks5_and_authenticated_http_uris() {
+        let lines = "tuic://00000000-0000-0000-0000-000000000003:secret@tuic.example.com:443?sni=tuic.example.com&allow_insecure=true#TUIC\nsocks5://user:pass@socks.example.com:1080#SOCKS\nhttps://user:pass@http.example.com:8443#HTTP";
+        let normalized = normalize_subscription_payload(lines.as_bytes()).unwrap();
+        let document: Value = serde_yaml_ng::from_slice(&normalized).unwrap();
+        let proxies = document["proxies"].as_sequence().unwrap();
+
+        assert_eq!(proxies.len(), 3);
+        assert_eq!(proxies[0]["type"], text("tuic"));
+        assert_eq!(
+            proxies[0]["uuid"],
+            text("00000000-0000-0000-0000-000000000003")
+        );
+        assert_eq!(proxies[0]["skip-cert-verify"], Value::Bool(true));
+        assert_eq!(proxies[1]["type"], text("socks5"));
+        assert_eq!(proxies[1]["username"], text("user"));
+        assert_eq!(proxies[2]["type"], text("http"));
+        assert_eq!(proxies[2]["tls"], Value::Bool(true));
+    }
+
+    #[test]
+    fn rejects_unknown_query_fields_for_new_uri_protocols() {
+        assert!(normalize_subscription_payload(
+            b"tuic://id:secret@example.com:443?unexpected=value"
+        )
+        .is_err());
+        assert!(normalize_subscription_payload(
+            b"socks5://user:pass@example.com:1080?unexpected=value"
+        )
+        .is_err());
     }
 }
