@@ -1,4 +1,5 @@
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
     sync::Mutex,
 };
@@ -6,6 +7,7 @@ use std::{
 use clasht_tun_protocol::{ServicePhase, ServiceStatus, PROTOCOL_VERSION};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
+use uuid::Uuid;
 
 use crate::{
     app_update::{ensure_mutations_allowed, UpdateInstallGuard},
@@ -20,8 +22,9 @@ use crate::{
     security::ControllerSecret,
     system_proxy::{emit_status, SystemProxyService},
     tun::{
-        CaptureMode, RuntimeSnapshot, TunOrchestrator, TunSettings, TunSettingsRepository,
-        TunTransitionBackend, TunTransitionStatus,
+        normalize_exclusions, CaptureMode, ProcessDirectRule, ProcessMatcherKind, RuntimeSnapshot,
+        TunOrchestrator, TunSettings, TunSettingsRepository, TunTransitionBackend,
+        TunTransitionPhase, TunTransitionStatus,
     },
 };
 
@@ -62,6 +65,9 @@ pub struct TunStatusDto {
     pub(crate) last_healthy_at: Option<String>,
     pub(crate) recovery_attempts: u8,
     pub(crate) routing_assets_version: Option<String>,
+    pub(crate) exclusion_revision: u64,
+    pub(crate) exclusion_cidr_count: usize,
+    pub(crate) direct_process_count: usize,
 }
 
 #[derive(Debug, Deserialize)]
@@ -69,6 +75,258 @@ pub struct EnableTunInput {
     confirmed: bool,
     fallback_to_system_proxy: bool,
     strict_route: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct TunExclusionSettingsDto {
+    revision: u64,
+    active_in_tun: bool,
+    route_exclude_cidrs: Vec<String>,
+    process_direct_rules: Vec<ProcessDirectRuleDto>,
+    warnings: Vec<&'static str>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ProcessDirectRuleDto {
+    id: String,
+    enabled: bool,
+    kind: ProcessMatcherKind,
+    display_value: String,
+    revealed: bool,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct ApplyTunExclusionsInput {
+    revision: u64,
+    route_exclude_cidrs: Vec<String>,
+    process_direct_rules: Vec<ProcessDirectRuleInput>,
+    confirmed: bool,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct ProcessDirectRuleInput {
+    id: Uuid,
+    enabled: bool,
+    kind: ProcessMatcherKind,
+    value: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct RevealedProcessRuleDto {
+    id: String,
+    value: String,
+}
+
+#[tauri::command]
+pub fn get_tun_exclusions(
+    repository: tauri::State<'_, Mutex<TunSettingsRepository>>,
+) -> Result<TunExclusionSettingsDto, CommandError> {
+    let settings = repository
+        .lock()
+        .map_err(|_| AppError::StateUnavailable)?
+        .get();
+    Ok(exclusion_dto(&settings, Vec::new()))
+}
+
+#[tauri::command]
+pub fn preview_tun_exclusions(
+    input: ApplyTunExclusionsInput,
+    repository: tauri::State<'_, Mutex<TunSettingsRepository>>,
+) -> Result<TunExclusionSettingsDto, CommandError> {
+    let old = repository
+        .lock()
+        .map_err(|_| AppError::StateUnavailable)?
+        .get();
+    if old.exclusion_revision != input.revision {
+        return Err(AppError::TunExclusionConflict.into());
+    }
+    let normalized = resolve_exclusions(&old, &input)?;
+    let mut preview = old;
+    preview.route_exclude_cidrs = normalized.cidrs;
+    preview.process_direct_rules = normalized.process_rules;
+    Ok(exclusion_dto(&preview, normalized.warnings))
+}
+
+#[tauri::command]
+pub fn reveal_tun_process_rule(
+    id: Uuid,
+    repository: tauri::State<'_, Mutex<TunSettingsRepository>>,
+) -> Result<RevealedProcessRuleDto, CommandError> {
+    let settings = repository
+        .lock()
+        .map_err(|_| AppError::StateUnavailable)?
+        .get();
+    let rule = settings
+        .process_direct_rules
+        .iter()
+        .find(|rule| rule.id == id)
+        .ok_or(AppError::TunProcessRuleInvalid)?;
+    Ok(RevealedProcessRuleDto {
+        id: id.to_string(),
+        value: rule.value.clone(),
+    })
+}
+
+#[tauri::command]
+pub async fn apply_tun_exclusions(
+    app: AppHandle,
+    input: ApplyTunExclusionsInput,
+) -> Result<TunExclusionSettingsDto, CommandError> {
+    ensure_mutations_allowed(&app)?;
+    if !input.confirmed && !input.route_exclude_cidrs.is_empty() {
+        return Err(AppError::TunConfirmationRequired.into());
+    }
+    tauri::async_runtime::spawn_blocking(move || apply_tun_exclusions_from_app(&app, input))
+        .await
+        .map_err(|_| CommandError::from(AppError::StateUnavailable))?
+        .map_err(CommandError::from)
+}
+
+fn apply_tun_exclusions_from_app(
+    app: &AppHandle,
+    input: ApplyTunExclusionsInput,
+) -> Result<TunExclusionSettingsDto, AppError> {
+    let coordinator = app.state::<Mutex<RuntimeCoordinator>>();
+    let _coordinator = coordinator.lock().map_err(|_| AppError::StateUnavailable)?;
+    let repository = app.state::<Mutex<TunSettingsRepository>>();
+    let old = repository
+        .lock()
+        .map_err(|_| AppError::StateUnavailable)?
+        .get();
+    if old.exclusion_revision != input.revision {
+        return Err(AppError::TunExclusionConflict);
+    }
+    let normalized = resolve_exclusions(&old, &input)?;
+    let mut requested = old.clone();
+    requested.exclusion_revision = old.exclusion_revision.saturating_add(1);
+    requested.route_exclude_cidrs = normalized.cidrs;
+    requested.process_direct_rules = normalized.process_rules;
+
+    let transition = app
+        .state::<Mutex<TunOrchestrator>>()
+        .lock()
+        .map_err(|_| AppError::StateUnavailable)?
+        .status();
+    match transition.phase {
+        TunTransitionPhase::Disabled => {
+            let saved = repository
+                .lock()
+                .map_err(|_| AppError::StateUnavailable)?
+                .update(requested)?;
+            let _ = app.emit(STATUS_CHANGED, ());
+            return Ok(exclusion_dto(&saved, normalized.warnings));
+        }
+        TunTransitionPhase::Enabled => {}
+        _ => return Err(AppError::TunTransitionInProgress),
+    }
+
+    let mut backend = AppTunBackend::new(app, None)?;
+    backend.requested = requested.clone();
+    backend.prepare_tun_candidate()?;
+    app.state::<Mutex<CoreManager>>()
+        .lock()
+        .map_err(|_| AppError::StateUnavailable)?
+        .test_config(app, &backend.tun_candidate)?;
+    let active_path = app.state::<AppPaths>().active_config_file();
+    let previous_active = std::fs::read(&active_path)?;
+
+    repository
+        .lock()
+        .map_err(|_| AppError::StateUnavailable)?
+        .update(requested.clone())?;
+    let applied = backend.activate_tun_config().and_then(|()| {
+        app.state::<Mutex<CoreManager>>()
+            .lock()
+            .map_err(|_| AppError::StateUnavailable)?
+            .reload_active_config()
+    });
+    if applied.is_err() {
+        let settings_rolled_back = repository
+            .lock()
+            .map_err(|_| AppError::StateUnavailable)?
+            .update(old)
+            .is_ok();
+        let runtime_rolled_back = atomic_write(&active_path, &previous_active)
+            .and_then(|()| {
+                app.state::<Mutex<CoreManager>>()
+                    .lock()
+                    .map_err(|_| AppError::StateUnavailable)?
+                    .reload_active_config()
+            })
+            .is_ok();
+        if !settings_rolled_back || !runtime_rolled_back {
+            app.state::<Mutex<TunOrchestrator>>()
+                .lock()
+                .map_err(|_| AppError::StateUnavailable)?
+                .mark_runtime_recovery_required();
+            let _ = app.emit(STATUS_CHANGED, ());
+            return Err(AppError::TunExclusionRecoveryRequired);
+        }
+        return Err(AppError::TunExclusionReloadFailed);
+    }
+    let _ = app.emit(STATUS_CHANGED, ());
+    Ok(exclusion_dto(&requested, normalized.warnings))
+}
+
+fn resolve_exclusions(
+    old: &TunSettings,
+    input: &ApplyTunExclusionsInput,
+) -> Result<crate::tun::NormalizedExclusions, AppError> {
+    let rules_by_id = old
+        .process_direct_rules
+        .iter()
+        .map(|rule| (rule.id, rule))
+        .collect::<HashMap<_, _>>();
+    let requested_rules = input
+        .process_direct_rules
+        .iter()
+        .map(|rule| {
+            let value = match &rule.value {
+                Some(value) => value.clone(),
+                None => rules_by_id
+                    .get(&rule.id)
+                    .filter(|existing| existing.kind == rule.kind)
+                    .map(|existing| existing.value.clone())
+                    .ok_or(AppError::TunProcessRuleInvalid)?,
+            };
+            Ok(ProcessDirectRule {
+                id: rule.id,
+                enabled: rule.enabled,
+                kind: rule.kind,
+                value,
+            })
+        })
+        .collect::<Result<Vec<_>, AppError>>()?;
+    normalize_exclusions(&input.route_exclude_cidrs, &requested_rules)
+}
+
+fn exclusion_dto(settings: &TunSettings, warnings: Vec<&'static str>) -> TunExclusionSettingsDto {
+    TunExclusionSettingsDto {
+        revision: settings.exclusion_revision,
+        active_in_tun: settings.capture_mode == CaptureMode::Tun,
+        route_exclude_cidrs: settings.route_exclude_cidrs.clone(),
+        process_direct_rules: settings
+            .process_direct_rules
+            .iter()
+            .map(|rule| ProcessDirectRuleDto {
+                id: rule.id.to_string(),
+                enabled: rule.enabled,
+                kind: rule.kind,
+                display_value: mask_process_value(rule.kind, &rule.value),
+                revealed: rule.kind == ProcessMatcherKind::Name,
+            })
+            .collect(),
+        warnings,
+    }
+}
+
+fn mask_process_value(kind: ProcessMatcherKind, value: &str) -> String {
+    if kind == ProcessMatcherKind::Name {
+        return value.to_owned();
+    }
+    let name = value.rsplit(['\\', '/']).next().unwrap_or("application");
+    let drive = value.get(..2).unwrap_or("");
+    format!("{drive}\\…\\{name}")
 }
 
 #[tauri::command]
@@ -186,6 +444,9 @@ pub(crate) fn tun_status_dto(
                 crate::tun::TunTransitionPhase::Disabled => TunUiPhase::Disabled,
             }
         };
+    let exclusion_revision = settings.exclusion_revision;
+    let exclusion_cidr_count = settings.route_exclude_cidrs.len();
+    let direct_process_count = settings.process_direct_rules.len();
     TunStatusDto {
         component: if routing_assets_version.is_some() {
             component
@@ -201,6 +462,9 @@ pub(crate) fn tun_status_dto(
         last_healthy_at: None,
         recovery_attempts,
         routing_assets_version,
+        exclusion_revision,
+        exclusion_cidr_count,
+        direct_process_count,
     }
 }
 
@@ -317,6 +581,14 @@ pub(crate) fn restore_persisted_tun_from_app(
         fallback_to_system_proxy: settings.fallback_to_system_proxy,
     };
     let result = (|| {
+        let mut backend = AppTunBackend::new(app, None)?;
+        backend.requested = settings.clone();
+        backend.prepare_tun_candidate()?;
+        app.state::<Mutex<CoreManager>>()
+            .lock()
+            .map_err(|_| AppError::StateUnavailable)?
+            .test_config(app, &backend.tun_candidate)?;
+        backend.activate_tun_config()?;
         let core = app.state::<Mutex<CoreManager>>();
         let mut core = core.lock().map_err(|_| AppError::StateUnavailable)?;
         let adopted = core.adopt_or_prepare_service_owner()?;

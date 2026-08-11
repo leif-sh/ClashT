@@ -535,13 +535,14 @@ dependencies = [
 
 [[package]]
 name = "clasht"
-version = "0.1.0-7"
+version = "0.1.0-8"
 dependencies = [
  "argon2",
  "base64 0.22.1",
  "chrono",
  "clasht-tun-protocol",
  "getrandom 0.4.2",
+ "ipnet",
  "minisign-verify",
  "percent-encoding",
  "regex",

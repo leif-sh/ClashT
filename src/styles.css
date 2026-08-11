@@ -226,6 +226,74 @@ button:focus-visible,
   color: var(--text-secondary);
 }
 
+.tun-exclusion-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.8rem;
+}
+
+.tun-exclusion-block {
+  display: grid;
+  align-content: start;
+  gap: 0.7rem;
+  padding: 0.9rem;
+  border: 1px solid var(--divider);
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--surface-raised) 48%, transparent);
+}
+
+.tun-exclusion-block h3,
+.tun-exclusion-block p {
+  margin: 0;
+}
+.tun-exclusion-block p,
+.tun-exclusion-note {
+  color: var(--text-secondary);
+  font-size: 0.82rem;
+}
+.tun-exclusion-block textarea {
+  width: 100%;
+  margin-top: 0.35rem;
+  resize: vertical;
+}
+.tun-preset-row,
+.tun-process-add,
+.tun-process-rule {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.tun-process-add input {
+  flex: 1 1 10rem;
+}
+.tun-process-list {
+  display: grid;
+  gap: 0.45rem;
+}
+.tun-process-rule {
+  min-width: 0;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--divider);
+  border-radius: var(--radius-control);
+}
+.tun-process-rule code {
+  flex: 1 1 8rem;
+  overflow: hidden;
+  color: var(--text-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tun-exclusion-note {
+  margin: 0;
+}
+
+@media (max-width: 800px) {
+  .tun-exclusion-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .routing-list {
   display: grid;
   gap: 0.75rem;

@@ -203,6 +203,18 @@ pub enum AppError {
     InvalidNetworkSettings,
     #[error("TUN settings are invalid")]
     InvalidTunSettings,
+    #[error("TUN exclusion CIDRs are invalid or exceed the limit")]
+    TunExclusionInvalid,
+    #[error("TUN exclusion conflicts with another entry")]
+    TunExclusionConflict,
+    #[error("TUN exclusion overlaps a reserved managed network")]
+    TunExclusionReserved,
+    #[error("TUN process direct rule is invalid")]
+    TunProcessRuleInvalid,
+    #[error("the running TUN configuration could not be reloaded")]
+    TunExclusionReloadFailed,
+    #[error("TUN exclusion rollback failed and recovery is required")]
+    TunExclusionRecoveryRequired,
     #[error("enabling LAN access requires explicit confirmation")]
     LanConfirmationRequired,
     #[error("enabling experimental TUN requires explicit confirmation")]
@@ -408,6 +420,12 @@ impl From<AppError> for CommandError {
             AppError::DnsServerTestFailed => "dns_server_test_failed",
             AppError::InvalidNetworkSettings => "invalid_network_settings",
             AppError::InvalidTunSettings => "invalid_tun_settings",
+            AppError::TunExclusionInvalid => "tun_exclusion_invalid",
+            AppError::TunExclusionConflict => "tun_exclusion_conflict",
+            AppError::TunExclusionReserved => "tun_exclusion_reserved",
+            AppError::TunProcessRuleInvalid => "tun_process_rule_invalid",
+            AppError::TunExclusionReloadFailed => "tun_exclusion_reload_failed",
+            AppError::TunExclusionRecoveryRequired => "tun_exclusion_recovery_required",
             AppError::LanConfirmationRequired => "lan_confirmation_required",
             AppError::TunConfirmationRequired => "tun_confirmation_required",
             AppError::CoreNotRunning => "core_not_running",

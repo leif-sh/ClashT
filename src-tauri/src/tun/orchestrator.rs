@@ -94,6 +94,10 @@ impl TunOrchestrator {
         self.require_recovery(true);
     }
 
+    pub(crate) fn mark_runtime_recovery_required(&mut self) {
+        self.require_recovery(true);
+    }
+
     pub(crate) fn repair(
         &mut self,
         backend: &mut impl TunTransitionBackend,

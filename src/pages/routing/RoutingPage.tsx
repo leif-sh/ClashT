@@ -19,6 +19,7 @@ import {
 } from "../../shared/api/routingOverrides";
 import { SwitchControl } from "../../shared/ui/SwitchControl";
 import { DnsSettingsPanel } from "../../features/network/DnsSettingsPanel";
+import { TunExclusionsPanel } from "../../features/tun/TunExclusionsPanel";
 
 type BusyState = "loading" | "idle" | "validating" | "saving" | "rollback";
 
@@ -237,6 +238,8 @@ export function RoutingPage() {
       </div>
 
       <DnsSettingsPanel />
+
+      <TunExclusionsPanel />
 
       <section className="panel routing-section">
         <div className="panel-heading">

@@ -15,8 +15,11 @@ impl TunSettingsRepository {
     pub(crate) fn load(path: PathBuf) -> Result<Self, AppError> {
         recover_interrupted_write(&path)?;
         let settings = match fs::read(&path) {
-            Ok(bytes) => match serde_json::from_slice::<TunSettings>(&bytes) {
-                Ok(settings) if settings.validate() => settings,
+            Ok(bytes) => match serde_json::from_slice::<TunSettings>(&bytes)
+                .ok()
+                .and_then(TunSettings::migrate)
+            {
+                Some(settings) if settings.validate() => settings,
                 _ => {
                     backup_corrupt_file(&path)?;
                     TunSettings::default()

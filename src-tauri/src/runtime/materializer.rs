@@ -106,7 +106,7 @@ impl RuntimeMaterializer {
             insert(root, "geo-auto-update", Value::Bool(false));
         }
         let user_rules = materialize_overrides(root, overrides)?;
-        materialize_routing_rules(root, settings, user_rules)?;
+        materialize_routing_rules(root, settings, tun_settings, user_rules)?;
 
         let bytes = serde_yaml_ng::to_string(&document)
             .map_err(|_| AppError::InvalidRuntimeConfig)?
@@ -143,6 +143,20 @@ fn materialize_tun(settings: &TunSettings) -> Mapping {
         insert(&mut tun, "auto-route", Value::Bool(true));
         insert(&mut tun, "auto-detect-interface", Value::Bool(true));
         insert(&mut tun, "strict-route", Value::Bool(settings.strict_route));
+        if !settings.route_exclude_cidrs.is_empty() {
+            insert(
+                &mut tun,
+                "route-exclude-address",
+                Value::Sequence(
+                    settings
+                        .route_exclude_cidrs
+                        .iter()
+                        .cloned()
+                        .map(Value::String)
+                        .collect(),
+                ),
+            );
+        }
         insert(
             &mut tun,
             "dns-hijack",
@@ -316,18 +330,40 @@ fn fake_ip_filter_sequence(custom: &[String]) -> Value {
 fn materialize_routing_rules(
     root: &mut Mapping,
     settings: &NetworkSettings,
+    tun_settings: &TunSettings,
     user_rules: Vec<Value>,
 ) -> Result<(), AppError> {
+    let process_rules = process_direct_rules(tun_settings);
     match settings.routing_policy {
-        RoutingPolicy::Smart => materialize_smart_rules(root, settings, user_rules),
+        RoutingPolicy::Smart => materialize_smart_rules(root, settings, process_rules, user_rules),
         RoutingPolicy::FollowProfile => {
-            materialize_follow_profile_rules(root, settings, user_rules)
+            materialize_follow_profile_rules(root, settings, process_rules, user_rules)
         }
         RoutingPolicy::GlobalProxy => {
-            materialize_forced_rules(root, settings, user_rules, "GLOBAL")
+            materialize_forced_rules(root, settings, process_rules, user_rules, "GLOBAL")
         }
-        RoutingPolicy::Direct => materialize_forced_rules(root, settings, user_rules, "DIRECT"),
+        RoutingPolicy::Direct => {
+            materialize_forced_rules(root, settings, process_rules, user_rules, "DIRECT")
+        }
     }
+}
+
+fn process_direct_rules(settings: &TunSettings) -> Vec<Value> {
+    if settings.capture_mode != CaptureMode::Tun {
+        return Vec::new();
+    }
+    settings
+        .process_direct_rules
+        .iter()
+        .filter(|rule| rule.enabled)
+        .map(|rule| {
+            let kind = match rule.kind {
+                crate::tun::ProcessMatcherKind::Name => "PROCESS-NAME",
+                crate::tun::ProcessMatcherKind::Path => "PROCESS-PATH",
+            };
+            Value::String(format!("{kind},{},DIRECT", rule.value))
+        })
+        .collect()
 }
 
 fn profile_rules(root: &Mapping, required: bool) -> Result<Vec<Value>, AppError> {
@@ -352,10 +388,12 @@ fn bypass_rules(settings: &NetworkSettings) -> Result<Vec<Value>, AppError> {
 fn materialize_smart_rules(
     root: &mut Mapping,
     settings: &NetworkSettings,
+    process_rules: Vec<Value>,
     user_rules: Vec<Value>,
 ) -> Result<(), AppError> {
     let existing = profile_rules(root, false)?;
     let mut rules = bypass_rules(settings)?;
+    rules.extend(process_rules);
     rules.extend(user_rules);
     rules.extend(existing);
     let rules = insert_smart_rules(rules, &MANAGED_SMART_DIRECT_RULES);
@@ -366,6 +404,7 @@ fn materialize_smart_rules(
 fn materialize_follow_profile_rules(
     root: &mut Mapping,
     settings: &NetworkSettings,
+    process_rules: Vec<Value>,
     user_rules: Vec<Value>,
 ) -> Result<(), AppError> {
     let existing = profile_rules(root, true)?;
@@ -375,6 +414,7 @@ fn materialize_follow_profile_rules(
         .cloned()
         .ok_or(AppError::InvalidRuntimeConfig)?;
     let mut rules = bypass_rules(settings)?;
+    rules.extend(process_rules);
     rules.extend(user_rules);
     rules.extend(existing.into_iter().filter(|rule| !is_terminal_match(rule)));
     rules.push(terminal);
@@ -385,11 +425,13 @@ fn materialize_follow_profile_rules(
 fn materialize_forced_rules(
     root: &mut Mapping,
     settings: &NetworkSettings,
+    process_rules: Vec<Value>,
     user_rules: Vec<Value>,
     terminal: &str,
 ) -> Result<(), AppError> {
     let existing = profile_rules(root, false)?;
     let mut rules = bypass_rules(settings)?;
+    rules.extend(process_rules);
     rules.extend(user_rules);
     rules.extend(existing.into_iter().filter(|rule| !is_terminal_match(rule)));
     rules.push(Value::String(format!("MATCH,{terminal}")));
@@ -505,7 +547,7 @@ mod tests {
     use crate::{
         routing_overrides::{RoutingOverrideSet, RuleMatcher, RuleOverride},
         runtime::{DnsSettings, NetworkSettings, RoutingPolicy},
-        tun::{CaptureMode, TunSettings},
+        tun::{CaptureMode, ProcessDirectRule, ProcessMatcherKind, TunSettings},
     };
     use std::fs;
     #[cfg(target_os = "windows")]
@@ -702,6 +744,89 @@ mod tests {
             ]
         );
         assert!(value["dns"]["direct-nameserver"].is_null());
+    }
+
+    #[test]
+    fn tun_exclusions_use_modern_field_and_process_rules_follow_system_bypass() {
+        let root = tempdir().unwrap();
+        let generated = root.path().join("generated.yaml");
+        let candidate = root.path().join("candidate-active.yaml");
+        fs::write(
+            &generated,
+            "rules:\n  - DOMAIN,profile.example,Proxy\n  - MATCH,Proxy\n",
+        )
+        .unwrap();
+        let settings = NetworkSettings {
+            bypass: vec!["localhost".into()],
+            ..NetworkSettings::default()
+        };
+        let tun_settings = TunSettings {
+            capture_mode: CaptureMode::Tun,
+            route_exclude_cidrs: vec!["192.168.0.0/16".into(), "fd00::/8".into()],
+            process_direct_rules: vec![
+                ProcessDirectRule {
+                    id: Uuid::new_v4(),
+                    enabled: true,
+                    kind: ProcessMatcherKind::Name,
+                    value: "browser.exe".into(),
+                },
+                ProcessDirectRule {
+                    id: Uuid::new_v4(),
+                    enabled: false,
+                    kind: ProcessMatcherKind::Path,
+                    value: "C:\\hidden.exe".into(),
+                },
+            ],
+            ..TunSettings::default()
+        };
+
+        RuntimeMaterializer::materialize(
+            &generated,
+            &candidate,
+            &settings,
+            &tun_settings,
+            "secret",
+        )
+        .unwrap();
+        let value: serde_yaml_ng::Value =
+            serde_yaml_ng::from_slice(&fs::read(candidate).unwrap()).unwrap();
+        assert_eq!(
+            value["tun"]["route-exclude-address"]
+                .as_sequence()
+                .unwrap()
+                .len(),
+            2
+        );
+        assert!(value["tun"]["inet4-route-exclude-address"].is_null());
+        let rules = value["rules"].as_sequence().unwrap();
+        assert_eq!(rules[0].as_str(), Some("DOMAIN,localhost,DIRECT"));
+        assert_eq!(rules[1].as_str(), Some("PROCESS-NAME,browser.exe,DIRECT"));
+        assert!(!rules.iter().any(|rule| rule
+            .as_str()
+            .is_some_and(|rule| rule.contains("hidden.exe"))));
+
+        let local = root.path().join("candidate-local.yaml");
+        RuntimeMaterializer::materialize(
+            &generated,
+            &local,
+            &settings,
+            &TunSettings {
+                capture_mode: CaptureMode::SystemProxy,
+                process_direct_rules: tun_settings.process_direct_rules,
+                route_exclude_cidrs: tun_settings.route_exclude_cidrs,
+                ..TunSettings::default()
+            },
+            "secret",
+        )
+        .unwrap();
+        let local: serde_yaml_ng::Value =
+            serde_yaml_ng::from_slice(&fs::read(local).unwrap()).unwrap();
+        assert!(local["tun"]["route-exclude-address"].is_null());
+        assert!(
+            !local["rules"].as_sequence().unwrap().iter().any(|rule| rule
+                .as_str()
+                .is_some_and(|rule| rule.starts_with("PROCESS-")))
+        );
     }
 
     #[test]

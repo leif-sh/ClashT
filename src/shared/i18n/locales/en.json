@@ -410,6 +410,30 @@
   "tun": {
     "title": "Experimental TUN",
     "description": "Capture Windows traffic through the privileged clashT service without elevating the desktop app.",
+    "exclusions": {
+      "title": "TUN exclusions and direct processes",
+      "description": "Network exclusions bypass TUN capture. Process rules remain captured, then take DIRECT priority after system bypass rules.",
+      "active": "Applying live in TUN",
+      "inactive": "Applies on next enable",
+      "networkTitle": "Excluded networks",
+      "networkHelp": "Enter one CIDR per line. Default routes, multicast, and the managed Fake-IP range cannot be excluded.",
+      "processTitle": "Direct processes",
+      "processHelp": "Match an executable name or an absolute Windows path. Stored paths are masked by default.",
+      "cidrs": "CIDR list",
+      "addName": "Add process name",
+      "chooseFile": "Choose EXE",
+      "noProcesses": "No direct process rules yet.",
+      "reveal": "Reveal path",
+      "liveApply": "Saving validates a candidate and atomically hot-reloads it, with automatic rollback on failure.",
+      "nextEnable": "TUN is off. These settings enter the runtime config the next time it is enabled.",
+      "preview": "Normalize and validate",
+      "save": "Apply exclusions",
+      "confirm": "These networks will bypass TUN capture completely and may change traffic visibility. Continue?",
+      "valid": "The exclusion settings are valid.",
+      "normalized": "The settings are valid and redundant networks were merged.",
+      "saved": "The exclusion settings were applied.",
+      "presets": { "lan": "LAN", "wsl": "WSL", "hyperv": "Hyper-V" }
+    },
     "serviceVersion": "Service {{version}}",
     "status": {
       "loading": "Checking",
@@ -864,6 +888,12 @@
     "backup_restore_failed": "The backup or WebDAV operation failed; current settings were rolled back.",
     "backup_in_progress": "Another backup operation is running.",
     "backup_cancelled": "The backup operation was cancelled.",
+    "tun_exclusion_invalid": "The CIDR exclusion list is invalid or exceeds its limit.",
+    "tun_exclusion_conflict": "Another operation updated these exclusions. Refresh and try again.",
+    "tun_exclusion_reserved": "Default routes, multicast, and the managed Fake-IP range cannot be excluded.",
+    "tun_process_rule_invalid": "The process name or absolute Windows executable path is invalid.",
+    "tun_exclusion_reload_failed": "The TUN hot reload failed and the previous settings were restored.",
+    "tun_exclusion_recovery_required": "The exclusion rollback did not complete. Recover TUN before continuing.",
     "log_storage_unavailable": "Structured client logs are unavailable.",
     "unknown": "The desktop backend is unavailable. Retry inside the clashT desktop app."
   }

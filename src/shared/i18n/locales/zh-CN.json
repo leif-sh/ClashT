@@ -410,6 +410,30 @@
   "tun": {
     "title": "实验性 TUN",
     "description": "通过 clashT 特权服务捕获 Windows 流量，桌面应用本身不会以管理员身份运行。",
+    "exclusions": {
+      "title": "TUN 排除与进程直连",
+      "description": "网段排除会绕过 TUN 捕获；进程规则仍会被捕获，但在系统绕过规则之后优先直连。",
+      "active": "TUN 中实时生效",
+      "inactive": "下次启用时生效",
+      "networkTitle": "排除网段",
+      "networkHelp": "每行一个 CIDR。默认路由、组播地址和受管 Fake-IP 地址段不能排除。",
+      "processTitle": "直连进程",
+      "processHelp": "按可执行文件名或 Windows 绝对路径匹配。路径默认掩码显示。",
+      "cidrs": "CIDR 列表",
+      "addName": "添加进程名",
+      "chooseFile": "选择 EXE",
+      "noProcesses": "暂无进程直连规则。",
+      "reveal": "显示路径",
+      "liveApply": "保存后将验证候选配置并原子热重载；失败时自动回滚。",
+      "nextEnable": "当前未启用 TUN；设置将在下次启用时写入运行配置。",
+      "preview": "规范化并验证",
+      "save": "应用排除设置",
+      "confirm": "这些网段将完全绕过 TUN 捕获，可能改变流量可见性。确定应用吗？",
+      "valid": "排除设置有效。",
+      "normalized": "设置有效，冗余网段已合并。",
+      "saved": "排除设置已应用。",
+      "presets": { "lan": "局域网", "wsl": "WSL", "hyperv": "Hyper-V" }
+    },
     "serviceVersion": "服务 {{version}}",
     "status": {
       "loading": "检查中",
@@ -864,6 +888,12 @@
     "backup_restore_failed": "备份或 WebDAV 操作失败，当前配置已回滚。",
     "backup_in_progress": "已有备份任务正在运行。",
     "backup_cancelled": "备份任务已取消。",
+    "tun_exclusion_invalid": "CIDR 排除列表无效或超过数量限制。",
+    "tun_exclusion_conflict": "排除设置已被其他操作更新，请刷新后重试。",
+    "tun_exclusion_reserved": "不能排除默认路由、组播或受管 Fake-IP 地址段。",
+    "tun_process_rule_invalid": "进程名或 Windows 可执行文件路径无效。",
+    "tun_exclusion_reload_failed": "TUN 热重载失败，原设置已恢复。",
+    "tun_exclusion_recovery_required": "TUN 排除设置回滚未完成，需要先恢复 TUN。",
     "log_storage_unavailable": "结构化客户端日志暂不可用。",
     "unknown": "无法连接到桌面后端。请在 clashT 桌面应用中重试。"
   }

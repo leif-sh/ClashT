@@ -1,6 +1,6 @@
 [package]
 name = "clasht-service"
-version = "0.1.0-7"
+version = "0.1.0-8"
 edition = "2021"
 license = "GPL-3.0-only"
 
@@ -8,6 +8,7 @@ license = "GPL-3.0-only"
 base64 = "0.22"
 clasht-tun-protocol = { path = "../crates/tun-protocol" }
 getrandom = "0.4.2"
+ipnet = "2"
 minisign-verify = "0.2.5"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

@@ -1,4 +1,5 @@
 use clasht_tun_protocol::MAX_FRAME_BYTES;
+use ipnet::{IpNet, Ipv4Net};
 use serde_yaml_ng::{Mapping, Value};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
@@ -48,6 +49,12 @@ pub fn harden_tun_config(
             .and_then(Value::as_mapping)
             .and_then(|tun| tun.get(Value::String("strict-route".into()))),
     )?;
+    let route_excludes = validate_route_excludes(
+        root.get(Value::String("tun".into()))
+            .and_then(Value::as_mapping)
+            .and_then(|tun| tun.get(Value::String("route-exclude-address".into()))),
+    )?;
+    validate_process_direct_rules(root.get(Value::String("rules".into())))?;
     let allow_lan = optional_bool(root.get(Value::String("allow-lan".into())))?;
     let secret_is_valid = root
         .get(Value::String("secret".into()))
@@ -81,7 +88,7 @@ pub fn harden_tun_config(
     );
     root.insert(
         Value::String("tun".into()),
-        Value::Mapping(fixed_tun_mapping(strict_route)),
+        Value::Mapping(fixed_tun_mapping(strict_route, &route_excludes)),
     );
     harden_dns_mapping(root)?;
 
@@ -111,7 +118,9 @@ fn harden_dns_mapping(root: &mut Mapping) -> Result<(), CoreConfigError> {
         "nameserver",
     ] {
         if let Some(value) = dns.get(Value::String(field.into())) {
-            let servers = value.as_sequence().ok_or(CoreConfigError::InvalidManagedField)?;
+            let servers = value
+                .as_sequence()
+                .ok_or(CoreConfigError::InvalidManagedField)?;
             if servers.is_empty()
                 || servers.len() > 8
                 || servers.iter().any(|value| {
@@ -135,16 +144,18 @@ fn harden_dns_mapping(root: &mut Mapping) -> Result<(), CoreConfigError> {
         insert(
             &mut dns,
             "nameserver",
-            Value::Sequence(vec![Value::String(
-                "https://1.1.1.1/dns-query".into(),
-            )]),
+            Value::Sequence(vec![Value::String("https://1.1.1.1/dns-query".into())]),
         );
     }
     insert(&mut dns, "enable", Value::Bool(true));
     insert(&mut dns, "prefer-h3", Value::Bool(false));
     insert(&mut dns, "use-hosts", Value::Bool(true));
     insert(&mut dns, "use-system-hosts", Value::Bool(true));
-    insert(&mut dns, "fake-ip-range", Value::String("198.18.0.1/16".into()));
+    insert(
+        &mut dns,
+        "fake-ip-range",
+        Value::String("198.18.0.1/16".into()),
+    );
     root.insert(key, Value::Mapping(dns));
     Ok(())
 }
@@ -177,13 +188,20 @@ fn valid_dns_endpoint(endpoint: &str) -> bool {
     }
 }
 
-fn fixed_tun_mapping(strict_route: bool) -> Mapping {
+fn fixed_tun_mapping(strict_route: bool, route_excludes: &[String]) -> Mapping {
     let mut tun = Mapping::new();
     insert(&mut tun, "enable", Value::Bool(true));
     insert(&mut tun, "stack", Value::String("mixed".into()));
     insert(&mut tun, "auto-route", Value::Bool(true));
     insert(&mut tun, "auto-detect-interface", Value::Bool(true));
     insert(&mut tun, "strict-route", Value::Bool(strict_route));
+    if !route_excludes.is_empty() {
+        insert(
+            &mut tun,
+            "route-exclude-address",
+            Value::Sequence(route_excludes.iter().cloned().map(Value::String).collect()),
+        );
+    }
     insert(
         &mut tun,
         "dns-hijack",
@@ -193,6 +211,92 @@ fn fixed_tun_mapping(strict_route: bool) -> Mapping {
         ]),
     );
     tun
+}
+
+fn validate_route_excludes(value: Option<&Value>) -> Result<Vec<String>, CoreConfigError> {
+    let Some(value) = value else {
+        return Ok(Vec::new());
+    };
+    let values = value
+        .as_sequence()
+        .ok_or(CoreConfigError::InvalidManagedField)?;
+    if values.len() > 64 {
+        return Err(CoreConfigError::InvalidManagedField);
+    }
+    let reserved = IpNet::V4(
+        Ipv4Net::new(std::net::Ipv4Addr::new(198, 18, 0, 0), 16)
+            .map_err(|_| CoreConfigError::InvalidManagedField)?,
+    );
+    let mut result = Vec::with_capacity(values.len());
+    for value in values {
+        let value = value.as_str().ok_or(CoreConfigError::InvalidManagedField)?;
+        let network = value
+            .parse::<IpNet>()
+            .map_err(|_| CoreConfigError::InvalidManagedField)?;
+        if network.prefix_len() == 0
+            || network.to_string() != value
+            || network.contains(&reserved.addr())
+            || reserved.contains(&network.addr())
+            || match network.addr() {
+                std::net::IpAddr::V4(address) => (224..=239).contains(&address.octets()[0]),
+                std::net::IpAddr::V6(address) => address.octets()[0] == 0xff,
+            }
+            || result.iter().any(|existing| existing == value)
+        {
+            return Err(CoreConfigError::InvalidManagedField);
+        }
+        result.push(value.to_owned());
+    }
+    Ok(result)
+}
+
+fn validate_process_direct_rules(value: Option<&Value>) -> Result<(), CoreConfigError> {
+    let Some(value) = value else {
+        return Ok(());
+    };
+    let rules = value
+        .as_sequence()
+        .ok_or(CoreConfigError::InvalidManagedField)?;
+    let mut count = 0usize;
+    for rule in rules.iter().filter_map(Value::as_str) {
+        let fields = rule.split(',').map(str::trim).collect::<Vec<_>>();
+        if !matches!(
+            fields.first().copied(),
+            Some("PROCESS-NAME" | "PROCESS-PATH")
+        ) {
+            continue;
+        }
+        if fields.len() != 3 {
+            return Err(CoreConfigError::InvalidManagedField);
+        }
+        if fields[2].eq_ignore_ascii_case("DIRECT") {
+            count += 1;
+        }
+        let value = fields[1];
+        let invalid_common = value.is_empty()
+            || value.chars().any(char::is_control)
+            || value.contains('%')
+            || value.chars().count() > 512;
+        let invalid_matcher = match fields[0] {
+            "PROCESS-NAME" => value.contains('/') || value.contains('\\'),
+            "PROCESS-PATH" => {
+                let bytes = value.as_bytes();
+                bytes.len() < 4
+                    || !bytes[0].is_ascii_alphabetic()
+                    || bytes[1] != b':'
+                    || !matches!(bytes[2], b'\\' | b'/')
+                    || value
+                        .replace('/', "\\")
+                        .split('\\')
+                        .any(|part| matches!(part, "." | ".."))
+            }
+            _ => true,
+        };
+        if fields[2].is_empty() || count > 128 || invalid_common || invalid_matcher {
+            return Err(CoreConfigError::InvalidManagedField);
+        }
+    }
+    Ok(())
 }
 
 fn insert(mapping: &mut Mapping, key: &str, value: Value) {
@@ -240,7 +344,8 @@ tun:
   auto-route: false
   strict-route: true
   route-address: [0.0.0.0/0]
-rules: [MATCH,DIRECT]
+  route-exclude-address: [192.168.0.0/16, "fd00::/8"]
+rules: ["PROCESS-NAME,browser.exe,DIRECT", "MATCH,DIRECT"]
 "#;
         let hardened = harden_tun_config(source, Sha256::digest(source).into()).unwrap();
         let value: serde_yaml_ng::Value = serde_yaml_ng::from_slice(&hardened.bytes).unwrap();
@@ -256,6 +361,13 @@ rules: [MATCH,DIRECT]
         assert!(value["tun"]["device"].is_null());
         assert!(value["tun"]["mtu"].is_null());
         assert!(value["tun"]["route-address"].is_null());
+        assert_eq!(
+            value["tun"]["route-exclude-address"]
+                .as_sequence()
+                .unwrap()
+                .len(),
+            2
+        );
         assert_eq!(value["dns"]["enable"].as_bool(), Some(true));
         assert_eq!(value["dns"]["prefer-h3"].as_bool(), Some(false));
         assert_eq!(
@@ -271,6 +383,20 @@ rules: [MATCH,DIRECT]
             harden_tun_config(source, Sha256::digest(source).into()),
             Err(CoreConfigError::InvalidManagedField)
         );
+    }
+
+    #[test]
+    fn service_rejects_invalid_route_exclusions_and_process_direct_rules() {
+        for source in [
+            b"secret: controller-secret\ntun:\n  route-exclude-address: [0.0.0.0/0]\nrules: [MATCH,DIRECT]\n".as_slice(),
+            b"secret: controller-secret\ntun:\n  route-exclude-address: [198.18.1.0/24]\nrules: [MATCH,DIRECT]\n".as_slice(),
+            b"secret: controller-secret\nrules: [\"PROCESS-PATH,relative.exe,DIRECT\", \"MATCH,DIRECT\"]\n".as_slice(),
+        ] {
+            assert_eq!(
+                harden_tun_config(source, Sha256::digest(source).into()),
+                Err(CoreConfigError::InvalidManagedField)
+            );
+        }
     }
 
     #[cfg(target_os = "windows")]
