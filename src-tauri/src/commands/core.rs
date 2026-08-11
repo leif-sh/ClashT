@@ -8,7 +8,9 @@ use crate::{
     error::{AppError, CommandError},
     monitoring::MonitoringSupervisor,
     profile::ProfileService,
-    proxy::{replay_selections, DelayJobRegistry, SelectionRepository},
+    proxy::{
+        cancel_speed_tests_from_app, replay_selections, DelayJobRegistry, SelectionRepository,
+    },
     runtime::{NetworkSettingsRepository, RuntimeCoordinator},
     system_proxy::{emit_status, SystemProxyService},
 };
@@ -105,6 +107,7 @@ pub(crate) fn run_with_coordinator_held(
             CoreOperation::Stop | CoreOperation::Restart | CoreOperation::AppExit
         ) {
             delay_jobs.cancel_all();
+            cancel_speed_tests_from_app(app)?;
         }
         let network_settings = network_settings
             .lock()

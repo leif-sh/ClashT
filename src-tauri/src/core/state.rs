@@ -18,7 +18,10 @@ use crate::{
     logging::StructuredLogService,
     monitoring::MonitoringSupervisor,
     profile::ProfileService,
-    proxy::{replay_selections, DelayJobRegistry, ProxyGroup, SelectionRepository},
+    proxy::{
+        cancel_speed_tests_from_app, replay_selections, DelayJobRegistry, ProxyGroup,
+        SelectionRepository,
+    },
     recovery::{RecoveryHistoryRepository, RecoveryOutcome},
     runtime::{NetworkSettingsRepository, RuntimeCoordinator},
     system_proxy::{emit_status, SystemProxyService},
@@ -535,6 +538,7 @@ fn monitor_process(
                         if let Ok(mut jobs) = app.state::<Mutex<DelayJobRegistry>>().lock() {
                             jobs.cancel_all();
                         }
+                        let _ = cancel_speed_tests_from_app(&app);
                         let _ = app.emit(CORE_STATUS_CHANGED, status);
                         if let Some(proxy_status) = proxy_status {
                             let _ = emit_status(&app, &proxy_status);

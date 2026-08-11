@@ -18,7 +18,7 @@ use crate::{
     error::AppError,
     paths::AppPaths,
     profile::{storage::atomic_write, ConfigGenerator, ProfileService},
-    proxy::SelectionRepository,
+    proxy::{ChainRepository, SelectionRepository},
     routing_overrides::RoutingOverrideRepository,
     runtime::NetworkSettingsRepository,
     settings::SettingsRepository,
@@ -119,6 +119,7 @@ pub(crate) fn prepare_restore(
         let destination = candidate.join(logical.replace('/', std::path::MAIN_SEPARATOR_STR));
         atomic_write(&destination, &bytes)?;
     }
+    ChainRepository::load(candidate.join("runtime-control/proxy-chains.json"))?;
     let profiles = candidate.join("profiles");
     for entry in fs::read_dir(&profiles)? {
         let entry = entry?;
@@ -212,6 +213,7 @@ fn validate_candidate(candidate: &Path) -> Result<(), AppError> {
     TunSettingsRepository::load(candidate.join("runtime-control/tun-settings.json"))?;
     SelectionRepository::load(candidate.join("runtime-control/selections.json"))?;
     RoutingOverrideRepository::load(candidate.join("runtime-control/routing-overrides.json"))?;
+    ChainRepository::load(candidate.join("runtime-control/proxy-chains.json"))?;
     ProfileService::load(candidate.join("profiles"))?;
     Ok(())
 }
@@ -246,6 +248,11 @@ fn restore_targets(
             paths.routing_overrides_file(),
             candidate.join("runtime-control/routing-overrides.json"),
             previous.join("runtime-control/routing-overrides.json"),
+        ),
+        (
+            paths.proxy_chains_file(),
+            candidate.join("runtime-control/proxy-chains.json"),
+            previous.join("runtime-control/proxy-chains.json"),
         ),
         (
             paths.profiles_dir(),
@@ -334,6 +341,10 @@ fn collect_files(paths: &AppPaths) -> Result<HashMap<String, Vec<u8>>, AppError>
             "runtime-control/routing-overrides.json",
             paths.routing_overrides_file(),
         ),
+        (
+            "runtime-control/proxy-chains.json",
+            paths.proxy_chains_file(),
+        ),
         ("profiles/index.json", paths.profile_index_file()),
     ] {
         insert_file(&mut files, logical, &path, true)?;
@@ -413,6 +424,8 @@ fn logical_type(path: &str) -> &'static str {
         "profile_content"
     } else if path.contains("routing-overrides") {
         "routing_overrides"
+    } else if path.contains("proxy-chains") {
+        "proxy_chains"
     } else if path.contains("selections") {
         "proxy_selections"
     } else {
@@ -705,6 +718,7 @@ fn is_allowed_path(path: &str) -> bool {
             | "runtime-control/tun-settings.json"
             | "runtime-control/selections.json"
             | "runtime-control/routing-overrides.json"
+            | "runtime-control/proxy-chains.json"
             | "profiles/index.json"
     ) {
         return true;
@@ -755,6 +769,7 @@ fn preview_from(
             "profiles".into(),
             "routing_overrides".into(),
             "proxy_selections".into(),
+            "proxy_chains".into(),
         ],
     })
 }

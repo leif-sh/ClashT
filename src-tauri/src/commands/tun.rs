@@ -16,7 +16,9 @@ use crate::{
     monitoring::MonitoringSupervisor,
     paths::AppPaths,
     profile::{storage::atomic_write, PauseReason, ProfileScheduler, ProfileService},
-    proxy::{replay_selections, DelayJobRegistry, SelectionRepository},
+    proxy::{
+        cancel_speed_tests_from_app, replay_selections, DelayJobRegistry, SelectionRepository,
+    },
     routing_assets::{active_bundle, ensure_runtime_routing_assets},
     runtime::{NetworkSettingsRepository, RoutingPolicy, RuntimeCoordinator, RuntimeMaterializer},
     security::ControllerSecret,
@@ -690,13 +692,20 @@ impl<'a> AppTunBackend<'a> {
             .lock()
             .map_err(|_| AppError::StateUnavailable)?
             .get();
-        RuntimeMaterializer::materialize_with_overrides(
+        RuntimeMaterializer::materialize_with_overrides_and_chains(
             &generated,
             path,
             &network,
             settings,
             secret.value(),
             &routing_overrides,
+            Some(profile_id),
+            &self
+                .app
+                .state::<Mutex<crate::proxy::ChainRepository>>()
+                .lock()
+                .map_err(|_| AppError::StateUnavailable)?
+                .definitions(),
         )
     }
 
@@ -803,6 +812,7 @@ impl TunTransitionBackend for AppTunBackend<'_> {
             .lock()
             .map_err(|_| AppError::StateUnavailable)?
             .cancel_all();
+        cancel_speed_tests_from_app(self.app)?;
         Ok(())
     }
 

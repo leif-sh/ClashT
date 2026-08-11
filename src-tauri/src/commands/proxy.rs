@@ -18,8 +18,9 @@ use crate::{
     error::{AppError, CommandError},
     profile::{ProfileId, ProfileService},
     proxy::{
-        execute_bounded, CatalogSource, ConcurrencyGate, DelayJobRegistry, OfflineCatalog,
-        ProxyCatalog, SelectionRepository,
+        execute_bounded, run_download_speed_test, validate_speed_test_url, CatalogSource,
+        ConcurrencyGate, DelayJobRegistry, OfflineCatalog, ProxyCatalog, SelectionRepository,
+        SpeedTestJobDto, SpeedTestPhase, SpeedTestRegistry, MAX_DOWNLOAD_BYTES, MIN_DOWNLOAD_BYTES,
     },
 };
 
@@ -27,6 +28,7 @@ const CATALOG_CHANGED: &str = "proxy://catalog-changed";
 const SELECTION_CHANGED: &str = "proxy://selection-changed";
 const DELAY_PROGRESS: &str = "proxy://delay-progress";
 const DELAY_FINISHED: &str = "proxy://delay-finished";
+const SPEED_TEST_PROGRESS: &str = "proxy://speed-test-progress";
 const MAX_IDENTIFIER_CHARS: usize = 255;
 
 #[derive(Debug, Deserialize)]
@@ -51,6 +53,14 @@ pub struct TestProxyDelayInput {
 pub struct StartDelayTestInput {
     profile_id: String,
     group: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct StartDownloadSpeedTestInput {
+    profile_id: String,
+    url: String,
+    max_bytes: u64,
+    confirmed: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -297,6 +307,146 @@ pub(crate) fn cancel_delay_test(app: AppHandle, job_id: String) -> Result<(), Co
         .map_err(|_| AppError::StateUnavailable)?
         .cancel(job_id)?;
     Ok(())
+}
+
+#[tauri::command]
+pub(crate) async fn start_download_speed_test(
+    app: AppHandle,
+    input: StartDownloadSpeedTestInput,
+) -> Result<SpeedTestJobDto, CommandError> {
+    ensure_mutations_allowed(&app)?;
+    if !input.confirmed || !(MIN_DOWNLOAD_BYTES..=MAX_DOWNLOAD_BYTES).contains(&input.max_bytes) {
+        return Err(AppError::SpeedTestUrlInvalid.into());
+    }
+    let profile_id =
+        ProfileId::from_str(&input.profile_id).map_err(|_| AppError::ProfileNotFound)?;
+    let url = validate_speed_test_url(&input.url)?;
+    let setup_app = app.clone();
+    let (job_id, cancellation, selection_snapshot) =
+        tauri::async_runtime::spawn_blocking(move || {
+            let profiles = setup_app.state::<Mutex<ProfileService>>();
+            let profiles = profiles.lock().map_err(|_| AppError::StateUnavailable)?;
+            if profiles.active_profile_id() != Some(profile_id) {
+                return Err(AppError::ProfileNotFound);
+            }
+            if !setup_app
+                .state::<Mutex<CoreManager>>()
+                .lock()
+                .map_err(|_| AppError::StateUnavailable)?
+                .is_running()
+            {
+                return Err(AppError::CoreNotRunning);
+            }
+            let selection_snapshot = setup_app
+                .state::<Mutex<SelectionRepository>>()
+                .lock()
+                .map_err(|_| AppError::StateUnavailable)?
+                .get(profile_id);
+            let (job_id, cancellation) = setup_app
+                .state::<Mutex<SpeedTestRegistry>>()
+                .lock()
+                .map_err(|_| AppError::StateUnavailable)?
+                .begin()?;
+            Ok::<_, AppError>((job_id, cancellation, selection_snapshot))
+        })
+        .await
+        .map_err(|_| CommandError::from(AppError::StateUnavailable))??;
+    let initial = app
+        .state::<Mutex<SpeedTestRegistry>>()
+        .lock()
+        .map_err(|_| AppError::StateUnavailable)?
+        .status()
+        .ok_or(AppError::SpeedTestJobNotFound)?;
+    let worker_app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let result = run_download_speed_test(
+            url,
+            input.max_bytes,
+            &cancellation,
+            |transferred_bytes, elapsed_ms, bytes_per_second| {
+                let job = SpeedTestJobDto {
+                    job_id,
+                    kind: crate::proxy::SpeedTestKind::Download,
+                    phase: SpeedTestPhase::Running,
+                    elapsed_ms,
+                    transferred_bytes,
+                    bytes_per_second: Some(bytes_per_second),
+                    error_code: None,
+                };
+                if let Ok(mut registry) = worker_app.state::<Mutex<SpeedTestRegistry>>().lock() {
+                    registry.update(job.clone());
+                }
+                let _ = worker_app.emit(SPEED_TEST_PROGRESS, &job);
+            },
+        );
+        let selection_unchanged = worker_app
+            .state::<Mutex<SelectionRepository>>()
+            .lock()
+            .map(|repository| repository.get(profile_id) == selection_snapshot)
+            .unwrap_or(false);
+        let (phase, transferred_bytes, elapsed_ms, bytes_per_second, error_code) = match result {
+            Ok((bytes, elapsed, rate)) if selection_unchanged => {
+                (SpeedTestPhase::Completed, bytes, elapsed, Some(rate), None)
+            }
+            Ok((bytes, elapsed, rate)) => (
+                SpeedTestPhase::Invalidated,
+                bytes,
+                elapsed,
+                Some(rate),
+                Some(CommandError::from(AppError::SpeedTestInvalidated).code),
+            ),
+            Err(AppError::SpeedTestCancelled) => (
+                SpeedTestPhase::Cancelled,
+                0,
+                0,
+                None,
+                Some("speed_test_cancelled"),
+            ),
+            Err(error) => (
+                SpeedTestPhase::Failed,
+                0,
+                0,
+                None,
+                Some(CommandError::from(error).code),
+            ),
+        };
+        let job = SpeedTestJobDto {
+            job_id,
+            kind: crate::proxy::SpeedTestKind::Download,
+            phase,
+            elapsed_ms,
+            transferred_bytes,
+            bytes_per_second,
+            error_code,
+        };
+        if let Ok(mut registry) = worker_app.state::<Mutex<SpeedTestRegistry>>().lock() {
+            registry.finish(job.clone());
+        }
+        let _ = worker_app.emit(SPEED_TEST_PROGRESS, job);
+    });
+    Ok(initial)
+}
+
+#[tauri::command]
+pub(crate) fn cancel_speed_test(app: AppHandle, job_id: String) -> Result<(), CommandError> {
+    ensure_mutations_allowed(&app)?;
+    let id = Uuid::parse_str(&job_id).map_err(|_| AppError::SpeedTestJobNotFound)?;
+    app.state::<Mutex<SpeedTestRegistry>>()
+        .lock()
+        .map_err(|_| AppError::StateUnavailable)?
+        .cancel(id)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub(crate) fn get_speed_test_status(
+    app: AppHandle,
+) -> Result<Option<SpeedTestJobDto>, CommandError> {
+    Ok(app
+        .state::<Mutex<SpeedTestRegistry>>()
+        .lock()
+        .map_err(|_| AppError::StateUnavailable)?
+        .status())
 }
 
 fn run_delay_job(

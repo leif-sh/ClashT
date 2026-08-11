@@ -62,6 +62,14 @@ pub struct RoutingDiagnosticDto {
     pub override_group_count: usize,
     pub override_validation_valid: bool,
     pub override_validation_issue_count: usize,
+    pub chain_enabled_count: usize,
+    pub chain_dialer_kind: Option<&'static str>,
+    pub chain_exit_kind: Option<&'static str>,
+    pub speed_test_kind: Option<&'static str>,
+    pub speed_test_phase: Option<&'static str>,
+    pub speed_test_elapsed_ms: Option<u64>,
+    pub speed_test_transferred_bytes: Option<u64>,
+    pub speed_test_error_code: Option<&'static str>,
 }
 
 pub struct DiagnosticStatusSnapshot {
@@ -412,6 +420,14 @@ mod tests {
             override_group_count: 1,
             override_validation_valid: true,
             override_validation_issue_count: 0,
+            chain_enabled_count: 1,
+            chain_dialer_kind: Some("select_group"),
+            chain_exit_kind: Some("node"),
+            speed_test_kind: Some("download"),
+            speed_test_phase: Some("completed"),
+            speed_test_elapsed_ms: Some(500),
+            speed_test_transferred_bytes: Some(1_048_576),
+            speed_test_error_code: None,
         }
     }
 
@@ -503,6 +519,9 @@ mod tests {
                 [
                     "active_bundle_version",
                     "capture_mode",
+                    "chain_dialer_kind",
+                    "chain_enabled_count",
+                    "chain_exit_kind",
                     "dns_policy",
                     "dns_source",
                     "effective_core_mode",
@@ -518,6 +537,11 @@ mod tests {
                     "previous_bundle_version",
                     "routing_policy",
                     "schema_version",
+                    "speed_test_elapsed_ms",
+                    "speed_test_error_code",
+                    "speed_test_kind",
+                    "speed_test_phase",
+                    "speed_test_transferred_bytes",
                 ]
                 .as_slice(),
             ),

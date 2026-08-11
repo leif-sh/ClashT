@@ -1,6 +1,6 @@
 [package]
 name = "clasht"
-version = "0.1.0-8"
+version = "0.1.0-9"
 description = "clashT desktop client technical validation"
 authors = ["clashT Contributors"]
 edition = "2021"
@@ -21,7 +21,7 @@ getrandom = "0.4.2"
 ipnet = "2"
 chrono = { version = "0.4", features = ["serde"] }
 percent-encoding = "2"
-reqwest = { version = "0.13.4", features = ["blocking", "json"] }
+reqwest = { version = "0.13.4", features = ["blocking", "json", "socks"] }
 regex = "1"
 ring = "0.17.14"
 minisign-verify = "0.2.5"

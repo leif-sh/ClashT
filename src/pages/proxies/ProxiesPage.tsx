@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { NetworkQuickControls } from "../../features/network/NetworkQuickControls";
 import { useProxyCatalog } from "../../features/proxies/useProxyCatalog";
+import { ChainAndSpeedPanel } from "../../features/proxies/ChainAndSpeedPanel";
 import {
   loadProxyViewPreferences,
   saveProxyViewPreferences,
@@ -70,6 +71,15 @@ export function ProxiesPage() {
   return (
     <div className="page proxies-page">
       <NetworkQuickControls />
+
+      <ChainAndSpeedPanel
+        profileId={proxies.catalog?.profile_id ?? null}
+        currentExit={
+          proxies.catalog?.groups.find((item) => item.name === "GLOBAL")
+            ?.current ?? null
+        }
+        coreRunning={proxies.catalog?.core_running ?? false}
+      />
 
       {proxies.errorCode ? (
         <p className="callout error" role="alert">

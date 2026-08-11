@@ -16,7 +16,9 @@ use crate::{
     error::{AppError, CommandError},
     paths::AppPaths,
     profile::{ProfileId, ProfileService},
-    proxy::{replay_selections, DelayJobRegistry, SelectionRepository},
+    proxy::{
+        cancel_speed_tests_from_app, replay_selections, DelayJobRegistry, SelectionRepository,
+    },
     routing_assets::ensure_runtime_routing_assets,
     runtime::{NetworkSettingsRepository, RoutingPolicy, RuntimeCoordinator, RuntimeMaterializer},
     security::ControllerSecret,
@@ -143,6 +145,7 @@ fn run_scheduled_update(
         let delay_jobs = app.state::<Mutex<DelayJobRegistry>>();
         let mut delay_jobs = delay_jobs.lock().map_err(|_| AppError::StateUnavailable)?;
         delay_jobs.cancel_profile(id);
+        cancel_speed_tests_from_app(app)?;
         let paths = app.state::<AppPaths>();
         let secret = app.state::<ControllerSecret>();
         let network_settings = app
@@ -194,13 +197,18 @@ fn run_scheduled_update(
                 .lock()
                 .map_err(|_| AppError::StateUnavailable)?
                 .get();
-            RuntimeMaterializer::materialize_with_overrides(
+            RuntimeMaterializer::materialize_with_overrides_and_chains(
                 &generated,
                 &candidate,
                 &network_settings,
                 &tun_settings,
                 secret.value(),
                 &routing_overrides,
+                Some(id),
+                &app.state::<Mutex<crate::proxy::ChainRepository>>()
+                    .lock()
+                    .map_err(|_| AppError::StateUnavailable)?
+                    .definitions(),
             )?;
             core.test_config(app, &candidate)?;
             if let Err(error) = profiles.switch_profile_candidate(

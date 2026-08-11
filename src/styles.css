@@ -2582,6 +2582,122 @@ button.selected {
   padding: 0;
 }
 
+.proxy-advanced-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(19rem, 0.65fr);
+  gap: 1rem;
+}
+
+.chain-panel,
+.speed-panel {
+  display: grid;
+  align-content: start;
+  gap: 0.85rem;
+}
+
+.chain-panel > label,
+.speed-panel > label {
+  display: grid;
+  gap: 0.35rem;
+  color: var(--text-muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.chain-direction {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto auto;
+  align-items: end;
+  gap: 0.65rem;
+  padding: 0.8rem;
+  border: 1px solid var(--divider);
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--surface-raised) 48%, transparent);
+}
+
+.chain-direction label {
+  display: grid;
+  min-width: 0;
+  gap: 0.35rem;
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+}
+
+.chain-direction > span {
+  align-self: center;
+  color: var(--accent-strong);
+  font-size: 1.25rem;
+}
+
+.chain-direction > strong {
+  align-self: center;
+  color: var(--success);
+}
+
+.chain-explanation,
+.speed-panel > small {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+}
+
+.speed-primary {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.9rem;
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--divider));
+  border-radius: var(--radius-control);
+  background: linear-gradient(
+    135deg,
+    rgb(49 136 255 / 12%),
+    rgb(139 92 246 / 6%)
+  );
+}
+
+.speed-primary strong {
+  color: var(--accent-strong);
+  font-size: 1.45rem;
+}
+
+.speed-primary span {
+  color: var(--text-secondary);
+}
+.speed-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+.speed-metrics span {
+  display: grid;
+  gap: 0.2rem;
+  color: var(--text-muted);
+  font-size: 0.7rem;
+}
+.speed-metrics strong {
+  color: var(--text);
+  font-size: 0.82rem;
+}
+
+@media (max-width: 1050px) {
+  .proxy-advanced-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 720px) {
+  .chain-direction {
+    grid-template-columns: 1fr;
+    align-items: stretch;
+  }
+  .chain-direction > span {
+    transform: rotate(90deg);
+    justify-self: center;
+  }
+  .speed-metrics {
+    grid-template-columns: 1fr;
+  }
+}
+
 .proxy-toolbar {
   display: grid;
   grid-template-columns:

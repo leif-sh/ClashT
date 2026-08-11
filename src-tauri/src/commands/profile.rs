@@ -15,7 +15,9 @@ use crate::{
         ProfileService, ProfileSourceKind, ProfileStatus, SubscriptionUsage,
         DEFAULT_SUBSCRIPTION_USER_AGENT,
     },
-    proxy::{replay_selections, DelayJobRegistry, SelectionRepository},
+    proxy::{
+        cancel_speed_tests_from_app, replay_selections, DelayJobRegistry, SelectionRepository,
+    },
     routing_assets::ensure_runtime_routing_assets,
     runtime::{NetworkSettingsRepository, RoutingPolicy, RuntimeCoordinator, RuntimeMaterializer},
     security::ControllerSecret,
@@ -295,13 +297,18 @@ fn create_subscription_from_app(
                 .lock()
                 .map_err(|_| AppError::StateUnavailable)?
                 .get();
-            RuntimeMaterializer::materialize_with_overrides(
+            RuntimeMaterializer::materialize_with_overrides_and_chains(
                 &generated,
                 &candidate,
                 &network_settings,
                 &tun_settings,
                 secret.value(),
                 &routing_overrides,
+                Some(id),
+                &app.state::<Mutex<crate::proxy::ChainRepository>>()
+                    .lock()
+                    .map_err(|_| AppError::StateUnavailable)?
+                    .definitions(),
             )?;
             core.test_config(app, &candidate)?;
             let record = profiles.switch_profile_candidate(
@@ -584,13 +591,18 @@ fn apply_composite_runtime(
     let secret = app.state::<ControllerSecret>();
     let generated = profiles.generated_config_path(id)?;
     let candidate = paths.runtime.join("candidate-active.yaml");
-    RuntimeMaterializer::materialize_with_overrides(
+    RuntimeMaterializer::materialize_with_overrides_and_chains(
         &generated,
         &candidate,
         &network_settings,
         &tun_settings,
         secret.value(),
         &overrides,
+        Some(id),
+        &app.state::<Mutex<crate::proxy::ChainRepository>>()
+            .lock()
+            .map_err(|_| AppError::StateUnavailable)?
+            .definitions(),
     )?;
     let core = app.state::<Mutex<CoreManager>>();
     let mut core = core.lock().map_err(|_| AppError::StateUnavailable)?;
@@ -660,11 +672,16 @@ pub fn delete_profile(
     let delay_jobs = app.state::<Mutex<DelayJobRegistry>>();
     let mut delay_jobs = delay_jobs.lock().map_err(|_| AppError::StateUnavailable)?;
     delay_jobs.cancel_profile(id);
+    cancel_speed_tests_from_app(&app)?;
     let mut selections = selections.lock().map_err(|_| AppError::StateUnavailable)?;
     let mut service = service.lock().map_err(|_| AppError::StateUnavailable)?;
     drop(delay_jobs);
     service.delete(id)?;
     selections.remove_profile(id)?;
+    app.state::<Mutex<crate::proxy::ChainRepository>>()
+        .lock()
+        .map_err(|_| AppError::StateUnavailable)?
+        .remove_profile(id)?;
     emit_list_changed(&app)?;
     Ok(())
 }
@@ -710,6 +727,7 @@ pub async fn switch_profile(app: AppHandle, id: String) -> Result<ProfileDto, Co
         let result = {
             let mut delay_jobs = delay_jobs.lock().map_err(|_| AppError::StateUnavailable)?;
             delay_jobs.cancel_all();
+            cancel_speed_tests_from_app(&app)?;
             let network_settings = network_settings
                 .lock()
                 .map_err(|_| AppError::StateUnavailable)?;
@@ -734,13 +752,18 @@ pub async fn switch_profile(app: AppHandle, id: String) -> Result<ProfileDto, Co
                 .lock()
                 .map_err(|_| AppError::StateUnavailable)?
                 .get();
-            RuntimeMaterializer::materialize_with_overrides(
+            RuntimeMaterializer::materialize_with_overrides_and_chains(
                 &generated,
                 &candidate,
                 &network_settings,
                 &tun_settings,
                 secret.value(),
                 &routing_overrides,
+                Some(id),
+                &app.state::<Mutex<crate::proxy::ChainRepository>>()
+                    .lock()
+                    .map_err(|_| AppError::StateUnavailable)?
+                    .definitions(),
             )?;
             core.test_config(&app, &candidate)?;
             let result = profiles.switch_profile_candidate(

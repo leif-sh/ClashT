@@ -75,6 +75,10 @@ impl AppPaths {
         self.logs.join("recovery-history.json")
     }
 
+    pub fn proxy_chains_file(&self) -> PathBuf {
+        self.runtime_control_dir().join("proxy-chains.json")
+    }
+
     pub fn routing_assets_dir(&self) -> PathBuf {
         self.data.join("routing")
     }
@@ -191,6 +195,10 @@ mod tests {
                 .data
                 .join("runtime-control")
                 .join("routing-overrides.json")
+        );
+        assert_eq!(
+            paths.proxy_chains_file(),
+            paths.data.join("runtime-control").join("proxy-chains.json")
         );
         assert_eq!(
             paths.profile_index_file(),

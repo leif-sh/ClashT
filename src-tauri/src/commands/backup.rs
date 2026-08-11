@@ -19,7 +19,7 @@ use crate::{
     error::{AppError, CommandError},
     paths::AppPaths,
     profile::{storage::atomic_write, ProfileService},
-    proxy::SelectionRepository,
+    proxy::{ChainRepository, SelectionRepository},
     routing_overrides::RoutingOverrideRepository,
     runtime::{NetworkSettingsRepository, RuntimeMaterializer},
     security::ControllerSecret,
@@ -199,6 +199,10 @@ fn reload_repositories(app: &AppHandle) -> Result<(), AppError> {
         .lock()
         .map_err(|_| AppError::StateUnavailable)? =
         RoutingOverrideRepository::load(paths.routing_overrides_file())?;
+    *app.state::<std::sync::Mutex<ChainRepository>>()
+        .lock()
+        .map_err(|_| AppError::StateUnavailable)? =
+        ChainRepository::load(paths.proxy_chains_file())?;
     *app.state::<std::sync::Mutex<ProfileService>>()
         .lock()
         .map_err(|_| AppError::StateUnavailable)? = ProfileService::load(paths.profiles_dir())?;
@@ -231,13 +235,18 @@ fn rebuild_active_runtime(app: &AppHandle) -> Result<(), AppError> {
         .map_err(|_| AppError::StateUnavailable)?
         .get();
     let candidate = paths.runtime.join("backup-restore-candidate.yaml");
-    RuntimeMaterializer::materialize_with_overrides(
+    RuntimeMaterializer::materialize_with_overrides_and_chains(
         &generated,
         &candidate,
         &network,
         &tun,
         secret.value(),
         &overrides,
+        Some(id),
+        &app.state::<std::sync::Mutex<crate::proxy::ChainRepository>>()
+            .lock()
+            .map_err(|_| AppError::StateUnavailable)?
+            .definitions(),
     )?;
     app.state::<std::sync::Mutex<CoreManager>>()
         .lock()

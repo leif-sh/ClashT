@@ -1,5 +1,6 @@
 pub mod app;
 pub mod backup;
+pub mod chain;
 pub mod core;
 pub mod diagnostics;
 pub mod import;

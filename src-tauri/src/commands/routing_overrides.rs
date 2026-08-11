@@ -190,13 +190,18 @@ fn apply_blocking(
         return Err(validation_error(&validation).into());
     }
     let candidate = paths.runtime.join("candidate-routing-overrides.yaml");
-    RuntimeMaterializer::materialize_with_overrides(
+    RuntimeMaterializer::materialize_with_overrides_and_chains(
         &generated,
         &candidate,
         &settings,
         &tun,
         secret.value(),
         &input.set,
+        Some(profile_id),
+        &app.state::<Mutex<crate::proxy::ChainRepository>>()
+            .lock()
+            .map_err(|_| AppError::StateUnavailable)?
+            .definitions(),
     )?;
     let core_state = app.state::<Mutex<CoreManager>>();
     let mut core = core_state.lock().map_err(|_| AppError::StateUnavailable)?;

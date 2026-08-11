@@ -11,7 +11,7 @@ use crate::{
     logging::StructuredLogService,
     monitoring::MonitoringSupervisor,
     profile::{PauseReason, ProfileScheduler},
-    proxy::DelayJobRegistry,
+    proxy::{cancel_speed_tests_from_app, DelayJobRegistry},
     runtime::{NetworkSettingsRepository, RuntimeCoordinator},
     system_proxy::{emit_status, SystemProxyService},
     tun::{TunOrchestrator, TunTransitionPhase},
@@ -47,6 +47,7 @@ fn prepare_from_app(app: &AppHandle, version: String) -> Result<PreparedUpdateIn
             .lock()
             .map_err(|_| AppError::StateUnavailable)?
             .cancel_all();
+        cancel_speed_tests_from_app(app)?;
         app.state::<DiagnosticExportRegistry>()
             .cancel_all_and_wait(DIAGNOSTIC_CLEANUP_TIMEOUT)?;
 

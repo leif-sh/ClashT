@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   closeAllConnections,
@@ -8,6 +8,11 @@ import {
 import { normalizeCommandError } from "../../shared/api/errors";
 import { useMonitoring } from "../../features/monitoring/useMonitoring";
 import { formatBytes, formatDuration } from "../../features/monitoring/format";
+import {
+  getChainDefinitions,
+  onChainChanged,
+  type ChainDefinition,
+} from "../../shared/api/proxy";
 
 const PAGE_SIZE = 100;
 type SortKey = "traffic" | "started" | "destination";
@@ -24,6 +29,22 @@ export function ConnectionsPage() {
   const [page, setPage] = useState(0);
   const [closing, setClosing] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
+  const [activeChain, setActiveChain] = useState<ChainDefinition>();
+  useEffect(() => {
+    const refreshChain = () =>
+      getChainDefinitions()
+        .then((result) =>
+          setActiveChain(
+            result.definitions.find((definition) => definition.enabled),
+          ),
+        )
+        .catch(() => setActiveChain(undefined));
+    void refreshChain();
+    const listener = onChainChanged(() => void refreshChain());
+    return () => {
+      void listener.then((unlisten) => unlisten());
+    };
+  }, []);
   const snapshot = monitor.connections;
   const filtered = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase();
@@ -283,7 +304,7 @@ export function ConnectionsPage() {
                           {t("connections.outbound")}: {item.outbound || "—"}
                           <br />
                           {t("connections.chain")}:{" "}
-                          {item.chains.join(" → ") || "—"}
+                          {formatConnectionChain(item.chains, activeChain)}
                         </small>
                       </details>
                     </td>
@@ -344,4 +365,17 @@ export function ConnectionsPage() {
       </section>
     </div>
   );
+}
+
+function formatConnectionChain(
+  raw: string[],
+  active: ChainDefinition | undefined,
+): string {
+  if (active) {
+    const managedExit = `__clasht_chain_${active.id.replaceAll("-", "")}_exit`;
+    if (raw.includes(managedExit)) {
+      return `${active.dialer.name} → ${active.exit.name}`;
+    }
+  }
+  return raw.join(" → ") || "—";
 }

@@ -5,7 +5,8 @@ use serde_yaml_ng::{Mapping, Value};
 use crate::{
     error::AppError,
     profile::storage::atomic_write,
-    proxy::RuntimeMode,
+    profile::ProfileId,
+    proxy::{materialize_chain, ChainDefinition, RuntimeMode},
     routing_overrides::{materialize_overrides, RoutingOverrideSet},
     runtime::{DnsEnhancedMode, DnsServer, DnsSource, NetworkSettings, RoutingPolicy},
     tun::{CaptureMode, TunSettings},
@@ -52,6 +53,29 @@ impl RuntimeMaterializer {
         tun_settings: &TunSettings,
         controller_secret: &str,
         overrides: &RoutingOverrideSet,
+    ) -> Result<(), AppError> {
+        Self::materialize_with_overrides_and_chains(
+            generated_path,
+            candidate_path,
+            settings,
+            tun_settings,
+            controller_secret,
+            overrides,
+            None,
+            &[],
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn materialize_with_overrides_and_chains(
+        generated_path: &Path,
+        candidate_path: &Path,
+        settings: &NetworkSettings,
+        tun_settings: &TunSettings,
+        controller_secret: &str,
+        overrides: &RoutingOverrideSet,
+        profile_id: Option<ProfileId>,
+        chains: &[ChainDefinition],
     ) -> Result<(), AppError> {
         if !settings.validate() || !tun_settings.validate() || controller_secret.is_empty() {
             return Err(AppError::InvalidNetworkSettings);
@@ -106,6 +130,9 @@ impl RuntimeMaterializer {
             insert(root, "geo-auto-update", Value::Bool(false));
         }
         let user_rules = materialize_overrides(root, overrides)?;
+        if let Some(profile_id) = profile_id {
+            materialize_chain(root, profile_id, chains)?;
+        }
         materialize_routing_rules(root, settings, tun_settings, user_rules)?;
 
         let bytes = serde_yaml_ng::to_string(&document)

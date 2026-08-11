@@ -16,7 +16,9 @@ use crate::{
     error::{AppError, CommandError},
     paths::AppPaths,
     profile::ProfileService,
-    proxy::{replay_selections, DelayJobRegistry, SelectionRepository},
+    proxy::{
+        cancel_speed_tests_from_app, replay_selections, DelayJobRegistry, SelectionRepository,
+    },
     routing_assets::ensure_runtime_routing_assets,
     runtime::{
         DnsServer, DnsSettings, NetworkSettings, NetworkSettingsRepository, RoutingPolicy,
@@ -538,6 +540,7 @@ where
             .lock()
             .map_err(|_| AppError::StateUnavailable)?;
         delay_jobs.cancel_all();
+        cancel_speed_tests_from_app(&app)?;
         let mut settings_repository = settings_state
             .lock()
             .map_err(|_| AppError::StateUnavailable)?;
@@ -577,13 +580,18 @@ where
             .lock()
             .map_err(|_| AppError::StateUnavailable)?
             .get();
-        RuntimeMaterializer::materialize_with_overrides(
+        RuntimeMaterializer::materialize_with_overrides_and_chains(
             &generated,
             &candidate,
             &next,
             &tun_settings,
             secret.value(),
             &routing_overrides,
+            Some(id),
+            &app.state::<Mutex<crate::proxy::ChainRepository>>()
+                .lock()
+                .map_err(|_| AppError::StateUnavailable)?
+                .definitions(),
         )?;
         core.test_config(&app, &candidate)?;
         profiles.apply_active_runtime_candidate(
