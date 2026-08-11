@@ -250,6 +250,22 @@ pub enum AppError {
     DiagnosticExportInProgress,
     #[error("diagnostic bundle exceeds its size limit")]
     DiagnosticSizeLimit,
+    #[error("the encrypted backup is invalid")]
+    BackupInvalid,
+    #[error("the backup password is incorrect or the backup was modified")]
+    BackupAuthenticationFailed,
+    #[error("the backup schema is not supported")]
+    BackupSchemaUnsupported,
+    #[error("the backup exceeds its size limit")]
+    BackupTooLarge,
+    #[error("the backup destination is invalid")]
+    BackupDestinationInvalid,
+    #[error("the backup restore failed")]
+    BackupRestoreFailed,
+    #[error("a backup operation is already in progress")]
+    BackupInProgress,
+    #[error("the backup operation was cancelled")]
+    BackupCancelled,
     #[error("structured log storage is unavailable")]
     #[allow(dead_code)]
     LogStorageUnavailable,
@@ -400,6 +416,14 @@ impl From<AppError> for CommandError {
             AppError::DiagnosticTaskNotFound => "diagnostic_task_not_found",
             AppError::DiagnosticExportInProgress => "diagnostic_export_in_progress",
             AppError::DiagnosticSizeLimit => "diagnostic_size_limit",
+            AppError::BackupInvalid => "backup_invalid",
+            AppError::BackupAuthenticationFailed => "backup_authentication_failed",
+            AppError::BackupSchemaUnsupported => "backup_schema_unsupported",
+            AppError::BackupTooLarge => "backup_too_large",
+            AppError::BackupDestinationInvalid => "backup_destination_invalid",
+            AppError::BackupRestoreFailed => "backup_restore_failed",
+            AppError::BackupInProgress => "backup_in_progress",
+            AppError::BackupCancelled => "backup_cancelled",
             AppError::LogStorageUnavailable => "log_storage_unavailable",
             AppError::UpdateInProgress => "update_in_progress",
             AppError::UpdateVersionInvalid => "update_version_invalid",

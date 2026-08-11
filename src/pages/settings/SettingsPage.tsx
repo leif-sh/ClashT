@@ -7,6 +7,7 @@ import { DiagnosticExportPanel } from "../../features/diagnostics/DiagnosticExpo
 import { UpdatePanel } from "../../features/updates/UpdatePanel";
 import { TunSettingsPanel } from "../../features/tun/TunSettingsPanel";
 import { SwitchControl } from "../../shared/ui/SwitchControl";
+import { BackupPanel } from "../../features/backup/BackupPanel";
 
 const themeModes: ThemeMode[] = ["system", "light", "dark"];
 
@@ -98,6 +99,7 @@ export function SettingsPage() {
       </section>
       <TunSettingsPanel />
       <NetworkSettingsPanel />
+      <BackupPanel />
       <DiagnosticExportPanel />
       <UpdatePanel />
     </div>

@@ -1,4 +1,5 @@
 mod app_update;
+mod backup;
 mod commands;
 mod core;
 mod desktop;
@@ -23,6 +24,7 @@ use std::sync::Mutex;
 use tauri::Manager;
 
 use app_update::UpdateInstallGuard;
+use backup::jobs::BackupJobRegistry;
 use commands::core::{run_from_app, CoreOperation};
 use core::CoreManager;
 use desktop::{handle_close_request, setup_tray, show_main_window};
@@ -93,6 +95,7 @@ pub fn run() {
 
             app.manage(paths);
             app.manage(UpdateInstallGuard::default());
+            app.manage(BackupJobRegistry::default());
             app.manage(AppExitCoordinator::default());
             app.manage(secret);
             app.manage(Mutex::new(settings));
@@ -166,6 +169,17 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::app::get_app_info,
+            commands::backup::export_encrypted_backup,
+            commands::backup::preview_backup_restore,
+            commands::backup::commit_backup_restore,
+            commands::backup::cancel_backup_job,
+            commands::backup::get_webdav_settings,
+            commands::backup::save_webdav_settings,
+            commands::backup::test_webdav_connection,
+            commands::backup::list_webdav_backups,
+            commands::backup::upload_webdav_backup,
+            commands::backup::download_webdav_backup,
+            commands::backup::delete_webdav_backup,
             commands::settings::get_app_settings,
             commands::settings::update_app_settings,
             commands::core::get_core_status,

@@ -13,6 +13,7 @@ mod switcher;
 mod validator;
 
 pub(crate) use composite::CompositePreview;
+pub(crate) use generator::ConfigGenerator;
 pub(crate) use model::{
     CompositeDefinition, CompositeMember, ProfileId, ProfileRecord, ProfileSourceKind,
     ProfileStatus, SubscriptionUsage, DEFAULT_SUBSCRIPTION_USER_AGENT,

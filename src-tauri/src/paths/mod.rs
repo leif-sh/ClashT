@@ -87,6 +87,14 @@ impl AppPaths {
         self.runtime_control_dir().join("routing-overrides.json")
     }
 
+    pub fn webdav_settings_file(&self) -> PathBuf {
+        self.config.join("webdav.json")
+    }
+
+    pub fn backup_work_dir(&self) -> PathBuf {
+        self.cache.join("backup")
+    }
+
     pub fn client_log_file(&self) -> PathBuf {
         self.logs.join("client.log")
     }

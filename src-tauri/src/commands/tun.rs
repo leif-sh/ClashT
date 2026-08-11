@@ -297,6 +297,10 @@ fn transition_from_app(
     result
 }
 
+pub(crate) fn disable_tun_for_restore(app: &AppHandle) -> Result<TunTransitionStatus, AppError> {
+    transition_from_app(app, None)
+}
+
 pub(crate) fn restore_persisted_tun_from_app(
     app: &AppHandle,
     settings: &TunSettings,
