@@ -1,4 +1,5 @@
 pub mod app;
+pub mod autostart;
 pub mod backup;
 pub mod chain;
 pub mod core;

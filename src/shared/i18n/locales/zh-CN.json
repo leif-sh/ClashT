@@ -600,6 +600,8 @@
     "languageDescription": "切换 clashT 的显示语言。",
     "closeToTray": "关闭到托盘",
     "closeToTrayDescription": "关闭主窗口时保持应用在后台运行。",
+    "autostart": "Windows 启动时运行 clashT",
+    "autostartDescription": "登录 Windows 后静默启动 clashT 并驻留系统托盘。",
     "startCoreOnLaunch": "启动时运行核心",
     "startCoreOnLaunchDescription": "clashT 启动后自动拉起受管 mihomo 核心。"
   },
@@ -810,6 +812,8 @@
     "deleteConfirm": "确定永久删除此远程快照吗？"
   },
   "errors": {
+    "autostart_unavailable": "无法读取 Windows 开机启动状态。",
+    "autostart_update_failed": "无法更改 Windows 开机启动设置。",
     "import_input_invalid": "导入内容为空、过大或包含不安全字段。",
     "import_format_unsupported": "无法识别此订阅、YAML 或代理 URI 格式。",
     "import_preview_expired": "导入预览已过期或已使用，请重新预览。",

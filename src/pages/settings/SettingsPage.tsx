@@ -8,6 +8,7 @@ import { UpdatePanel } from "../../features/updates/UpdatePanel";
 import { TunSettingsPanel } from "../../features/tun/TunSettingsPanel";
 import { SwitchControl } from "../../shared/ui/SwitchControl";
 import { BackupPanel } from "../../features/backup/BackupPanel";
+import { AutostartSetting } from "../../features/autostart/AutostartSetting";
 
 const themeModes: ThemeMode[] = ["system", "light", "dark"];
 
@@ -79,6 +80,8 @@ export function SettingsPage() {
             }
           />
         </div>
+
+        <AutostartSetting />
 
         <div className="setting-row">
           <div>

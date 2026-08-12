@@ -96,6 +96,10 @@ pub enum AppError {
     SecretGeneration,
     #[error("desktop integration failed")]
     DesktopIntegration,
+    #[error("the Windows autostart state is unavailable")]
+    AutostartUnavailable,
+    #[error("the Windows autostart setting could not be updated")]
+    AutostartUpdateFailed,
     #[error("failed to restrict sensitive file permissions")]
     SensitiveFilePermissions,
     #[error("profile index is corrupt")]
@@ -390,6 +394,8 @@ impl From<AppError> for CommandError {
             AppError::InvalidSettings => "invalid_settings",
             AppError::SecretGeneration => "secret_generation",
             AppError::DesktopIntegration => "desktop_integration",
+            AppError::AutostartUnavailable => "autostart_unavailable",
+            AppError::AutostartUpdateFailed => "autostart_update_failed",
             AppError::SensitiveFilePermissions => "sensitive_file_permissions",
             AppError::ProfileIndexCorrupt => "profile_index_corrupt",
             AppError::UnsupportedProfileSchema => "unsupported_profile_schema",
@@ -709,6 +715,15 @@ mod tests {
 
         let conflict = CommandError::from(AppError::TunSystemProxyConflict);
         assert_eq!(conflict.code, "tun_system_proxy_conflict");
+
+        assert_eq!(
+            CommandError::from(AppError::AutostartUnavailable).code,
+            "autostart_unavailable"
+        );
+        assert_eq!(
+            CommandError::from(AppError::AutostartUpdateFailed).code,
+            "autostart_update_failed"
+        );
     }
 
     #[test]

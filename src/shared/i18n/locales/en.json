@@ -600,6 +600,8 @@
     "languageDescription": "Change the language used by clashT.",
     "closeToTray": "Close to tray",
     "closeToTrayDescription": "Keep the application running when the main window is closed.",
+    "autostart": "Start clashT when Windows starts",
+    "autostartDescription": "Start clashT silently after Windows sign-in and keep it in the system tray.",
     "startCoreOnLaunch": "Start core on launch",
     "startCoreOnLaunchDescription": "Automatically start the managed mihomo core when clashT opens."
   },
@@ -810,6 +812,8 @@
     "deleteConfirm": "Permanently delete this remote snapshot?"
   },
   "errors": {
+    "autostart_unavailable": "Windows startup status is unavailable.",
+    "autostart_update_failed": "Windows startup setting could not be changed.",
     "import_input_invalid": "The import is empty, too large, or contains unsafe fields.",
     "import_format_unsupported": "This subscription, YAML, or proxy URI format is not supported.",
     "import_preview_expired": "The import preview expired or was already used. Preview it again.",

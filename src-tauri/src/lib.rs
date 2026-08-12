@@ -1,4 +1,5 @@
 mod app_update;
+mod autostart;
 mod backup;
 mod commands;
 mod core;
@@ -48,11 +49,21 @@ use system_proxy::{
 use tun::{CaptureMode, TunOrchestrator, TunSettingsRepository};
 
 pub fn run() {
+    let launch_arguments = std::env::args().skip(1).collect::<Vec<_>>();
+    let show_window_on_launch = autostart::should_show_main_window(&launch_arguments);
     let application = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
-            let _ = show_main_window(app);
+            if autostart::should_show_main_window(&args) {
+                let _ = show_main_window(app);
+            }
             commands::import::handle_deep_link_args(app, args);
         }))
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .app_name("clashT")
+                .arg(autostart::AUTOSTART_ARGUMENT)
+                .build(),
+        )
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_process::init())
@@ -66,7 +77,7 @@ pub fn run() {
                 )
                 .build(),
         )
-        .setup(|app| {
+        .setup(move |app| {
             let paths = AppPaths::discover(app.handle())?;
             let settings = SettingsRepository::load(paths.settings_file())?;
             let secret = ControllerSecret::load_or_create(paths.controller_secret_file())?;
@@ -142,10 +153,7 @@ pub fn run() {
                     None,
                 ),
             }
-            commands::import::handle_deep_link_args(
-                app.handle(),
-                std::env::args().skip(1).collect(),
-            );
+            commands::import::handle_deep_link_args(app.handle(), launch_arguments.clone());
             app.manage(SystemProxyReconciler::start(
                 app.handle().clone(),
                 &startup_proxy_status,
@@ -156,6 +164,9 @@ pub fn run() {
                 app.handle().clone(),
             ));
             setup_tray(app)?;
+            if show_window_on_launch {
+                show_main_window(app.handle())?;
+            }
             emit_status(app.handle(), &startup_proxy_status)?;
             if persisted_tun_settings.capture_mode == CaptureMode::Tun
                 && commands::tun::restore_persisted_tun_from_app(
@@ -192,6 +203,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::app::get_app_info,
+            commands::autostart::get_autostart_status,
+            commands::autostart::set_autostart_enabled,
             commands::backup::export_encrypted_backup,
             commands::backup::preview_backup_restore,
             commands::backup::commit_backup_restore,

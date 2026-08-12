@@ -1,6 +1,6 @@
 [package]
 name = "clasht"
-version = "0.1.0-9"
+version = "0.1.0-10"
 description = "clashT desktop client technical validation"
 authors = ["clashT Contributors"]
 edition = "2021"
@@ -44,6 +44,7 @@ uuid = { version = "1", features = ["serde", "v4"] }
 tungstenite = "0.28"
 zeroize = "1.8"
 zip = { version = "2.4", default-features = false, features = ["deflate"] }
+tauri-plugin-autostart = "2.5.1"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = [
