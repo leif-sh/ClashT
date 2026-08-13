@@ -66,22 +66,7 @@ export function useProxyCatalog() {
         return () => undefined;
       }),
     );
-    void getProxyCatalog()
-      .then((next) => {
-        if (!disposed) {
-          setCatalog(next);
-          setErrorCode(null);
-        }
-      })
-      .catch((error) => {
-        if (!disposed) {
-          setCatalog(null);
-          setErrorCode(normalizeCommandError(error).code);
-        }
-      })
-      .finally(() => {
-        if (!disposed) setLoading(false);
-      });
+    void Promise.resolve().then(refresh);
     return () => {
       disposed = true;
       void Promise.all(subscriptions).then((unlisteners) => {

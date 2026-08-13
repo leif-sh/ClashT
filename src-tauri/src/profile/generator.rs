@@ -24,45 +24,41 @@ impl fmt::Debug for GeneratedConfig {
     }
 }
 
-pub(crate) struct ConfigGenerator;
-
-impl ConfigGenerator {
-    // 安全字段必须在保留订阅未知字段之后最后覆盖，避免外部 YAML 改变监听范围或控制端认证。
-    pub(crate) fn generate(
-        source: &[u8],
-        controller_secret: &str,
-    ) -> Result<GeneratedConfig, AppError> {
-        let mut document: Value =
-            serde_yaml_ng::from_slice(source).map_err(|_| AppError::InvalidProfileYaml)?;
-        let root = document
-            .as_mapping_mut()
-            .ok_or(AppError::InvalidProfileYaml)?;
-        if root.is_empty() {
-            return Err(AppError::InvalidProfileYaml);
-        }
-        let proxies = Value::String("proxies".to_owned());
-        let proxy_providers = Value::String("proxy-providers".to_owned());
-        if !root.contains_key(&proxies) && !root.contains_key(&proxy_providers) {
-            return Err(AppError::InvalidProfileYaml);
-        }
-
-        remove_managed_ports(root);
-        insert(root, "mixed-port", Value::Number(MIXED_PORT.into()));
-        insert(
-            root,
-            "external-controller",
-            Value::String(format!("127.0.0.1:{CONTROLLER_PORT}")),
-        );
-        insert(root, "secret", Value::String(controller_secret.to_owned()));
-        insert(root, "allow-lan", Value::Bool(false));
-        insert(root, "bind-address", Value::String("127.0.0.1".to_owned()));
-        disable_tun(root);
-
-        let text = serde_yaml_ng::to_string(&document).map_err(|_| AppError::InvalidProfileYaml)?;
-        let bytes = text.into_bytes();
-        let hash = sha256_hex(&bytes);
-        Ok(GeneratedConfig { bytes, hash })
+// 安全字段必须在保留订阅未知字段之后最后覆盖，避免外部 YAML 改变监听范围或控制端认证。
+pub(crate) fn generate_config(
+    source: &[u8],
+    controller_secret: &str,
+) -> Result<GeneratedConfig, AppError> {
+    let mut document: Value =
+        serde_yaml_ng::from_slice(source).map_err(|_| AppError::InvalidProfileYaml)?;
+    let root = document
+        .as_mapping_mut()
+        .ok_or(AppError::InvalidProfileYaml)?;
+    if root.is_empty() {
+        return Err(AppError::InvalidProfileYaml);
     }
+    let proxies = Value::String("proxies".to_owned());
+    let proxy_providers = Value::String("proxy-providers".to_owned());
+    if !root.contains_key(&proxies) && !root.contains_key(&proxy_providers) {
+        return Err(AppError::InvalidProfileYaml);
+    }
+
+    remove_managed_ports(root);
+    insert(root, "mixed-port", Value::Number(MIXED_PORT.into()));
+    insert(
+        root,
+        "external-controller",
+        Value::String(format!("127.0.0.1:{CONTROLLER_PORT}")),
+    );
+    insert(root, "secret", Value::String(controller_secret.to_owned()));
+    insert(root, "allow-lan", Value::Bool(false));
+    insert(root, "bind-address", Value::String("127.0.0.1".to_owned()));
+    disable_tun(root);
+
+    let text = serde_yaml_ng::to_string(&document).map_err(|_| AppError::InvalidProfileYaml)?;
+    let bytes = text.into_bytes();
+    let hash = sha256_hex(&bytes);
+    Ok(GeneratedConfig { bytes, hash })
 }
 
 fn remove_managed_ports(root: &mut Mapping) {
@@ -95,7 +91,7 @@ fn sha256_hex(bytes: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::ConfigGenerator;
+    use super::generate_config;
     use crate::error::AppError;
     use serde_yaml_ng::Value;
     #[cfg(target_os = "windows")]
@@ -116,7 +112,7 @@ mod tests {
             b"rules:\n  - MATCH,DIRECT".as_slice(),
         ] {
             assert!(matches!(
-                ConfigGenerator::generate(source, "secret").unwrap_err(),
+                generate_config(source, "secret").unwrap_err(),
                 AppError::InvalidProfileYaml
             ));
         }
@@ -124,7 +120,7 @@ mod tests {
 
     #[test]
     fn overwrites_security_fields_and_preserves_unknown_fields() {
-        let generated = ConfigGenerator::generate(
+        let generated = generate_config(
             br#"
 mixed-port: 1000
 socks-port: 1001
@@ -161,8 +157,8 @@ rules:
     fn produces_a_stable_hash_for_the_same_input() {
         let source = b"proxies: []\nrules:\n  - MATCH,DIRECT\n";
 
-        let first = ConfigGenerator::generate(source, "secret").unwrap();
-        let second = ConfigGenerator::generate(source, "secret").unwrap();
+        let first = generate_config(source, "secret").unwrap();
+        let second = generate_config(source, "secret").unwrap();
 
         assert_eq!(first, second);
         assert_eq!(first.hash.len(), 64);
@@ -172,7 +168,7 @@ rules:
     #[cfg(target_os = "windows")]
     #[test]
     fn generated_config_passes_the_fixed_mihomo_test() {
-        let generated = ConfigGenerator::generate(
+        let generated = generate_config(
             b"mode: rule\nproxies: []\nproxy-groups: []\nrules:\n  - MATCH,DIRECT\n",
             "managed-secret",
         )
@@ -212,8 +208,7 @@ rules:
             "dns-and-http.yaml",
         ] {
             let generated =
-                ConfigGenerator::generate(&fs::read(fixtures.join(name)).unwrap(), "sample-secret")
-                    .unwrap();
+                generate_config(&fs::read(fixtures.join(name)).unwrap(), "sample-secret").unwrap();
             let runtime = tempdir().unwrap();
             let config = runtime.path().join("generated.yaml");
             fs::write(&config, generated.bytes).unwrap();

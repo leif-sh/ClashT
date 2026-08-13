@@ -374,7 +374,7 @@ trait CoreAdapter {
 
 ### 阶段 3：节点、模式与系统代理
 
-详细设计：`docs/stage-3-node-mode-system-proxy-plan.md`
+验收摘要：`docs/validation/stage-3/summary.md`
 
 状态：**实现与自动化验证完成；真实 Windows 人工矩阵有条件通过（更新于 2026-07-19）**
 
@@ -403,7 +403,7 @@ trait CoreAdapter {
 
 ### 阶段 4：监控与诊断
 
-详细设计：`docs/stage-4-monitoring-diagnostics-plan.md`
+验收摘要：`docs/validation/stage-4/summary.md`
 
 状态：**已完成（2026-07-16）**
 
@@ -432,7 +432,7 @@ trait CoreAdapter {
 
 ### 阶段 5：实验性 TUN
 
-详细计划：`docs/stage-5-experimental-tun-plan.md`
+验收结论：`docs/validation/stage-5/completion.md`
 
 状态：**功能实现完成；隔离 Windows 验收矩阵待执行（更新于 2026-07-22）**
 
@@ -470,7 +470,7 @@ trait CoreAdapter {
 
 ### 阶段 6：发布与更新
 
-详细计划：`docs/stage-6-release-update-plan.md`
+验收摘要：`docs/validation/stage-6/summary.md`
 
 状态：**Windows x64 Beta 实现与真实签名构建完成；远端发布闭环待验收（更新于 2026-07-19）**
 

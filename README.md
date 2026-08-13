@@ -156,13 +156,11 @@ clashT/
 详细路线与验收证据见：
 
 - [总体开发规划](docs/clasht-development-plan.md)
-- [阶段 3：节点、模式与系统代理](docs/stage-3-node-mode-system-proxy-plan.md)
-- [阶段 4：监控与诊断](docs/stage-4-monitoring-diagnostics-plan.md)
+- [阶段 3 验证摘要](docs/validation/stage-3/summary.md)
 - [阶段 4 验证摘要](docs/validation/stage-4/summary.md)
-- [阶段 5：实验性 Windows TUN](docs/stage-5-experimental-tun-plan.md)
 - [阶段 5 验收结论](docs/validation/stage-5/completion.md)
-- [阶段 6：发布与更新](docs/stage-6-release-update-plan.md)
 - [阶段 6 验证摘要](docs/validation/stage-6/summary.md)
+- [阶段 6 发布运行手册](docs/validation/stage-6/release-runbook.md)
 
 ## 安全与隐私
 

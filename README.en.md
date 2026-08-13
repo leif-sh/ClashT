@@ -156,13 +156,11 @@ clashT/
 See the detailed roadmap and verification records (currently written in Chinese):
 
 - [Overall development plan](docs/clasht-development-plan.md)
-- [Stage 3: proxies, modes, and system proxy](docs/stage-3-node-mode-system-proxy-plan.md)
-- [Stage 4: monitoring and diagnostics](docs/stage-4-monitoring-diagnostics-plan.md)
+- [Stage 3 verification summary](docs/validation/stage-3/summary.md)
 - [Stage 4 verification summary](docs/validation/stage-4/summary.md)
-- [Stage 5: experimental Windows TUN](docs/stage-5-experimental-tun-plan.md)
 - [Stage 5 acceptance decision](docs/validation/stage-5/completion.md)
-- [Stage 6: release and updates](docs/stage-6-release-update-plan.md)
 - [Stage 6 verification summary](docs/validation/stage-6/summary.md)
+- [Stage 6 release runbook](docs/validation/stage-6/release-runbook.md)
 
 ## Security and Privacy
 

@@ -1,5 +1,4 @@
 use std::{
-    fmt::Write as _,
     fs,
     net::{IpAddr, SocketAddr},
     path::Path,
@@ -8,6 +7,7 @@ use std::{
     time::Duration,
 };
 
+use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
 use reqwest::blocking::Client;
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
@@ -17,7 +17,7 @@ use url::Url;
 use crate::{
     error::AppError,
     profile::sanitize_mihomo_error,
-    proxy::{DelayResult, ProxyAvailability, ProxyGroup, ProxyGroupKind, ProxyNode, RuntimeMode},
+    proxy::{DelayResult, ProxyAvailability, ProxyGroup, ProxyGroupKind, ProxyNode},
 };
 
 const CONTROLLER_TIMEOUT: Duration = Duration::from_secs(3);
@@ -64,12 +64,6 @@ struct DelayHistory {
 
 #[allow(dead_code)]
 #[derive(Debug, Deserialize)]
-struct RuntimeConfigResponse {
-    mode: RuntimeMode,
-}
-
-#[allow(dead_code)]
-#[derive(Debug, Deserialize)]
 struct DelayResponse {
     delay: u32,
 }
@@ -78,14 +72,6 @@ struct DelayResponse {
 #[derive(Debug, Serialize)]
 struct SelectionRequest<'a> {
     name: &'a str,
-}
-
-#[allow(dead_code)]
-pub(crate) trait RuntimeCoreAdapter {
-    fn proxy_groups(&self) -> Result<Vec<ProxyGroup>, AppError>;
-    fn select_proxy(&self, group: &str, proxy: &str) -> Result<(), AppError>;
-    fn delay_test(&self, proxy: &str, timeout: Duration) -> Result<DelayResult, AppError>;
-    fn runtime_mode(&self) -> Result<RuntimeMode, AppError>;
 }
 
 #[derive(Clone, Debug)]
@@ -327,12 +313,12 @@ impl MihomoAdapter {
 
     #[allow(dead_code)]
     fn endpoint(&self, segments: &[&str]) -> Result<Url, AppError> {
-        let encoded_path = segments
+        let path = segments
             .iter()
-            .map(|segment| encode_path_segment(segment))
+            .map(|segment| utf8_percent_encode(segment, NON_ALPHANUMERIC).to_string())
             .collect::<Vec<_>>()
             .join("/");
-        Url::parse(&format!("{}/{encoded_path}", self.controller_url))
+        Url::parse(&format!("{}/{path}", self.controller_url))
             .map_err(|_| AppError::InvalidRuntimeConfig)
     }
 
@@ -380,8 +366,8 @@ fn is_transient_config_test_error(error: &AppError) -> bool {
     )
 }
 
-impl RuntimeCoreAdapter for MihomoAdapter {
-    fn proxy_groups(&self) -> Result<Vec<ProxyGroup>, AppError> {
+impl MihomoAdapter {
+    pub(crate) fn proxy_groups(&self) -> Result<Vec<ProxyGroup>, AppError> {
         let response = self
             .client()
             .map_err(|_| AppError::ControllerUnavailable)?
@@ -453,7 +439,7 @@ impl RuntimeCoreAdapter for MihomoAdapter {
         Ok(groups)
     }
 
-    fn select_proxy(&self, group: &str, proxy: &str) -> Result<(), AppError> {
+    pub(crate) fn select_proxy(&self, group: &str, proxy: &str) -> Result<(), AppError> {
         let current = self.group(group)?;
         if !current.selectable {
             return Err(AppError::ProxyGroupNotSelectable);
@@ -482,7 +468,11 @@ impl RuntimeCoreAdapter for MihomoAdapter {
             .ok_or(AppError::ProxySelectionUnconfirmed)
     }
 
-    fn delay_test(&self, proxy: &str, timeout: Duration) -> Result<DelayResult, AppError> {
+    pub(crate) fn delay_test(
+        &self,
+        proxy: &str,
+        timeout: Duration,
+    ) -> Result<DelayResult, AppError> {
         let timeout = timeout.min(MAX_DELAY_TEST_TIMEOUT);
         let mut endpoint = self.endpoint(&["proxies", proxy, "delay"])?;
         let timeout_ms = timeout.as_millis().to_string();
@@ -518,24 +508,6 @@ impl RuntimeCoreAdapter for MihomoAdapter {
             delay_ms: result.delay,
         })
     }
-
-    fn runtime_mode(&self) -> Result<RuntimeMode, AppError> {
-        let response = self
-            .client()
-            .map_err(|_| AppError::ControllerUnavailable)?
-            .get(self.endpoint(&["configs"])?)
-            .bearer_auth(&self.secret)
-            .send()
-            .map_err(|_| AppError::ControllerUnavailable)?;
-        if !response.status().is_success() {
-            return Err(AppError::ControllerUnavailable);
-        }
-
-        response
-            .json::<RuntimeConfigResponse>()
-            .map(|config| config.mode)
-            .map_err(|_| AppError::InvalidRuntimeMode)
-    }
 }
 
 #[allow(dead_code)]
@@ -553,18 +525,6 @@ fn group_kind(name: &str, proxy_type: &str) -> ProxyGroupKind {
     }
 }
 
-fn encode_path_segment(segment: &str) -> String {
-    let mut encoded = String::with_capacity(segment.len());
-    for byte in segment.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
-            encoded.push(char::from(byte));
-        } else {
-            write!(&mut encoded, "%{byte:02X}").expect("writing to a string cannot fail");
-        }
-    }
-    encoded
-}
-
 fn is_loopback(address: IpAddr) -> bool {
     address.is_loopback()
 }
@@ -573,11 +533,11 @@ fn is_loopback(address: IpAddr) -> bool {
 mod tests {
     use super::{
         append_bounded_output, classify_config_test_exit, is_transient_config_test_error,
-        MihomoAdapter, RuntimeCoreAdapter, MAX_CONFIG_TEST_OUTPUT_BYTES,
+        MihomoAdapter, MAX_CONFIG_TEST_OUTPUT_BYTES,
     };
     use crate::{
         error::{AppError, CommandError},
-        proxy::{ProxyAvailability, ProxyGroupKind, RuntimeMode},
+        proxy::{ProxyAvailability, ProxyGroupKind},
     };
     use std::{
         fs,
@@ -800,11 +760,7 @@ mod tests {
     }
 
     #[test]
-    fn reads_modes_and_classifies_delay_results() {
-        let (adapter, _, server) = mock_adapter(vec![(200, r#"{"mode":"global"}"#)]);
-        assert_eq!(adapter.runtime_mode().unwrap(), RuntimeMode::Global);
-        server.join().unwrap();
-
+    fn classifies_delay_results() {
         let (adapter, requests, server) = mock_adapter(vec![(200, r#"{"delay":87}"#)]);
         let result = adapter
             .delay_test("Node / A", Duration::from_secs(5))
@@ -909,7 +865,6 @@ mod tests {
                 kind
             );
         }
-        assert_eq!(adapter.runtime_mode().unwrap(), RuntimeMode::Rule);
         adapter.select_proxy("Select Group", "REJECT").unwrap();
 
         drop(guard);

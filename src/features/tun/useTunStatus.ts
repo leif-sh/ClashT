@@ -49,28 +49,7 @@ export function useTunStatus() {
 
   useEffect(() => {
     let disposed = false;
-    void getTunStatus()
-      .then((next) => {
-        if (!disposed) {
-          setStatus(next);
-          setErrorCode(null);
-        }
-      })
-      .catch((error) => {
-        if (!disposed) {
-          setErrorCode(normalizeCommandError(error).code);
-          setStatus((current) => ({
-            ...current,
-            component: "install_corrupt",
-            phase: "disabled",
-            service_version: null,
-            protocol_version: null,
-          }));
-        }
-      })
-      .finally(() => {
-        if (!disposed) setLoading(false);
-      });
+    void Promise.resolve().then(refresh);
     const subscription = onTunStatusChanged(() => {
       if (!disposed) void refresh();
     }).catch((error) => {

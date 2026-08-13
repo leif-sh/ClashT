@@ -13,7 +13,7 @@ use tauri_plugin_shell::process::CommandEvent;
 use uuid::Uuid;
 
 use crate::{
-    core::{adapter::RuntimeCoreAdapter, process::CoreProcess, MihomoAdapter},
+    core::{process::CoreProcess, MihomoAdapter},
     error::AppError,
     logging::StructuredLogService,
     monitoring::MonitoringSupervisor,

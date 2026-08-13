@@ -5,7 +5,7 @@ mod model;
 mod selection;
 mod speed;
 
-pub(crate) use catalog::OfflineCatalog;
+pub(crate) use catalog::load_offline_catalog;
 pub(crate) use chain::{
     chain_candidates, materialize_chain, validate_definition, ChainCandidate, ChainDefinition,
     ChainRepository, ProxyReferenceKind,

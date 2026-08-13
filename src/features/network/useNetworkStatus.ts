@@ -51,19 +51,7 @@ export function useNetworkStatus() {
         }),
       );
     };
-    void getNetworkStatus()
-      .then((next) => {
-        if (!disposed) {
-          setStatus(next);
-          setErrorCode(null);
-        }
-      })
-      .catch((error) => {
-        if (!disposed) setErrorCode(normalizeCommandError(error).code);
-      })
-      .finally(() => {
-        if (!disposed) setLoading(false);
-      });
+    void Promise.resolve().then(refresh);
     capture(onNetworkSettingsChanged(setStatus));
     capture(onRoutingPolicyChanged(setStatus));
     capture(

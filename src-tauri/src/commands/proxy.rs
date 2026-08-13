@@ -14,12 +14,12 @@ use uuid::Uuid;
 
 use crate::{
     app_update::ensure_mutations_allowed,
-    core::{adapter::RuntimeCoreAdapter, CoreManager},
+    core::CoreManager,
     error::{AppError, CommandError},
     profile::{ProfileId, ProfileService},
     proxy::{
-        execute_bounded, run_download_speed_test, validate_speed_test_url, CatalogSource,
-        ConcurrencyGate, DelayJobRegistry, OfflineCatalog, ProxyCatalog, SelectionRepository,
+        execute_bounded, load_offline_catalog, run_download_speed_test, validate_speed_test_url,
+        CatalogSource, ConcurrencyGate, DelayJobRegistry, ProxyCatalog, SelectionRepository,
         SpeedTestJobDto, SpeedTestPhase, SpeedTestRegistry, MAX_DOWNLOAD_BYTES, MIN_DOWNLOAD_BYTES,
     },
 };
@@ -136,7 +136,7 @@ pub(crate) async fn select_proxy(
         let groups = if core.is_running() {
             core.proxy_groups()?
         } else {
-            OfflineCatalog::load(
+            load_offline_catalog(
                 &profiles.generated_config_path(profile_id)?,
                 &selections.get(profile_id).groups,
             )?
@@ -536,7 +536,7 @@ fn catalog_from_app(app: &AppHandle) -> Result<ProxyCatalog, AppError> {
     } else {
         (
             CatalogSource::ValidatedConfig,
-            OfflineCatalog::load(
+            load_offline_catalog(
                 &profiles.generated_config_path(profile_id)?,
                 &selections.get(profile_id).groups,
             )?,

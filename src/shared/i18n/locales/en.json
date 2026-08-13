@@ -872,7 +872,6 @@
     "speed_test_invalidated": "The active selection changed, so this result is invalid.",
     "speed_test_in_progress": "A download speed test is already running.",
     "speed_test_job_not_found": "The download test has ended or no longer exists.",
-    "invalid_runtime_mode": "The runtime mode is invalid.",
     "invalid_routing_policy": "The routing policy is invalid.",
     "global_proxy_unavailable": "The active profile has no available proxy outbound, so global proxy is unavailable.",
     "invalid_network_settings": "Network settings are invalid or unsupported.",

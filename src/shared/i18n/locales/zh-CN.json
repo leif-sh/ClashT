@@ -872,7 +872,6 @@
     "speed_test_invalidated": "测速期间活动选择发生变化，本次结果无效。",
     "speed_test_in_progress": "已有下载测速正在运行。",
     "speed_test_job_not_found": "下载测速已结束或不存在。",
-    "invalid_runtime_mode": "运行模式无效。",
     "invalid_routing_policy": "分流策略无效。",
     "global_proxy_unavailable": "当前 Profile 没有可用代理节点，无法启用全局代理。",
     "invalid_network_settings": "网络设置无效或不受支持。",

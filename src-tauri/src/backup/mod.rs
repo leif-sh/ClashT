@@ -17,7 +17,7 @@ use zip::{write::SimpleFileOptions, CompressionMethod, ZipArchive, ZipWriter};
 use crate::{
     error::AppError,
     paths::AppPaths,
-    profile::{storage::atomic_write, ConfigGenerator, ProfileService},
+    profile::{generate_config, storage::atomic_write, ProfileService},
     proxy::{ChainRepository, SelectionRepository},
     routing_overrides::RoutingOverrideRepository,
     runtime::NetworkSettingsRepository,
@@ -128,7 +128,7 @@ pub(crate) fn prepare_restore(
         }
         let source = entry.path().join("source.yaml");
         if source.is_file() {
-            let generated = ConfigGenerator::generate(&fs::read(source)?, controller_secret)?;
+            let generated = generate_config(&fs::read(source)?, controller_secret)?;
             atomic_write(&entry.path().join("generated.yaml"), &generated.bytes)?;
         }
     }

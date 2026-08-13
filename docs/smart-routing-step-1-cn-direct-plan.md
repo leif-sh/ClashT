@@ -4,7 +4,7 @@
 >
 > 日期：2026-08-06
 >
-> 上级规划：`docs/stage-5-experimental-tun-plan.md`
+> 上级规划：`docs/clasht-development-plan.md`
 >
 > 后续步骤：`docs/smart-routing-step-2-policy-model-plan.md`
 >

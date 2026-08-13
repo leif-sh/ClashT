@@ -12,10 +12,9 @@ pub(crate) mod storage;
 mod subscription;
 mod switcher;
 mod url_scheme;
-mod validator;
 
 pub(crate) use composite::CompositePreview;
-pub(crate) use generator::ConfigGenerator;
+pub(crate) use generator::generate_config;
 pub(crate) use import_preview::{
     candidate_from_text, fill_downloaded_source, parse_deep_link, DuplicateSummaryDto,
     ImportCandidate, ImportPreviewDto, ImportPreviewRegistry, ImportSourceKind,

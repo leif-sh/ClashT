@@ -12,9 +12,9 @@ use crate::{
     error::{AppError, CommandError},
     paths::AppPaths,
     profile::{
-        candidate_from_text, fill_downloaded_source, parse_deep_link, set_clash_scheme,
-        url_scheme_status, ConfigGenerator, DuplicateSummaryDto, ImportCandidate, ImportPreviewDto,
-        ImportPreviewRegistry, ImportSourceKind, ProfileService, UrlSchemeStatus,
+        candidate_from_text, fill_downloaded_source, generate_config, parse_deep_link,
+        set_clash_scheme, url_scheme_status, DuplicateSummaryDto, ImportCandidate,
+        ImportPreviewDto, ImportPreviewRegistry, ImportSourceKind, ProfileService, UrlSchemeStatus,
     },
     security::ControllerSecret,
 };
@@ -249,8 +249,7 @@ fn preview_candidate_from_app(
         fill_downloaded_source(&mut candidate, source)?;
     }
 
-    let generated =
-        ConfigGenerator::generate(&candidate.source, app.state::<ControllerSecret>().value())?;
+    let generated = generate_config(&candidate.source, app.state::<ControllerSecret>().value())?;
     let candidate_path = paths
         .runtime
         .join(format!("import-preview-{}.yaml", Uuid::new_v4()));

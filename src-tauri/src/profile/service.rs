@@ -5,11 +5,12 @@ use tauri::AppHandle;
 use uuid::Uuid;
 
 use crate::{
+    core::MihomoAdapter,
     error::AppError,
     profile::{
         composite::{build_composite, CompositeBuild, CompositeMemberSource},
-        generator::ConfigGenerator,
-        importer::LocalImporter,
+        generator::generate_config,
+        importer::read_local_profile,
         model::{
             CompositeDefinition, CompositeMember, ProfileId, ProfileRecord, ProfileSourceKind,
             ProfileStatus, COMPOSITE_SCHEMA_VERSION,
@@ -21,7 +22,6 @@ use crate::{
         },
         subscription::{validate_user_agent, SubscriptionClient},
         switcher::{rollback_runtime, ActiveConfigTransaction, RuntimeConfigController},
-        validator::ConfigValidator,
         ImportCandidate,
     },
 };
@@ -29,7 +29,6 @@ use crate::{
 pub struct ProfileService {
     repository: ProfileRepository,
     subscription_client: SubscriptionClient,
-    local_importer: LocalImporter,
 }
 
 impl ProfileService {
@@ -42,7 +41,6 @@ impl ProfileService {
         Ok(Self {
             repository,
             subscription_client: SubscriptionClient::new()?,
-            local_importer: LocalImporter,
         })
     }
 
@@ -64,7 +62,7 @@ impl ProfileService {
     }
 
     pub(crate) fn read_import_file(&self, path: &Path) -> Result<Vec<u8>, AppError> {
-        self.local_importer.read(path)
+        read_local_profile(path)
     }
 
     pub(crate) fn download_import_source(
@@ -497,7 +495,7 @@ impl ProfileService {
         path: &std::path::Path,
         now: DateTime<Utc>,
     ) -> Result<ProfileRecord, AppError> {
-        let bytes = self.local_importer.read(path)?;
+        let bytes = read_local_profile(path)?;
         self.repository.create_local_source(name, &bytes, now)
     }
 
@@ -516,11 +514,16 @@ impl ProfileService {
         F: FnOnce(),
     {
         let source = self.repository.candidate_source(id)?;
-        let generated = ConfigGenerator::generate(&source, controller_secret)?;
+        let generated = generate_config(&source, controller_secret)?;
         let candidate_path = self
             .repository
             .stage_generated_config(id, &generated.bytes)?;
-        ConfigValidator::validate(app, runtime_dir, &candidate_path, on_validation_retry)?;
+        MihomoAdapter::test_config_with_retry(
+            app,
+            runtime_dir,
+            &candidate_path,
+            on_validation_retry,
+        )?;
         self.repository
             .commit_validated_config(id, generated.hash, now)
     }
@@ -564,13 +567,13 @@ impl ProfileService {
         F: FnOnce(),
     {
         let build = self.build_composite(definition)?;
-        let generated = ConfigGenerator::generate(&build.source, controller_secret)?;
+        let generated = generate_config(&build.source, controller_secret)?;
         self.repository
             .stage_composite_source(definition.profile_id, &build.source)?;
         let candidate = self
             .repository
             .stage_generated_config(definition.profile_id, &generated.bytes)?;
-        ConfigValidator::validate(app, runtime_dir, &candidate, on_validation_retry)?;
+        MihomoAdapter::test_config_with_retry(app, runtime_dir, &candidate, on_validation_retry)?;
         let record =
             self.repository
                 .commit_validated_config(definition.profile_id, generated.hash, now)?;

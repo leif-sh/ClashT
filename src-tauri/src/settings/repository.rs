@@ -1,10 +1,10 @@
-use std::{
-    fs,
-    io::Write,
-    path::{Path, PathBuf},
-};
+use std::{fs, path::PathBuf};
 
-use crate::{error::AppError, settings::AppSettings};
+use crate::{
+    error::AppError,
+    profile::storage::{atomic_write, backup_corrupt_file},
+    settings::AppSettings,
+};
 
 #[derive(Debug)]
 pub struct SettingsRepository {
@@ -49,49 +49,6 @@ impl SettingsRepository {
             serde_json::to_vec_pretty(&self.settings).map_err(|_| AppError::InvalidSettings)?;
         atomic_write(&self.path, &bytes)
     }
-}
-
-fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), AppError> {
-    let parent = path
-        .parent()
-        .ok_or_else(|| AppError::PathUnavailable(path.display().to_string()))?;
-    fs::create_dir_all(parent)?;
-
-    let temporary = path.with_extension("json.tmp");
-    let mut file = fs::File::create(&temporary)?;
-    file.write_all(bytes)?;
-    file.sync_all()?;
-
-    let previous = path.with_extension("json.previous");
-    if path.exists() {
-        if previous.exists() {
-            fs::remove_file(&previous)?;
-        }
-        fs::rename(path, &previous)?;
-    }
-
-    if let Err(error) = fs::rename(&temporary, path) {
-        if previous.exists() {
-            let _ = fs::rename(&previous, path);
-        }
-        return Err(error.into());
-    }
-
-    if previous.exists() {
-        fs::remove_file(previous)?;
-    }
-    Ok(())
-}
-
-fn backup_corrupt_file(path: &Path) -> Result<(), AppError> {
-    if path.exists() {
-        let backup = path.with_extension("json.corrupt");
-        if backup.exists() {
-            fs::remove_file(&backup)?;
-        }
-        fs::rename(path, backup)?;
-    }
-    Ok(())
 }
 
 #[cfg(test)]

@@ -55,24 +55,7 @@ export function useProfiles() {
         }
         return () => undefined;
       });
-    void listProfiles()
-      .then((records) => {
-        if (!disposed) {
-          setProfiles(records);
-          setErrorCode(null);
-          setErrorDetail(null);
-        }
-      })
-      .catch((error) => {
-        if (!disposed) {
-          const normalized = normalizeCommandError(error);
-          setErrorCode(normalized.code);
-          setErrorDetail(normalized.detail ?? null);
-        }
-      })
-      .finally(() => {
-        if (!disposed) setLoading(false);
-      });
+    void Promise.resolve().then(load);
     const subscriptions = [
       subscribe(onProfileListChanged(() => void load())),
       subscribe(

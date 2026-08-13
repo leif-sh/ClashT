@@ -10,10 +10,7 @@ use std::{
 use uuid::Uuid;
 
 use crate::{
-    core::adapter::{MihomoAdapter, RuntimeCoreAdapter},
-    error::AppError,
-    profile::ProfileId,
-    proxy::DelayResult,
+    core::adapter::MihomoAdapter, error::AppError, profile::ProfileId, proxy::DelayResult,
 };
 
 pub(crate) const DELAY_CONCURRENCY_LIMIT: usize = 8;
