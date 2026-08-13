@@ -238,6 +238,7 @@
     "title": "Proxies",
     "description": "Browse groups and nodes from the active profile, select nodes, and run bounded delay tests.",
     "catalogTitle": "Node catalog",
+    "backToCatalog": "Back to node catalog",
     "search": "Search nodes",
     "searchPlaceholder": "Name or protocol type",
     "filter": "Availability",
@@ -331,6 +332,7 @@
   "network": {
     "quickTitle": "Runtime policy",
     "settingsTitle": "Network and system proxy",
+    "systemProxy": "System proxy",
     "routingPolicy": "Routing policy",
     "routingPolicyDescription": "Routing decides how captured traffic exits; system proxy and TUN only decide what is captured.",
     "recommended": "Recommended",

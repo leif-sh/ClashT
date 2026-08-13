@@ -15,6 +15,7 @@ export function ProxiesPage() {
   const [preferredGroup, setPreferredGroup] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [source, setSource] = useState("all");
+  const [tool, setTool] = useState<"chain" | "speed" | null>(null);
   const [viewPreferences, setViewPreferences] = useState(
     loadProxyViewPreferences,
   );
@@ -68,17 +69,28 @@ export function ProxiesPage() {
       });
   }, [availability, group, proxies.delayResults, query, sort, source]);
 
+  if (tool) {
+    return (
+      <div className="page proxies-page">
+        <ChainAndSpeedPanel
+          profileId={proxies.catalog?.profile_id ?? null}
+          currentExit={
+            proxies.catalog?.groups.find((item) => item.name === "GLOBAL")
+              ?.current ?? null
+          }
+          coreRunning={proxies.catalog?.core_running ?? false}
+          onBack={() => setTool(null)}
+          view={tool}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="page proxies-page">
-      <NetworkQuickControls />
-
-      <ChainAndSpeedPanel
-        profileId={proxies.catalog?.profile_id ?? null}
-        currentExit={
-          proxies.catalog?.groups.find((item) => item.name === "GLOBAL")
-            ?.current ?? null
-        }
-        coreRunning={proxies.catalog?.core_running ?? false}
+      <NetworkQuickControls
+        onOpenChain={() => setTool("chain")}
+        onOpenSpeed={() => setTool("speed")}
       />
 
       {proxies.errorCode ? (

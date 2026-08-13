@@ -29,6 +29,8 @@ interface Props {
   profileId: string | null;
   currentExit: string | null;
   coreRunning: boolean;
+  onBack: () => void;
+  view: "chain" | "speed";
 }
 
 function reference(profileId: string, candidate: ChainCandidate) {
@@ -50,6 +52,8 @@ export function ChainAndSpeedPanel({
   profileId,
   currentExit,
   coreRunning,
+  onBack,
+  view,
 }: Props) {
   const { t } = useTranslation();
   const [chains, setChains] = useState<ChainDefinitions>();
@@ -98,14 +102,16 @@ export function ChainAndSpeedPanel({
   }
 
   useEffect(() => {
-    if (profileId) void refresh();
-    void getSpeedTestStatus()
-      .then(setSpeed)
-      .catch(() => undefined);
-    const listeners = [
-      onChainChanged(() => void refresh()),
-      onSpeedTestProgress(setSpeed),
-    ];
+    if (view === "chain" && profileId) void refresh();
+    if (view === "speed") {
+      void getSpeedTestStatus()
+        .then(setSpeed)
+        .catch(() => undefined);
+    }
+    const listeners =
+      view === "chain"
+        ? [onChainChanged(() => void refresh())]
+        : [onSpeedTestProgress(setSpeed)];
     return () => {
       void Promise.all(listeners).then((items) =>
         items.forEach((unlisten) => unlisten()),
@@ -113,7 +119,7 @@ export function ChainAndSpeedPanel({
     };
     // refresh intentionally follows the active profile identity.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [profileId]);
+  }, [profileId, view]);
 
   function definition(enabled = true): ChainDefinition | undefined {
     if (!chains || !profileId) return undefined;
@@ -205,189 +211,204 @@ export function ChainAndSpeedPanel({
   }
 
   return (
-    <section className="proxy-advanced-grid">
-      <div className="panel chain-panel" aria-busy={busy}>
-        <div className="panel-heading">
-          <div>
-            <p className="eyebrow">TWO-HOP CHAIN</p>
-            <h2>{t("proxies.chain.title")}</h2>
-            <p>{t("proxies.chain.description")}</p>
-          </div>
-          <span
-            className={`status-pill ${active ? "status-running" : "status-idle"}`}
-          >
-            <span aria-hidden="true" />
-            {t(active ? "proxies.chain.enabled" : "proxies.chain.disabled")}
-          </span>
-        </div>
-        {error ? (
-          <p className="callout error" role="alert">
-            {t(`errors.${error}`, { defaultValue: t("errors.unknown") })}
-          </p>
-        ) : null}
-        {notice ? (
-          <p className="callout" role="status">
-            {notice}
-          </p>
-        ) : null}
-        <label>
-          {t("proxies.chain.name")}
-          <input
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-          />
-        </label>
-        <div
-          className="chain-direction"
-          aria-label={t("proxies.chain.direction")}
-        >
-          <label>
-            {t("proxies.chain.dialer")}
-            <select
-              value={dialerId}
-              onChange={(event) => setDialerId(event.target.value)}
-            >
-              <option value="">—</option>
-              {dialers.map((item) => (
-                <option value={item.stable_id} key={item.stable_id}>
-                  {item.name} · {item.proxy_type}
-                </option>
-              ))}
-            </select>
-          </label>
-          <span aria-hidden="true">→</span>
-          <label>
-            {t("proxies.chain.exit")}
-            <select
-              value={exitId}
-              onChange={(event) => setExitId(event.target.value)}
-            >
-              <option value="">—</option>
-              {exits.map((item) => (
-                <option value={item.stable_id} key={item.stable_id}>
-                  {item.name} · {item.proxy_type}
-                </option>
-              ))}
-            </select>
-          </label>
-          <span aria-hidden="true">→</span>
-          <strong>{t("proxies.chain.internet")}</strong>
-        </div>
-        <p className="chain-explanation">
-          {t("proxies.chain.exitHelp", {
-            name: exits.find((item) => item.stable_id === exitId)?.name ?? "—",
-          })}
-        </p>
-        <div className="routing-actions">
-          <button
-            disabled={busy || !dialerId || !exitId || dialerId === exitId}
-            onClick={() => void validate()}
-          >
-            {t("routing.validate")}
-          </button>
-          <button
-            className="button-primary"
-            disabled={busy || !dialerId || !exitId || dialerId === exitId}
-            onClick={() => void apply()}
-          >
-            {t("proxies.chain.apply")}
-          </button>
-          {active ? (
-            <button
-              className="button-quiet danger"
-              disabled={busy}
-              onClick={() => void disable()}
-            >
-              {t("proxies.chain.disable")}
-            </button>
-          ) : null}
-        </div>
+    <section className="proxy-tool-view">
+      <div className="proxy-tool-header">
+        <button onClick={onBack}>← {t("proxies.backToCatalog")}</button>
+        <strong>
+          {t(view === "chain" ? "proxies.chain.title" : "proxies.speed.title")}
+        </strong>
       </div>
-      <div className="panel speed-panel">
-        <div className="panel-heading">
-          <div>
-            <p className="eyebrow">CURRENT EXIT TEST</p>
-            <h2>{t("proxies.speed.title")}</h2>
-            <p>{t("proxies.speed.description")}</p>
+      {view === "chain" ? (
+        <div className="panel chain-panel" aria-busy={busy}>
+          <div className="panel-heading">
+            <div>
+              <p className="eyebrow">TWO-HOP CHAIN</p>
+              <h2>{t("proxies.chain.title")}</h2>
+              <p>{t("proxies.chain.description")}</p>
+            </div>
+            <span
+              className={`status-pill ${active ? "status-running" : "status-idle"}`}
+            >
+              <span aria-hidden="true" />
+              {t(active ? "proxies.chain.enabled" : "proxies.chain.disabled")}
+            </span>
           </div>
-        </div>
-        <div className="speed-primary">
-          <strong>{formatRate(speed?.bytes_per_second ?? null)}</strong>
-          <span>{currentExit ?? t("proxies.noSelection")}</span>
-        </div>
-        <div className="speed-metrics">
-          <span>
-            {t("proxies.speed.traffic")}{" "}
-            <strong>
-              {((speed?.transferred_bytes ?? 0) / 1024 / 1024).toFixed(2)} MiB
-            </strong>
-          </span>
-          <span>
-            {t("proxies.speed.elapsed")}{" "}
-            <strong>{((speed?.elapsed_ms ?? 0) / 1000).toFixed(1)} s</strong>
-          </span>
-          <span>
-            {t("proxies.speed.state")}{" "}
-            <strong>
-              {t(`proxies.speed.phases.${speed?.phase ?? "empty"}`)}
-            </strong>
-          </span>
-        </div>
-        <label>
-          {t("proxies.speed.endpoint")}
-          <select
-            value={endpointChoice}
-            onChange={(event) => setEndpointChoice(event.target.value)}
-          >
-            {endpoints.map((item) => (
-              <option key={item.id} value={item.id}>
-                {t(`proxies.speed.endpoints.${item.id}`)}
-              </option>
-            ))}
-            <option value="custom">
-              {t("proxies.speed.endpoints.custom")}
-            </option>
-          </select>
-        </label>
-        {endpointChoice === "custom" ? (
+          {error ? (
+            <p className="callout error" role="alert">
+              {t(`errors.${error}`, { defaultValue: t("errors.unknown") })}
+            </p>
+          ) : null}
+          {notice ? (
+            <p className="callout" role="status">
+              {notice}
+            </p>
+          ) : null}
           <label>
-            {t("proxies.speed.customUrl")}
+            {t("proxies.chain.name")}
             <input
-              type="url"
-              value={customUrl}
-              placeholder="https://example.com/test.bin"
-              onChange={(event) => setCustomUrl(event.target.value)}
+              value={name}
+              onChange={(event) => setName(event.target.value)}
             />
           </label>
-        ) : null}
-        <label>
-          {t("proxies.speed.limit")}
-          <select
-            value={maxMiB}
-            onChange={(event) => setMaxMiB(Number(event.target.value))}
+          <div
+            className="chain-direction"
+            aria-label={t("proxies.chain.direction")}
           >
-            {[1, 5, 20].map((value) => (
-              <option key={value} value={value}>
-                {value} MiB
+            <label>
+              {t("proxies.chain.dialer")}
+              <select
+                value={dialerId}
+                onChange={(event) => setDialerId(event.target.value)}
+              >
+                <option value="">—</option>
+                {dialers.map((item) => (
+                  <option value={item.stable_id} key={item.stable_id}>
+                    {item.name} · {item.proxy_type}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <span aria-hidden="true">→</span>
+            <label>
+              {t("proxies.chain.exit")}
+              <select
+                value={exitId}
+                onChange={(event) => setExitId(event.target.value)}
+              >
+                <option value="">—</option>
+                {exits.map((item) => (
+                  <option value={item.stable_id} key={item.stable_id}>
+                    {item.name} · {item.proxy_type}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <span aria-hidden="true">→</span>
+            <strong>{t("proxies.chain.internet")}</strong>
+          </div>
+          <p className="chain-explanation">
+            {t("proxies.chain.exitHelp", {
+              name:
+                exits.find((item) => item.stable_id === exitId)?.name ?? "—",
+            })}
+          </p>
+          <div className="routing-actions">
+            <button
+              disabled={busy || !dialerId || !exitId || dialerId === exitId}
+              onClick={() => void validate()}
+            >
+              {t("routing.validate")}
+            </button>
+            <button
+              className="button-primary"
+              disabled={busy || !dialerId || !exitId || dialerId === exitId}
+              onClick={() => void apply()}
+            >
+              {t("proxies.chain.apply")}
+            </button>
+            {active ? (
+              <button
+                className="button-quiet danger"
+                disabled={busy}
+                onClick={() => void disable()}
+              >
+                {t("proxies.chain.disable")}
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : (
+        <div className="panel speed-panel">
+          <div className="panel-heading">
+            <div>
+              <p className="eyebrow">CURRENT EXIT TEST</p>
+              <h2>{t("proxies.speed.title")}</h2>
+              <p>{t("proxies.speed.description")}</p>
+            </div>
+          </div>
+          <div className="speed-primary">
+            <strong>{formatRate(speed?.bytes_per_second ?? null)}</strong>
+            <span>{currentExit ?? t("proxies.noSelection")}</span>
+          </div>
+          {error ? (
+            <p className="callout error" role="alert">
+              {t(`errors.${error}`, { defaultValue: t("errors.unknown") })}
+            </p>
+          ) : null}
+          <div className="speed-metrics">
+            <span>
+              {t("proxies.speed.traffic")}{" "}
+              <strong>
+                {((speed?.transferred_bytes ?? 0) / 1024 / 1024).toFixed(2)} MiB
+              </strong>
+            </span>
+            <span>
+              {t("proxies.speed.elapsed")}{" "}
+              <strong>{((speed?.elapsed_ms ?? 0) / 1000).toFixed(1)} s</strong>
+            </span>
+            <span>
+              {t("proxies.speed.state")}{" "}
+              <strong>
+                {t(`proxies.speed.phases.${speed?.phase ?? "empty"}`)}
+              </strong>
+            </span>
+          </div>
+          <label>
+            {t("proxies.speed.endpoint")}
+            <select
+              value={endpointChoice}
+              onChange={(event) => setEndpointChoice(event.target.value)}
+            >
+              {endpoints.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {t(`proxies.speed.endpoints.${item.id}`)}
+                </option>
+              ))}
+              <option value="custom">
+                {t("proxies.speed.endpoints.custom")}
               </option>
-            ))}
-          </select>
-        </label>
-        {speed && ["starting", "running"].includes(speed.phase) ? (
-          <button onClick={() => void cancelSpeedTest(speed.job_id)}>
-            {t("proxies.speed.cancel")}
-          </button>
-        ) : (
-          <button
-            className="button-primary"
-            disabled={!coreRunning}
-            onClick={() => void startSpeed()}
-          >
-            {t("proxies.speed.start")}
-          </button>
-        )}
-        <small>{t("proxies.speed.privacy")}</small>
-      </div>
+            </select>
+          </label>
+          {endpointChoice === "custom" ? (
+            <label>
+              {t("proxies.speed.customUrl")}
+              <input
+                type="url"
+                value={customUrl}
+                placeholder="https://example.com/test.bin"
+                onChange={(event) => setCustomUrl(event.target.value)}
+              />
+            </label>
+          ) : null}
+          <label>
+            {t("proxies.speed.limit")}
+            <select
+              value={maxMiB}
+              onChange={(event) => setMaxMiB(Number(event.target.value))}
+            >
+              {[1, 5, 20].map((value) => (
+                <option key={value} value={value}>
+                  {value} MiB
+                </option>
+              ))}
+            </select>
+          </label>
+          {speed && ["starting", "running"].includes(speed.phase) ? (
+            <button onClick={() => void cancelSpeedTest(speed.job_id)}>
+              {t("proxies.speed.cancel")}
+            </button>
+          ) : (
+            <button
+              className="button-primary"
+              disabled={!coreRunning}
+              onClick={() => void startSpeed()}
+            >
+              {t("proxies.speed.start")}
+            </button>
+          )}
+          <small>{t("proxies.speed.privacy")}</small>
+        </div>
+      )}
     </section>
   );
 }

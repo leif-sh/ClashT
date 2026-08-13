@@ -238,6 +238,7 @@
     "title": "代理节点",
     "description": "浏览当前 Profile 的策略组与节点，选择节点并执行有界延迟测试。",
     "catalogTitle": "节点目录",
+    "backToCatalog": "返回节点目录",
     "search": "搜索节点",
     "searchPlaceholder": "名称或协议类型",
     "filter": "可用状态",
@@ -331,6 +332,7 @@
   "network": {
     "quickTitle": "运行策略",
     "settingsTitle": "网络与系统代理",
+    "systemProxy": "系统代理",
     "routingPolicy": "分流策略",
     "routingPolicyDescription": "分流策略决定已捕获流量如何出站；系统代理与 TUN 只决定捕获范围。",
     "recommended": "推荐",

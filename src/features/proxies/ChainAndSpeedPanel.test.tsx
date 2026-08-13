@@ -102,6 +102,8 @@ describe("ChainAndSpeedPanel", () => {
         profileId={profileId}
         currentExit="Exit B"
         coreRunning
+        onBack={vi.fn()}
+        view="chain"
       />,
     );
 
@@ -132,6 +134,8 @@ describe("ChainAndSpeedPanel", () => {
         profileId={profileId}
         currentExit="Exit B"
         coreRunning
+        onBack={vi.fn()}
+        view="speed"
       />,
     );
 

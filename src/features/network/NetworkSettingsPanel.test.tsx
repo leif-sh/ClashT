@@ -42,6 +42,28 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("NetworkSettingsPanel", () => {
+  it("manages the system proxy from settings", async () => {
+    invokeMock.mockImplementation((command: string) => {
+      if (command === "get_network_status") return Promise.resolve(smart);
+      if (command === "enable_system_proxy") {
+        return Promise.resolve({ state: "managed", enabled: true });
+      }
+      return Promise.resolve(smart);
+    });
+    render(<NetworkSettingsPanel />);
+
+    fireEvent.click(
+      await screen.findByRole("switch", { name: "Enable system proxy" }),
+    );
+
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("enable_system_proxy"),
+    );
+    expect(
+      screen.getByRole("switch", { name: "Restore system proxy" }),
+    ).toBeChecked();
+  });
+
   it("shows four routing choices and disables global proxy without an outbound", async () => {
     render(<NetworkSettingsPanel />);
 

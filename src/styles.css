@@ -2243,6 +2243,10 @@ textarea:focus-visible {
   gap: 1rem;
 }
 
+.network-quick-heading {
+  flex-wrap: wrap;
+}
+
 .network-quick h2,
 .proxy-toolbar h2 {
   margin: 0.25rem 0 0;
@@ -2251,7 +2255,16 @@ textarea:focus-visible {
 }
 
 .network-quick-actions {
+  flex: 1 1 42rem;
+  flex-wrap: wrap;
   align-items: flex-end;
+  justify-content: flex-end;
+}
+
+.network-tool-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.58rem;
 }
 
 .segmented button.selected,
@@ -2582,10 +2595,21 @@ button.selected {
   padding: 0;
 }
 
-.proxy-advanced-grid {
+.proxy-tool-view {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(19rem, 0.65fr);
   gap: 1rem;
+}
+
+.proxy-tool-header {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.proxy-tool-header strong {
+  color: var(--text-secondary);
+  font-size: 0.82rem;
+  font-weight: 620;
 }
 
 .chain-panel,
@@ -2676,12 +2700,6 @@ button.selected {
 .speed-metrics strong {
   color: var(--text);
   font-size: 0.82rem;
-}
-
-@media (max-width: 1050px) {
-  .proxy-advanced-grid {
-    grid-template-columns: 1fr;
-  }
 }
 
 @media (max-width: 720px) {

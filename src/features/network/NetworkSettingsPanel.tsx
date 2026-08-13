@@ -8,7 +8,10 @@ import {
 import { normalizeCommandError } from "../../shared/api/errors";
 import { getTunStatus } from "../../shared/api/tun";
 import { SwitchControl } from "../../shared/ui/SwitchControl";
-import { systemProxyStateKey } from "./systemProxyPresentation";
+import {
+  systemProxyDescriptionKey,
+  systemProxyStateKey,
+} from "./systemProxyPresentation";
 import { useNetworkStatus } from "./useNetworkStatus";
 import { useRoutingAssets } from "./useRoutingAssets";
 
@@ -76,6 +79,36 @@ export function NetworkSettingsPanel() {
           })}
         </p>
       ) : null}
+
+      <div className="setting-row">
+        <div>
+          <h2>{t("network.systemProxy")}</h2>
+          <p>
+            {t(
+              `dashboard.${systemProxyDescriptionKey(network.status.system_proxy)}`,
+            )}
+          </p>
+        </div>
+        <SwitchControl
+          checked={network.status.system_proxy.state === "managed"}
+          disabled={
+            busy ||
+            tunActive ||
+            network.status.system_proxy.state === "guard_corrupt" ||
+            network.status.system_proxy.state === "recovery_required"
+          }
+          label={
+            tunActive
+              ? t("network.captureState.tun")
+              : network.operation === "systemProxy"
+                ? t("common.working")
+                : network.status.system_proxy.state === "managed"
+                  ? t("network.disableSystemProxy")
+                  : t("network.enableSystemProxy")
+          }
+          onCheckedChange={() => void network.toggleSystemProxy()}
+        />
+      </div>
 
       <fieldset className="routing-policy-fieldset" disabled={busy}>
         <legend>{t("network.routingPolicy")}</legend>
