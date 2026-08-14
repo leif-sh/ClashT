@@ -209,6 +209,8 @@
     "description": "See the real core, active profile, traffic capture, and routing policy state.",
     "runtimeSummary": "Runtime status summary",
     "proxyStatus": "Proxy status",
+    "currentNode": "Current node",
+    "currentNodeEmpty": "Current node information is unavailable.",
     "systemProxy": "System proxy",
     "systemProxyManaged": "Windows traffic is routed through clashT.",
     "systemProxyIdle": "clashT does not own the Windows system proxy.",

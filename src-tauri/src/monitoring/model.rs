@@ -11,6 +11,7 @@ pub struct ApplicationResourceSnapshotDto {
     pub observed_at: DateTime<Utc>,
     pub cpu_percent: Option<f64>,
     pub memory_bytes: u64,
+    pub total_memory_bytes: u64,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq, Serialize)]

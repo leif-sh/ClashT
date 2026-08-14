@@ -15,6 +15,7 @@ export interface ApplicationResourceSnapshot {
   observed_at: string;
   cpu_percent: number | null;
   memory_bytes: number;
+  total_memory_bytes: number;
 }
 export interface TrafficSample {
   session_id: string;

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import {
   getApplicationResourceSnapshot,
@@ -53,6 +53,10 @@ export function ApplicationResourceSummary({
 
   const cpu = snapshot?.cpu_percent;
   const cpuValue = cpu == null ? "—" : `${cpu.toFixed(1)}%`;
+  const memoryPercent = snapshot?.total_memory_bytes
+    ? Math.min(100, (snapshot.memory_bytes / snapshot.total_memory_bytes) * 100)
+    : null;
+  const memoryValue = snapshot ? formatMemory(snapshot.memory_bytes) : "—";
   const status = failed
     ? t("resources.unavailable")
     : snapshot
@@ -74,9 +78,12 @@ export function ApplicationResourceSummary({
             {status}
           </small>
         </div>
-        <div className="resource-reading">
+        <div
+          aria-label={`${t("resources.cpu")}: ${cpuValue}`}
+          className="resource-ring"
+          style={{ "--resource-percent": cpu ?? 0 } as CSSProperties}
+        >
           <strong>{cpuValue}</strong>
-          <span>{t("resources.cpuDescription")}</span>
         </div>
       </article>
       <article className="panel resource-card resource-memory">
@@ -92,11 +99,12 @@ export function ApplicationResourceSummary({
             {status}
           </small>
         </div>
-        <div className="resource-reading">
-          <strong>
-            {snapshot ? formatMemory(snapshot.memory_bytes) : "—"}
-          </strong>
-          <span>{t("resources.memoryDescription")}</span>
+        <div
+          aria-label={`${t("resources.memory")}: ${memoryValue}`}
+          className="resource-ring"
+          style={{ "--resource-percent": memoryPercent ?? 0 } as CSSProperties}
+        >
+          <strong>{memoryValue}</strong>
         </div>
       </article>
     </section>

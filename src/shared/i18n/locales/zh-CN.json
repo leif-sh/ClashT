@@ -209,6 +209,8 @@
     "description": "查看核心、活动 Profile、流量捕获与分流策略的真实状态。",
     "runtimeSummary": "运行状态摘要",
     "proxyStatus": "代理状态",
+    "currentNode": "当前节点",
+    "currentNodeEmpty": "暂无可用的当前节点信息。",
     "systemProxy": "系统代理",
     "systemProxyManaged": "Windows 流量正交由 clashT 处理。",
     "systemProxyIdle": "未由 clashT 接管 Windows 系统代理。",

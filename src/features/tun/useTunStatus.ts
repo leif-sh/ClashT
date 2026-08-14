@@ -71,6 +71,12 @@ export function useTunStatus() {
     };
   }, [refresh]);
 
+  useEffect(() => {
+    if (status.phase !== "preparing" && status.phase !== "recovering") return;
+    const interval = window.setInterval(() => void refresh(), 1_000);
+    return () => window.clearInterval(interval);
+  }, [refresh, status.phase]);
+
   const run = useCallback(
     async <T>(
       name: string,

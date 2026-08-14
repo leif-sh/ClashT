@@ -3470,36 +3470,47 @@ button.selected {
   color: var(--danger);
 }
 
-.resource-reading {
+.resource-ring {
+  --resource-color: var(--accent-strong);
   position: relative;
   z-index: 1;
-  width: fit-content;
-  margin-top: 1.4rem;
+  display: grid;
+  width: 7rem;
+  height: 7rem;
+  margin: 1rem auto 0;
+  border-radius: 50%;
+  background: conic-gradient(
+    var(--resource-color) calc(var(--resource-percent) * 1%),
+    color-mix(in srgb, var(--border) 58%, transparent) 0
+  );
+  filter: drop-shadow(
+    0 0 8px color-mix(in srgb, var(--resource-color) 28%, transparent)
+  );
+  place-items: center;
 }
 
-.resource-reading strong,
-.resource-reading span {
-  display: block;
+.resource-ring::before {
+  position: absolute;
+  width: 5.35rem;
+  height: 5.35rem;
+  border: 1px solid var(--divider);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--surface) 96%, transparent);
+  content: "";
 }
 
-.resource-reading strong {
-  color: var(--accent-strong);
-  font-size: clamp(1.55rem, 2.7vw, 2.15rem);
+.resource-ring strong {
+  position: relative;
+  color: var(--resource-color);
+  font-size: clamp(1rem, 1.7vw, 1.35rem);
   font-variant-numeric: tabular-nums;
   font-weight: 620;
-  letter-spacing: -0.04em;
+  letter-spacing: -0.025em;
+  text-align: center;
 }
 
-.resource-memory .resource-reading strong {
-  color: color-mix(in srgb, var(--violet) 84%, var(--text));
-}
-
-.resource-reading span {
-  max-width: 18rem;
-  margin-top: 0.35rem;
-  color: var(--text-muted);
-  font-size: 0.68rem;
-  line-height: 1.45;
+.resource-memory .resource-ring {
+  --resource-color: color-mix(in srgb, var(--violet) 84%, var(--text));
 }
 
 .traffic-metric {
@@ -3520,6 +3531,32 @@ button.selected {
   color: var(--text-secondary);
   font-size: 0.75rem;
   font-weight: 600;
+}
+
+.traffic-metric > .traffic-metric-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.traffic-metric-heading svg {
+  width: 1.45rem;
+  height: 1.45rem;
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--border));
+  border-radius: 7px;
+  padding: 0.25rem;
+  color: var(--accent-strong);
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface-raised));
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+
+.traffic-upload .traffic-metric-heading svg {
+  border-color: color-mix(in srgb, var(--violet) 32%, var(--border));
+  color: color-mix(in srgb, var(--violet) 84%, var(--text));
+  background: color-mix(in srgb, var(--violet) 10%, var(--surface-raised));
 }
 
 .traffic-metric > strong {

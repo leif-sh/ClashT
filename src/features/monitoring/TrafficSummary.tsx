@@ -61,7 +61,12 @@ export function TrafficSummary({
   return (
     <section className="monitoring-grid" aria-label={t("monitoring.summary")}>
       <article className="panel traffic-metric traffic-download">
-        <span>{t("monitoring.download")}</span>
+        <span className="traffic-metric-heading">
+          <svg aria-hidden="true" viewBox="0 0 24 24">
+            <path d="M12 4v16m-6-6 6 6 6-6" />
+          </svg>
+          {t("monitoring.download")}
+        </span>
         <strong>
           {live ? formatBytes(latest.download_bytes_per_second, true) : "—"}
         </strong>
@@ -72,7 +77,12 @@ export function TrafficSummary({
         </small>
       </article>
       <article className="panel traffic-metric traffic-upload">
-        <span>{t("monitoring.upload")}</span>
+        <span className="traffic-metric-heading">
+          <svg aria-hidden="true" viewBox="0 0 24 24">
+            <path d="M12 20V4m-6 6 6-6 6 6" />
+          </svg>
+          {t("monitoring.upload")}
+        </span>
         <strong>
           {live ? formatBytes(latest.upload_bytes_per_second, true) : "—"}
         </strong>

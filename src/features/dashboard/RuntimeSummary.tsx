@@ -1,33 +1,71 @@
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
-import { capturePresentation } from "../network/capturePresentation";
+import type { ProxyCatalog } from "../../shared/api/proxy";
 import { useNetworkStatus } from "../network/useNetworkStatus";
 import { useProfiles } from "../profiles/useProfiles";
-import { useTunStatus } from "../tun/useTunStatus";
+import { useProxyCatalog } from "../proxies/useProxyCatalog";
+
+export function currentProxyNode(catalog: ProxyCatalog | null) {
+  let group =
+    catalog?.groups.find((item) => item.name === "GLOBAL") ??
+    catalog?.groups.find((item) => item.current);
+  const visited = new Set<string>();
+  while (group?.current && !visited.has(group.name)) {
+    visited.add(group.name);
+    const nested = catalog?.groups.find((item) => item.name === group?.current);
+    if (!nested) break;
+    group = nested;
+  }
+  if (!group?.current) return null;
+  const current = group.current;
+  return (
+    group.nodes.find((node) => node.name === current) ??
+    catalog?.groups
+      .flatMap((item) => item.nodes)
+      .find((node) => node.name === current) ?? {
+      name: current,
+      proxy_type: "",
+      delay_ms: null,
+      availability: "unknown" as const,
+    }
+  );
+}
 
 export function RuntimeSummary() {
   const { t } = useTranslation();
   const network = useNetworkStatus();
   const profiles = useProfiles();
-  const tun = useTunStatus();
+  const proxies = useProxyCatalog();
   const activeProfile = profiles.profiles.find((profile) => profile.is_active);
-  const proxyStatus = network.status.system_proxy;
-  const capture = capturePresentation(proxyStatus, tun.status);
+  const currentNode = currentProxyNode(proxies.catalog);
 
   return (
     <section
       className="runtime-summary"
       aria-label={t("dashboard.runtimeSummary")}
     >
-      <article
-        className={`panel summary-card summary-proxy status-surface-${capture.surfaceState}`}
-      >
+      <article className="panel summary-card summary-proxy">
         <div className="summary-card-heading">
           <span className="summary-icon proxy-icon" aria-hidden="true" />
-          <span>{t(capture.labelKey)}</span>
+          <span>{t("dashboard.currentNode")}</span>
         </div>
-        <strong>{t(capture.stateKey)}</strong>
-        <p>{t(capture.descriptionKey)}</p>
+        <strong>
+          {proxies.loading
+            ? t("common.working")
+            : (currentNode?.name ?? t("proxies.noSelection"))}
+        </strong>
+        <p>
+          {currentNode
+            ? [
+                currentNode.proxy_type,
+                currentNode.delay_ms === null
+                  ? null
+                  : `${currentNode.delay_ms} ms`,
+              ]
+                .filter(Boolean)
+                .join(" · ") || t("proxies.availability.unknown")
+            : t("dashboard.currentNodeEmpty")}
+        </p>
         <Link to="/proxies">{t("dashboard.openProxies")}</Link>
       </article>
 

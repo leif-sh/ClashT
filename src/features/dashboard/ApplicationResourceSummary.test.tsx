@@ -14,6 +14,7 @@ describe("ApplicationResourceSummary", () => {
       observed_at: "2026-08-10T10:00:00Z",
       cpu_percent: 12.345,
       memory_bytes: 128 * 1024 * 1024,
+      total_memory_bytes: 16 * 1024 * 1024 * 1024,
     });
 
     render(<ApplicationResourceSummary readSnapshot={readSnapshot} />);
@@ -21,6 +22,11 @@ describe("ApplicationResourceSummary", () => {
     expect(screen.getAllByText("Measuring")).toHaveLength(2);
     await waitFor(() => expect(screen.getByText("12.3%")).toBeInTheDocument());
     expect(screen.getByText("128.0 MiB")).toBeInTheDocument();
+    expect(
+      screen
+        .getByLabelText("Memory usage: 128.0 MiB")
+        .style.getPropertyValue("--resource-percent"),
+    ).toBe("0.78125");
     expect(screen.getAllByText("Live")).toHaveLength(2);
   });
 
