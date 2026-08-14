@@ -7,13 +7,6 @@ import {
 
 const POLL_INTERVAL_MS = 1_000;
 
-function formatMemory(bytes: number) {
-  const mebibytes = bytes / 1024 / 1024;
-  return mebibytes >= 1024
-    ? `${(mebibytes / 1024).toFixed(2)} GiB`
-    : `${mebibytes.toFixed(1)} MiB`;
-}
-
 export function ApplicationResourceSummary({
   readSnapshot = getApplicationResourceSnapshot,
 }: {
@@ -53,10 +46,8 @@ export function ApplicationResourceSummary({
 
   const cpu = snapshot?.cpu_percent;
   const cpuValue = cpu == null ? "—" : `${cpu.toFixed(1)}%`;
-  const memoryPercent = snapshot?.total_memory_bytes
-    ? Math.min(100, (snapshot.memory_bytes / snapshot.total_memory_bytes) * 100)
-    : null;
-  const memoryValue = snapshot ? formatMemory(snapshot.memory_bytes) : "—";
+  const memory = snapshot?.memory_percent;
+  const memoryValue = memory == null ? "—" : `${memory.toFixed(1)}%`;
   const status = failed
     ? t("resources.unavailable")
     : snapshot
@@ -102,7 +93,7 @@ export function ApplicationResourceSummary({
         <div
           aria-label={`${t("resources.memory")}: ${memoryValue}`}
           className="resource-ring"
-          style={{ "--resource-percent": memoryPercent ?? 0 } as CSSProperties}
+          style={{ "--resource-percent": memory ?? 0 } as CSSProperties}
         >
           <strong>{memoryValue}</strong>
         </div>

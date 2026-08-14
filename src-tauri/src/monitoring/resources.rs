@@ -29,7 +29,7 @@ impl Default for ApplicationResourceMonitor {
 
 impl ApplicationResourceMonitor {
     pub fn sample(&mut self) -> Result<ApplicationResourceSnapshotDto, AppError> {
-        let (process_time_100ns, memory_bytes, total_memory_bytes) = read_process_counters()?;
+        let (process_time_100ns, memory_percent) = read_resource_counters()?;
         let current = ResourceReading {
             process_time_100ns,
             observed_at: Instant::now(),
@@ -42,8 +42,7 @@ impl ApplicationResourceMonitor {
         Ok(ApplicationResourceSnapshotDto {
             observed_at: Utc::now(),
             cpu_percent,
-            memory_bytes,
-            total_memory_bytes,
+            memory_percent,
         })
     }
 }
@@ -81,13 +80,12 @@ fn calculate_cpu_percent_from_deltas(
 }
 
 #[cfg(windows)]
-fn read_process_counters() -> Result<(u64, u64, u64), AppError> {
+fn read_resource_counters() -> Result<(u64, f64), AppError> {
     use std::mem::{size_of, zeroed};
 
     use windows_sys::Win32::{
         Foundation::FILETIME,
         System::{
-            ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS},
             SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX},
             Threading::{GetCurrentProcess, GetProcessTimes},
         },
@@ -97,8 +95,6 @@ fn read_process_counters() -> Result<(u64, u64, u64), AppError> {
     let mut exit: FILETIME = unsafe { zeroed() };
     let mut kernel: FILETIME = unsafe { zeroed() };
     let mut user: FILETIME = unsafe { zeroed() };
-    let mut memory: PROCESS_MEMORY_COUNTERS = unsafe { zeroed() };
-    memory.cb = size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
     let mut system_memory: MEMORYSTATUSEX = unsafe { zeroed() };
     system_memory.dwLength = size_of::<MEMORYSTATUSEX>() as u32;
     let process = unsafe { GetCurrentProcess() };
@@ -107,17 +103,9 @@ fn read_process_counters() -> Result<(u64, u64, u64), AppError> {
     // output pointers refer to initialized, correctly sized structures for the call.
     let times_ok =
         unsafe { GetProcessTimes(process, &mut creation, &mut exit, &mut kernel, &mut user) };
-    // SAFETY: The pseudo-handle is valid and memory.cb describes the writable structure.
-    let memory_ok = unsafe {
-        GetProcessMemoryInfo(
-            process,
-            &mut memory,
-            size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
-        )
-    };
     // SAFETY: system_memory has the required length and points to writable storage.
     let system_memory_ok = unsafe { GlobalMemoryStatusEx(&mut system_memory) };
-    if times_ok == 0 || memory_ok == 0 || system_memory_ok == 0 {
+    if times_ok == 0 || system_memory_ok == 0 {
         return Err(AppError::ApplicationResourceReadFailed);
     }
 
@@ -125,13 +113,12 @@ fn read_process_counters() -> Result<(u64, u64, u64), AppError> {
         |value: FILETIME| (u64::from(value.dwHighDateTime) << 32) | u64::from(value.dwLowDateTime);
     Ok((
         filetime_to_u64(kernel).saturating_add(filetime_to_u64(user)),
-        memory.WorkingSetSize as u64,
-        system_memory.ullTotalPhys,
+        f64::from(system_memory.dwMemoryLoad),
     ))
 }
 
 #[cfg(not(windows))]
-fn read_process_counters() -> Result<(u64, u64, u64), AppError> {
+fn read_resource_counters() -> Result<(u64, f64), AppError> {
     Err(AppError::ApplicationResourceReadFailed)
 }
 
