@@ -5,7 +5,6 @@ import {
   type ApplicationResourceSnapshot,
 } from "../../shared/api/monitoring";
 
-const MAX_SAMPLES = 30;
 const POLL_INTERVAL_MS = 1_000;
 
 function formatMemory(bytes: number) {
@@ -15,24 +14,15 @@ function formatMemory(bytes: number) {
     : `${mebibytes.toFixed(1)} MiB`;
 }
 
-function trendPoints(samples: number[]) {
-  if (samples.length < 2) return "";
-  const maximum = Math.max(1, ...samples);
-  return samples
-    .map(
-      (sample, index) =>
-        `${(index / (samples.length - 1)) * 100},${36 - (sample / maximum) * 28}`,
-    )
-    .join(" ");
-}
-
 export function ApplicationResourceSummary({
   readSnapshot = getApplicationResourceSnapshot,
 }: {
   readSnapshot?: () => Promise<ApplicationResourceSnapshot>;
 }) {
   const { t } = useTranslation();
-  const [samples, setSamples] = useState<ApplicationResourceSnapshot[]>([]);
+  const [snapshot, setSnapshot] = useState<ApplicationResourceSnapshot | null>(
+    null,
+  );
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -44,7 +34,7 @@ export function ApplicationResourceSummary({
       try {
         const next = await readSnapshot();
         if (!disposed) {
-          setSamples((current) => [...current, next].slice(-MAX_SAMPLES));
+          setSnapshot(next);
           setFailed(false);
         }
       } catch {
@@ -61,18 +51,13 @@ export function ApplicationResourceSummary({
     };
   }, [readSnapshot]);
 
-  const latest = samples.at(-1);
-  const cpu = latest?.cpu_percent;
+  const cpu = snapshot?.cpu_percent;
   const cpuValue = cpu == null ? "—" : `${cpu.toFixed(1)}%`;
   const status = failed
     ? t("resources.unavailable")
-    : latest
+    : snapshot
       ? t("resources.live")
       : t("resources.measuring");
-  const cpuHistory = samples.flatMap((sample) =>
-    sample.cpu_percent == null ? [] : [sample.cpu_percent],
-  );
-  const memoryHistory = samples.map((sample) => sample.memory_bytes);
 
   return (
     <section className="resource-summary" aria-label={t("resources.summary")}>
@@ -93,17 +78,6 @@ export function ApplicationResourceSummary({
           <strong>{cpuValue}</strong>
           <span>{t("resources.cpuDescription")}</span>
         </div>
-        {cpuHistory.length > 1 && (
-          <svg
-            className="resource-trend"
-            viewBox="0 0 100 40"
-            aria-hidden="true"
-            preserveAspectRatio="none"
-          >
-            <path d="M0 10H100M0 24H100M0 38H100" />
-            <polyline points={trendPoints(cpuHistory)} />
-          </svg>
-        )}
       </article>
       <article className="panel resource-card resource-memory">
         <div className="resource-heading">
@@ -119,20 +93,11 @@ export function ApplicationResourceSummary({
           </small>
         </div>
         <div className="resource-reading">
-          <strong>{latest ? formatMemory(latest.memory_bytes) : "—"}</strong>
+          <strong>
+            {snapshot ? formatMemory(snapshot.memory_bytes) : "—"}
+          </strong>
           <span>{t("resources.memoryDescription")}</span>
         </div>
-        {memoryHistory.length > 1 && (
-          <svg
-            className="resource-trend"
-            viewBox="0 0 100 40"
-            aria-hidden="true"
-            preserveAspectRatio="none"
-          >
-            <path d="M0 10H100M0 24H100M0 38H100" />
-            <polyline points={trendPoints(memoryHistory)} />
-          </svg>
-        )}
       </article>
     </section>
   );

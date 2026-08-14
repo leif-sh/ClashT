@@ -5,6 +5,12 @@ export interface AppInfo {
   version: string;
   stage: "stage_6";
   core_installed: boolean;
+  core_version: string | null;
+  system: {
+    name: string;
+    version: string | null;
+    architecture: string;
+  };
   controller_secret_ready: boolean;
 }
 

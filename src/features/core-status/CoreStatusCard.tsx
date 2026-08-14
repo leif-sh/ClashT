@@ -18,24 +18,15 @@ export function CoreStatusCard() {
 
   return (
     <section className="panel core-panel" aria-labelledby="core-status-title">
-      <div className="core-hero">
-        <div className="core-summary">
-          <div className="panel-heading">
-            <div>
-              <p className="eyebrow">{t("core.eyebrow")}</p>
-              <h2 id="core-status-title">{t("core.title")}</h2>
-            </div>
-            <span className={`status-pill status-${status.phase}`}>
-              <span aria-hidden="true" />
-              {t(phaseTranslationKeys[status.phase])}
-            </span>
-          </div>
-          <p className="core-description">{t("core.foundationWarning")}</p>
+      <div className="panel-heading">
+        <div>
+          <p className="eyebrow">{t("core.eyebrow")}</p>
+          <h2 id="core-status-title">{t("core.title")}</h2>
         </div>
-
-        <div className={`core-orb core-orb-${status.phase}`} aria-hidden="true">
-          <span />
-        </div>
+        <span className={`status-pill status-${status.phase}`}>
+          <span aria-hidden="true" />
+          {t(phaseTranslationKeys[status.phase])}
+        </span>
       </div>
 
       <div className="metrics">
@@ -43,10 +34,12 @@ export function CoreStatusCard() {
           <span>{t("core.restartAttempts")}</span>
           <strong>{status.restart_attempts}</strong>
         </div>
-        <div>
-          <span>{t("core.lastError")}</span>
-          <strong>{status.last_error ?? t("common.none")}</strong>
-        </div>
+        {status.last_error ? (
+          <div>
+            <span>{t("core.lastError")}</span>
+            <strong>{status.last_error}</strong>
+          </div>
+        ) : null}
       </div>
 
       {error ? (

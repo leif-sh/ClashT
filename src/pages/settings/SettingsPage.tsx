@@ -9,6 +9,7 @@ import { TunSettingsPanel } from "../../features/tun/TunSettingsPanel";
 import { SwitchControl } from "../../shared/ui/SwitchControl";
 import { BackupPanel } from "../../features/backup/BackupPanel";
 import { AutostartSetting } from "../../features/autostart/AutostartSetting";
+import { CoreStatusCard } from "../../features/core-status/CoreStatusCard";
 
 const themeModes: ThemeMode[] = ["system", "light", "dark"];
 
@@ -100,6 +101,7 @@ export function SettingsPage() {
           />
         </div>
       </section>
+      <CoreStatusCard />
       <TunSettingsPanel />
       <NetworkSettingsPanel />
       <BackupPanel />

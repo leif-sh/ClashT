@@ -989,121 +989,20 @@ button.primary,
 }
 
 .core-panel {
-  min-height: 31rem;
+  display: grid;
+  gap: 0.8rem;
+  padding: 1rem 1.1rem;
   border-color: color-mix(in srgb, var(--accent) 23%, var(--border));
   background:
-    radial-gradient(circle at 82% 28%, rgb(60 96 214 / 15%), transparent 19rem),
-    radial-gradient(circle at 8% 0%, rgb(22 183 207 / 8%), transparent 18rem),
-    linear-gradient(145deg, rgb(20 46 75 / 38%), transparent 48%),
+    radial-gradient(circle at 92% 0%, rgb(60 96 214 / 12%), transparent 14rem),
     color-mix(in srgb, var(--surface) 94%, transparent);
-}
-
-.core-hero {
-  display: grid;
-  min-height: 15rem;
-  grid-template-columns: minmax(0, 1fr) minmax(12rem, 34%);
-  align-items: center;
-  gap: 2rem;
-}
-
-.core-summary {
-  max-width: 42rem;
-}
-
-.core-description {
-  max-width: 38rem;
-  margin: 1.35rem 0 0;
-  color: var(--text-secondary);
-  font-size: 0.88rem;
-  line-height: 1.65;
-}
-
-.core-orb {
-  position: relative;
-  display: grid;
-  width: min(12rem, 72%);
-  aspect-ratio: 1;
-  place-self: center;
-  place-items: center;
-  border: 1px solid rgb(73 144 255 / 28%);
-  border-radius: 50%;
-  background:
-    repeating-radial-gradient(
-      circle,
-      transparent 0 22%,
-      rgb(83 141 255 / 13%) 22.5% 23%,
-      transparent 23.5% 31%
-    ),
-    conic-gradient(
-      from 25deg,
-      transparent 0 10%,
-      rgb(62 143 255 / 64%) 14%,
-      transparent 18% 42%,
-      rgb(123 83 246 / 62%) 46%,
-      transparent 51% 78%,
-      rgb(40 220 190 / 48%) 83%,
-      transparent 87%
-    );
-  box-shadow:
-    0 0 36px rgb(49 136 255 / 13%),
-    inset 0 0 32px rgb(49 136 255 / 8%);
-}
-
-.core-orb::before,
-.core-orb::after {
-  position: absolute;
-  border: 1px dashed rgb(94 159 255 / 24%);
-  border-radius: 50%;
-  content: "";
-}
-
-.core-orb::before {
-  inset: 13%;
-}
-
-.core-orb::after {
-  inset: 28%;
-  border-style: solid;
-  background: radial-gradient(
-    circle,
-    rgb(50 133 255 / 32%),
-    rgb(45 87 196 / 13%) 48%,
-    transparent 51%
-  );
-  box-shadow: 0 0 28px rgb(49 136 255 / 28%);
-}
-
-.core-orb > span {
-  position: relative;
-  z-index: 1;
-  width: 1.15rem;
-  height: 1.15rem;
-  border-radius: 50%;
-  background: var(--text-muted);
-  box-shadow: 0 0 24px var(--text-muted);
-}
-
-.core-orb-running > span {
-  background: var(--success);
-  box-shadow: 0 0 28px var(--success);
-}
-
-.core-orb-starting > span,
-.core-orb-stopping > span {
-  background: var(--warning);
-  box-shadow: 0 0 28px var(--warning);
-}
-
-.core-orb-error > span {
-  background: var(--danger);
-  box-shadow: 0 0 28px var(--danger);
 }
 
 .metrics {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.8rem;
-  margin: 0.8rem 0 1rem;
+  margin: 0;
 }
 
 .metrics div,
@@ -1171,7 +1070,9 @@ button.primary,
 }
 
 .core-panel > .actions {
-  padding-top: 0.2rem;
+  justify-content: flex-end;
+  border-top: 1px solid var(--divider);
+  padding-top: 0.8rem;
 }
 
 .profiles-page {
@@ -2021,15 +1922,6 @@ button.primary,
     min-height: 0;
   }
 
-  .core-hero {
-    min-height: 0;
-    grid-template-columns: 1fr;
-  }
-
-  .core-orb {
-    width: 8.5rem;
-  }
-
   .panel-heading,
   .setting-row {
     align-items: flex-start;
@@ -2122,7 +2014,8 @@ textarea:focus-visible {
 
 .dashboard-metric-grid > .monitoring-grid,
 .dashboard-metric-grid > .runtime-summary,
-.dashboard-metric-grid > .resource-summary {
+.dashboard-metric-grid > .resource-summary,
+.dashboard-metric-grid > .environment-summary {
   display: contents;
 }
 
@@ -2130,25 +2023,45 @@ textarea:focus-visible {
   order: 1;
 }
 
-.dashboard-metric-grid .traffic-metric {
+.dashboard-metric-grid .summary-mode {
   order: 2;
 }
 
-.dashboard-metric-grid .resource-cpu {
+.dashboard-metric-grid .traffic-download {
   order: 3;
 }
 
-.dashboard-metric-grid .resource-memory {
+.dashboard-metric-grid .traffic-upload {
   order: 4;
+}
+
+.dashboard-metric-grid .resource-cpu {
+  order: 5;
+}
+
+.dashboard-metric-grid .resource-memory {
+  order: 6;
 }
 
 .dashboard-metric-grid .traffic-chart-panel {
   grid-column: span 2;
-  order: 5;
+  order: 7;
 }
 
-.dashboard-metric-grid .runtime-summary > .summary-card:not(.summary-proxy) {
-  order: 6;
+.dashboard-metric-grid .summary-profile {
+  order: 8;
+}
+
+.dashboard-metric-grid .traffic-connections {
+  order: 9;
+}
+
+.dashboard-metric-grid .summary-core-info {
+  order: 10;
+}
+
+.dashboard-metric-grid .summary-system-info {
+  order: 11;
 }
 
 .summary-card {
@@ -2198,6 +2111,40 @@ textarea:focus-visible {
 
 .summary-mode > strong {
   color: color-mix(in srgb, var(--violet) 78%, var(--text));
+}
+
+.summary-system-info > strong {
+  font-size: clamp(1.05rem, 1.8vw, 1.45rem);
+}
+
+.environment-state {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 0.65rem;
+  color: var(--text-secondary);
+  font-size: 0.7rem;
+}
+
+.environment-state::before {
+  width: 0.4rem;
+  height: 0.4rem;
+  margin-right: 0.38rem;
+  border-radius: 50%;
+  background: currentColor;
+  content: "";
+}
+
+.environment-state.state-running {
+  color: var(--success);
+}
+
+.environment-state.state-starting,
+.environment-state.state-stopping {
+  color: var(--warning);
+}
+
+.environment-state.state-error {
+  color: var(--danger);
 }
 
 .summary-proxy.status-surface-managed > strong {
@@ -3555,34 +3502,6 @@ button.selected {
   line-height: 1.45;
 }
 
-.resource-trend {
-  position: absolute;
-  right: 1rem;
-  bottom: 1.2rem;
-  width: min(45%, 13rem);
-  height: 4.5rem;
-  overflow: visible;
-}
-
-.resource-trend path {
-  fill: none;
-  stroke: var(--divider);
-  stroke-width: 0.35;
-}
-
-.resource-trend polyline {
-  fill: none;
-  stroke: var(--accent-strong);
-  stroke-width: 1.25;
-  filter: drop-shadow(0 0 3px rgb(49 136 255 / 45%));
-  vector-effect: non-scaling-stroke;
-}
-
-.resource-memory .resource-trend polyline {
-  stroke: var(--violet);
-  filter: drop-shadow(0 0 3px rgb(139 92 246 / 42%));
-}
-
 .traffic-metric {
   min-height: 9.5rem;
   padding: 1.1rem;
@@ -3654,6 +3573,14 @@ button.selected {
   gap: 1.2rem;
   color: var(--text-muted);
   font-size: 0.7rem;
+}
+
+.chart-time-range {
+  display: flex;
+  justify-content: space-between;
+  margin: -0.2rem 0 0.55rem;
+  color: var(--text-muted);
+  font-size: 0.64rem;
 }
 .chart-legend span::before {
   display: inline-block;

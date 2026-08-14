@@ -1,10 +1,24 @@
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TrafficSample } from "../../shared/api/monitoring";
 import { formatBytes } from "./format";
 
+export const TRAFFIC_WINDOW_MS = 10 * 60 * 1_000;
+
+export function recentTrafficSamples(samples: TrafficSample[], now: number) {
+  const start = now - TRAFFIC_WINDOW_MS;
+  return samples
+    .filter((sample) => {
+      const observedAt = Date.parse(sample.observed_at);
+      return observedAt >= start && observedAt <= now;
+    })
+    .slice(-600);
+}
+
 function points(
   samples: TrafficSample[],
   field: "upload_bytes_per_second" | "download_bytes_per_second",
+  windowEnd: number,
 ) {
   if (samples.length < 2) return "";
   const maximum = Math.max(
@@ -14,10 +28,11 @@ function points(
       sample.download_bytes_per_second,
     ]),
   );
+  const windowStart = windowEnd - TRAFFIC_WINDOW_MS;
   return samples
     .map(
-      (sample, index) =>
-        `${(index / (samples.length - 1)) * 100},${38 - (sample[field] / maximum) * 34}`,
+      (sample) =>
+        `${Math.max(0, Math.min(100, ((Date.parse(sample.observed_at) - windowStart) / TRAFFIC_WINDOW_MS) * 100))},${38 - (sample[field] / maximum) * 34}`,
     )
     .join(" ");
 }
@@ -32,7 +47,16 @@ export function TrafficSummary({
   phase: string;
 }) {
   const { t } = useTranslation();
+  const [now, setNow] = useState(0);
+  useEffect(() => {
+    const update = () => setNow(Date.now());
+    update();
+    const interval = window.setInterval(update, 1_000);
+    return () => window.clearInterval(interval);
+  }, []);
   const latest = samples.at(-1);
+  const windowEnd = Math.max(now, Date.parse(latest?.observed_at ?? ""));
+  const chartSamples = recentTrafficSamples(samples, windowEnd);
   const live = phase === "live" && latest;
   return (
     <section className="monitoring-grid" aria-label={t("monitoring.summary")}>
@@ -41,7 +65,11 @@ export function TrafficSummary({
         <strong>
           {live ? formatBytes(latest.download_bytes_per_second, true) : "—"}
         </strong>
-        <small>{t(`monitoring.phase.${phase}`)}</small>
+        <small>
+          {t("monitoring.total", {
+            value: formatBytes(latest?.download_total_bytes ?? 0),
+          })}
+        </small>
       </article>
       <article className="panel traffic-metric traffic-upload">
         <span>{t("monitoring.upload")}</span>
@@ -54,7 +82,7 @@ export function TrafficSummary({
           })}
         </small>
       </article>
-      <article className="panel traffic-metric">
+      <article className="panel traffic-metric traffic-connections">
         <span>{t("monitoring.activeConnections")}</span>
         <strong>{connectionCount.toLocaleString()}</strong>
         <small>{t("monitoring.currentSnapshot")}</small>
@@ -69,7 +97,7 @@ export function TrafficSummary({
             {t(`monitoring.phase.${phase}`)}
           </span>
         </div>
-        {samples.length > 1 ? (
+        {chartSamples.length > 1 ? (
           <svg
             className="traffic-chart"
             viewBox="0 0 100 40"
@@ -86,16 +114,28 @@ export function TrafficSummary({
             <path className="chart-grid" d="M0 10H100M0 20H100M0 30H100" />
             <polyline
               className="chart-line chart-line-download"
-              points={points(samples, "download_bytes_per_second")}
+              points={points(
+                chartSamples,
+                "download_bytes_per_second",
+                windowEnd,
+              )}
             />
             <polyline
               className="chart-line chart-line-upload"
-              points={points(samples, "upload_bytes_per_second")}
+              points={points(
+                chartSamples,
+                "upload_bytes_per_second",
+                windowEnd,
+              )}
             />
           </svg>
         ) : (
           <p className="monitor-empty">{t("monitoring.waiting")}</p>
         )}
+        <div className="chart-time-range" aria-hidden="true">
+          <span>{t("monitoring.tenMinutesAgo")}</span>
+          <span>{t("monitoring.now")}</span>
+        </div>
         <div className="chart-legend">
           <span className="legend-download">{t("monitoring.download")}</span>
           <span className="legend-upload">{t("monitoring.upload")}</span>

@@ -44,7 +44,7 @@ export function RuntimeSummary() {
         </p>
       </article>
 
-      <article className="panel summary-card">
+      <article className="panel summary-card summary-profile">
         <div className="summary-card-heading">
           <span className="summary-icon profile-icon" aria-hidden="true" />
           <span>{t("dashboard.activeProfile")}</span>

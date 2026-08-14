@@ -222,7 +222,11 @@
     "currentRoutingPolicy": "分流策略",
     "activeProfile": "活动 Profile",
     "profileCount": "共 {{count}} 个 Profile",
-    "manageProfiles": "管理 Profile"
+    "manageProfiles": "管理 Profile",
+    "environmentSummary": "内核与系统信息",
+    "coreInfo": "Clash 内核信息",
+    "systemInfo": "当前系统信息",
+    "systemArchitecture": "应用架构：{{value}}"
   },
   "resources": {
     "summary": "clashT 实时资源占用",
@@ -671,6 +675,8 @@
     "currentSnapshot": "当前有界快照",
     "trend": "最近流量趋势",
     "total": "会话累计：{{value}}",
+    "tenMinutesAgo": "10 分钟前",
+    "now": "现在",
     "waiting": "正在等待真实流量采样，不显示虚构数据。",
     "chartLabel": "流量趋势。下载 {{download}}，上传 {{upload}}。",
     "phase": {

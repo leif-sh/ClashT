@@ -1,6 +1,6 @@
 [package]
 name = "clasht"
-version = "0.1.0-10"
+version = "0.1.0-11"
 description = "clashT desktop client technical validation"
 authors = ["clashT Contributors"]
 edition = "2021"
@@ -62,6 +62,8 @@ windows-sys = { version = "0.61.2", features = [
   "Win32_System_Threading",
   "Win32_Networking_WinInet",
   "Win32_UI_Shell",
+  "Wdk_System_SystemServices",
+  "Win32_System_SystemInformation",
 ] }
 
 [dev-dependencies]

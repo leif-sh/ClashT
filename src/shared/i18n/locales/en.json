@@ -222,7 +222,11 @@
     "currentRoutingPolicy": "Routing policy",
     "activeProfile": "Active profile",
     "profileCount": "{{count}} profiles",
-    "manageProfiles": "Manage profiles"
+    "manageProfiles": "Manage profiles",
+    "environmentSummary": "Core and system information",
+    "coreInfo": "Clash core information",
+    "systemInfo": "Current system information",
+    "systemArchitecture": "Application architecture: {{value}}"
   },
   "resources": {
     "summary": "Live clashT resource usage",
@@ -671,6 +675,8 @@
     "currentSnapshot": "Current bounded snapshot",
     "trend": "Recent traffic trend",
     "total": "Session total: {{value}}",
+    "tenMinutesAgo": "10 minutes ago",
+    "now": "Now",
     "waiting": "Waiting for real traffic samples. No synthetic data is shown.",
     "chartLabel": "Traffic trend. Download {{download}}, upload {{upload}}.",
     "phase": {
