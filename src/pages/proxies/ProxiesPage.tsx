@@ -186,12 +186,6 @@ export function ProxiesPage() {
                 {t("proxies.testGroup")}
               </button>
             )}
-            <button
-              disabled={proxies.loading}
-              onClick={() => void proxies.refresh()}
-            >
-              {t("common.refresh")}
-            </button>
           </div>
         </div>
 

@@ -31,8 +31,8 @@ vi.mock("../../features/network/NetworkQuickControls", () => ({
     onOpenSpeed: () => void;
   }) => (
     <section aria-label="Runtime policy">
-      <button onClick={onOpenChain}>Two-hop proxy chain</button>
-      <button onClick={onOpenSpeed}>Current exit speed</button>
+      <button onClick={onOpenChain}>Proxy chain</button>
+      <button onClick={onOpenSpeed}>Exit speed</button>
     </section>
   ),
 }));
@@ -60,17 +60,18 @@ describe("ProxiesPage", () => {
     expect(screen.getByLabelText("Runtime policy")).toBeVisible();
     expect(screen.getByText("Node catalog")).toBeVisible();
     expect(screen.queryByLabelText("chain tool")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Refresh" }),
+    ).not.toBeInTheDocument();
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Two-hop proxy chain" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Proxy chain" }));
     expect(screen.getByLabelText("chain tool")).toBeVisible();
     expect(screen.queryByText("Node catalog")).not.toBeInTheDocument();
 
     fireEvent.click(
       screen.getByRole("button", { name: "Back to node catalog" }),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Current exit speed" }));
+    fireEvent.click(screen.getByRole("button", { name: "Exit speed" }));
     expect(screen.getByLabelText("speed tool")).toBeVisible();
   });
 });

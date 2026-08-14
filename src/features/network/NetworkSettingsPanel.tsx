@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { RoutingPolicy } from "../../shared/api/network";
 import {
   checkRoutingRule,
   type RuleCheckResult,
@@ -8,10 +7,7 @@ import {
 import { normalizeCommandError } from "../../shared/api/errors";
 import { getTunStatus } from "../../shared/api/tun";
 import { SwitchControl } from "../../shared/ui/SwitchControl";
-import {
-  systemProxyDescriptionKey,
-  systemProxyStateKey,
-} from "./systemProxyPresentation";
+import { systemProxyDescriptionKey } from "./systemProxyPresentation";
 import { useNetworkStatus } from "./useNetworkStatus";
 import { useRoutingAssets } from "./useRoutingAssets";
 
@@ -28,12 +24,6 @@ export function NetworkSettingsPanel() {
   const [ruleError, setRuleError] = useState<string | null>(null);
   const busy = network.loading || network.operation !== null;
   const bypass = bypassEdited ? bypassDraft : network.status.bypass.join("\n");
-  const policies: RoutingPolicy[] = [
-    "smart",
-    "follow_profile",
-    "global_proxy",
-    "direct",
-  ];
   useEffect(() => {
     void getTunStatus()
       .then((status) => setTunActive(status.phase === "running"))
@@ -62,14 +52,6 @@ export function NetworkSettingsPanel() {
           <p className="eyebrow">NETWORK POLICY</p>
           <h2 id="network-settings-title">{t("network.settingsTitle")}</h2>
         </div>
-        <span
-          className={`status-pill status-${network.status.system_proxy.state}`}
-        >
-          <span aria-hidden="true" />
-          {t(
-            `network.systemProxyState.${systemProxyStateKey(network.status.system_proxy)}`,
-          )}
-        </span>
       </div>
 
       {network.errorCode ? (
@@ -109,45 +91,6 @@ export function NetworkSettingsPanel() {
           onCheckedChange={() => void network.toggleSystemProxy()}
         />
       </div>
-
-      <fieldset className="routing-policy-fieldset" disabled={busy}>
-        <legend>{t("network.routingPolicy")}</legend>
-        <p>{t("network.routingPolicyDescription")}</p>
-        <div className="routing-policy-grid">
-          {policies.map((policy) => {
-            const unavailable =
-              policy === "global_proxy" &&
-              !network.status.global_proxy_available;
-            return (
-              <label
-                className={
-                  network.status.routing_policy === policy
-                    ? "routing-policy-card selected"
-                    : "routing-policy-card"
-                }
-                key={policy}
-              >
-                <input
-                  checked={network.status.routing_policy === policy}
-                  disabled={unavailable}
-                  name="routing-policy"
-                  onChange={() => void network.setPolicy(policy)}
-                  type="radio"
-                  value={policy}
-                />
-                <span className="routing-policy-card-heading">
-                  <strong>{t(`network.policies.${policy}.name`)}</strong>
-                  {policy === "smart" ? (
-                    <small>{t("network.recommended")}</small>
-                  ) : null}
-                </span>
-                <span>{t(`network.policies.${policy}.description`)}</span>
-                {unavailable ? <em>{t("network.globalUnavailable")}</em> : null}
-              </label>
-            );
-          })}
-        </div>
-      </fieldset>
 
       <section
         className="routing-assets-card"

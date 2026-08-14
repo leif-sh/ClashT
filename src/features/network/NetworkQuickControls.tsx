@@ -2,12 +2,7 @@ import { useTranslation } from "react-i18next";
 import type { RoutingPolicy } from "../../shared/api/network";
 import { useNetworkStatus } from "./useNetworkStatus";
 
-const policies: RoutingPolicy[] = [
-  "smart",
-  "follow_profile",
-  "global_proxy",
-  "direct",
-];
+const policies: RoutingPolicy[] = ["smart", "follow_profile", "global_proxy"];
 
 interface Props {
   onOpenChain: () => void;
@@ -56,8 +51,8 @@ export function NetworkQuickControls({ onOpenChain, onOpenSpeed }: Props) {
             ))}
           </div>
           <div className="network-tool-actions">
-            <button onClick={onOpenChain}>{t("proxies.chain.title")}</button>
-            <button onClick={onOpenSpeed}>{t("proxies.speed.title")}</button>
+            <button onClick={onOpenChain}>{t("proxies.chain.action")}</button>
+            <button onClick={onOpenSpeed}>{t("proxies.speed.action")}</button>
           </div>
         </div>
       </div>

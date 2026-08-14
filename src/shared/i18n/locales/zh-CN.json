@@ -284,6 +284,7 @@
     "emptyDescription": "DIRECT-only 配置可以正常运行，但没有可选择的代理节点。",
     "noResults": "没有符合搜索和筛选条件的节点。",
     "chain": {
+      "action": "链式代理",
       "title": "两跳链式代理",
       "description": "先连接一个前置节点，再经最终出口访问目标；来源 Profile 不会被修改。",
       "enabled": "链路已启用",
@@ -301,6 +302,7 @@
       "disable": "停用链路"
     },
     "speed": {
+      "action": "出口测速",
       "title": "当前出口测速",
       "description": "通过当前实际路由执行有界下载，不改变任何代理选择。",
       "traffic": "已用流量",

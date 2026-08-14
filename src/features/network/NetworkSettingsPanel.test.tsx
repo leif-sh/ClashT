@@ -50,7 +50,7 @@ describe("NetworkSettingsPanel", () => {
       }
       return Promise.resolve(smart);
     });
-    render(<NetworkSettingsPanel />);
+    const { container } = render(<NetworkSettingsPanel />);
 
     fireEvent.click(
       await screen.findByRole("switch", { name: "Enable system proxy" }),
@@ -62,42 +62,17 @@ describe("NetworkSettingsPanel", () => {
     expect(
       screen.getByRole("switch", { name: "Restore system proxy" }),
     ).toBeChecked();
-  });
-
-  it("shows four routing choices and disables global proxy without an outbound", async () => {
-    render(<NetworkSettingsPanel />);
-
     expect(
-      await screen.findByRole("radio", { name: /Smart routing/ }),
-    ).toBeChecked();
-    expect(screen.getByRole("radio", { name: /Follow profile/ })).toBeEnabled();
-    expect(screen.getByRole("radio", { name: /Global proxy/ })).toBeDisabled();
-    expect(screen.getByRole("radio", { name: /Direct/ })).toBeEnabled();
-  });
-
-  it("keeps the confirmed policy when the backend rejects a switch", async () => {
-    invokeMock.mockImplementation((command: string) => {
-      if (command === "get_network_status") return Promise.resolve(smart);
-      if (command === "set_routing_policy") {
-        return Promise.reject({
-          code: "invalid_network_settings",
-          message: "rejected",
-        });
-      }
-      return Promise.resolve(smart);
-    });
-    render(<NetworkSettingsPanel />);
-    const direct = await screen.findByRole("radio", { name: /Direct/ });
-
-    fireEvent.click(direct);
-
-    await waitFor(() =>
-      expect(invokeMock).toHaveBeenCalledWith("set_routing_policy", {
-        input: { routing_policy: "direct" },
-      }),
-    );
-    expect(screen.getByRole("radio", { name: /Smart routing/ })).toBeChecked();
-    expect(direct).not.toBeChecked();
+      container.querySelector(
+        ".network-settings > .panel-heading > .status-pill",
+      ),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("radio", { name: /Smart routing/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("radio", { name: /Direct/ }),
+    ).not.toBeInTheDocument();
   });
 
   it("shows a predicted route without treating it as an observed connection", async () => {

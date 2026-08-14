@@ -284,6 +284,7 @@
     "emptyDescription": "A DIRECT-only profile can run normally, but has no selectable proxy nodes.",
     "noResults": "No nodes match the current search and filters.",
     "chain": {
+      "action": "Proxy chain",
       "title": "Two-hop proxy chain",
       "description": "Connect through one dialer before the final exit. The source profile remains unchanged.",
       "enabled": "Chain enabled",
@@ -301,6 +302,7 @@
       "disable": "Disable chain"
     },
     "speed": {
+      "action": "Exit speed",
       "title": "Current exit speed",
       "description": "Download a bounded test through the current effective route without changing proxy selection.",
       "traffic": "Transferred",

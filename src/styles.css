@@ -2267,6 +2267,20 @@ textarea:focus-visible {
   gap: 0.58rem;
 }
 
+.network-tool-actions button {
+  min-height: 2.2rem;
+  border-color: var(--divider);
+  color: var(--text-muted);
+  background: transparent;
+  box-shadow: none;
+}
+
+.network-tool-actions button:hover:not(:disabled) {
+  border-color: var(--border);
+  color: var(--text-secondary);
+  background: color-mix(in srgb, var(--surface-raised) 40%, transparent);
+}
+
 .segmented button.selected,
 button.selected {
   border-color: color-mix(in srgb, var(--accent) 58%, var(--border));
@@ -2311,33 +2325,6 @@ button.selected {
 .network-settings .setting-row {
   min-height: 4rem;
   padding: 0.65rem 0.2rem;
-}
-
-.routing-policy-fieldset {
-  min-width: 0;
-  margin: 0;
-  padding: 0.9rem 0.2rem 1.1rem;
-  border: 0;
-  border-bottom: 1px solid var(--divider);
-}
-
-.routing-policy-fieldset > legend {
-  padding: 0;
-  color: var(--text);
-  font-size: 0.88rem;
-  font-weight: 650;
-}
-
-.routing-policy-fieldset > p {
-  margin: 0.35rem 0 0.8rem;
-  color: var(--text-muted);
-  font-size: 0.78rem;
-}
-
-.routing-policy-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.65rem;
 }
 
 .routing-policy-card {
@@ -3960,10 +3947,6 @@ button.selected {
 }
 
 @media (max-width: 760px) {
-  .routing-policy-grid {
-    grid-template-columns: 1fr;
-  }
-
   .rule-check-controls,
   .routing-assets-grid {
     grid-template-columns: 1fr;
