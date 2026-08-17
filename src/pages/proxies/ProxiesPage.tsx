@@ -31,6 +31,7 @@ export function ProxiesPage() {
     proxies.catalog?.groups.find((item) => item.name === preferredGroup) ??
     proxies.catalog?.groups[0] ??
     null;
+  const currentNode = group?.current ?? null;
   const selectedGroup = group?.name ?? null;
   const sources = useMemo(() => {
     const values = new Set<string>();
@@ -51,11 +52,15 @@ export function ProxiesPage() {
           (!needle ||
             node.name.toLocaleLowerCase().includes(needle) ||
             node.proxy_type.toLocaleLowerCase().includes(needle)) &&
-          (availability === "all" || currentAvailability === availability) &&
+          (node.name === currentNode ||
+            availability === "all" ||
+            currentAvailability === availability) &&
           (source === "all" || node.name.startsWith(`[${source}] `))
         );
       })
       .sort((left, right) => {
+        if (left.name === currentNode) return -1;
+        if (right.name === currentNode) return 1;
         if (sort === "name") return left.name.localeCompare(right.name);
         const leftDelay =
           proxies.delayResults[left.name]?.delay_ms ??
@@ -67,7 +72,15 @@ export function ProxiesPage() {
           Number.MAX_SAFE_INTEGER;
         return leftDelay - rightDelay || left.name.localeCompare(right.name);
       });
-  }, [availability, group, proxies.delayResults, query, sort, source]);
+  }, [
+    availability,
+    currentNode,
+    group,
+    proxies.delayResults,
+    query,
+    sort,
+    source,
+  ]);
 
   if (tool) {
     return (

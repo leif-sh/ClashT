@@ -2,12 +2,18 @@
 
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../../shared/i18n";
 import { ProxiesPage } from "./ProxiesPage";
 
+const useProxyCatalogMock = vi.hoisted(() => vi.fn());
+
 vi.mock("../../features/proxies/useProxyCatalog", () => ({
-  useProxyCatalog: () => ({
+  useProxyCatalog: useProxyCatalogMock,
+}));
+
+function emptyProxyCatalog() {
+  return {
     catalog: null,
     loading: false,
     errorCode: null,
@@ -19,8 +25,14 @@ vi.mock("../../features/proxies/useProxyCatalog", () => ({
     testOne: vi.fn(),
     startBatch: vi.fn(),
     cancelBatch: vi.fn(),
-  }),
-}));
+  };
+}
+
+function nodeNames(container: HTMLElement) {
+  return [...container.querySelectorAll(".node-identity strong")].map(
+    (node) => node.textContent,
+  );
+}
 
 vi.mock("../../features/network/NetworkQuickControls", () => ({
   NetworkQuickControls: ({
@@ -52,6 +64,10 @@ vi.mock("../../features/proxies/ChainAndSpeedPanel", () => ({
 }));
 
 afterEach(cleanup);
+beforeEach(() => {
+  window.localStorage.clear();
+  useProxyCatalogMock.mockReturnValue(emptyProxyCatalog());
+});
 
 describe("ProxiesPage", () => {
   it("keeps tools secondary to the runtime policy and node catalog", () => {
@@ -73,5 +89,108 @@ describe("ProxiesPage", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Exit speed" }));
     expect(screen.getByLabelText("speed tool")).toBeVisible();
+  });
+
+  it("keeps the current node first through availability filtering and sorting", () => {
+    useProxyCatalogMock.mockReturnValue({
+      ...emptyProxyCatalog(),
+      catalog: {
+        profile_id: "profile-1",
+        source: "controller",
+        core_running: true,
+        fetched_at: "2026-08-17T00:00:00Z",
+        groups: [
+          {
+            name: "GLOBAL",
+            kind: "select",
+            current: "[A] Zulu",
+            selectable: true,
+            nodes: [
+              {
+                name: "[A] Zulu",
+                proxy_type: "ss",
+                delay_ms: 900,
+                availability: "failed",
+              },
+              {
+                name: "[A] Alpha",
+                proxy_type: "ss",
+                delay_ms: 100,
+                availability: "available",
+              },
+              {
+                name: "[B] Beta",
+                proxy_type: "ss",
+                delay_ms: 50,
+                availability: "available",
+              },
+            ],
+          },
+        ],
+      },
+    });
+
+    const { container } = render(<ProxiesPage />);
+    expect(nodeNames(container)).toEqual(["[A] Zulu", "[A] Alpha", "[B] Beta"]);
+
+    fireEvent.change(screen.getByLabelText("Sort"), {
+      target: { value: "delay" },
+    });
+    expect(nodeNames(container)).toEqual(["[A] Zulu", "[B] Beta", "[A] Alpha"]);
+
+    fireEvent.change(screen.getByLabelText("Availability"), {
+      target: { value: "available" },
+    });
+    expect(nodeNames(container)).toEqual(["[A] Zulu", "[B] Beta", "[A] Alpha"]);
+
+    fireEvent.change(screen.getByLabelText("Search nodes"), {
+      target: { value: "Alpha" },
+    });
+    expect(nodeNames(container)).toEqual(["[A] Alpha"]);
+
+    fireEvent.change(screen.getByLabelText("Search nodes"), {
+      target: { value: "" },
+    });
+    fireEvent.change(screen.getByLabelText("Source"), {
+      target: { value: "B" },
+    });
+    expect(nodeNames(container)).toEqual(["[B] Beta"]);
+  });
+
+  it("keeps the existing order when the group has no current node", () => {
+    useProxyCatalogMock.mockReturnValue({
+      ...emptyProxyCatalog(),
+      catalog: {
+        profile_id: "profile-1",
+        source: "controller",
+        core_running: true,
+        fetched_at: "2026-08-17T00:00:00Z",
+        groups: [
+          {
+            name: "GLOBAL",
+            kind: "select",
+            current: null,
+            selectable: true,
+            nodes: [
+              {
+                name: "Zulu",
+                proxy_type: "ss",
+                delay_ms: 10,
+                availability: "available",
+              },
+              {
+                name: "Alpha",
+                proxy_type: "ss",
+                delay_ms: 20,
+                availability: "available",
+              },
+            ],
+          },
+        ],
+      },
+    });
+
+    const { container } = render(<ProxiesPage />);
+    expect(nodeNames(container)).toEqual(["Alpha", "Zulu"]);
   });
 });
