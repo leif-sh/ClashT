@@ -5,6 +5,12 @@ import { AppProviders } from "./app/providers";
 import "./shared/i18n";
 import "./styles.css";
 
+document.addEventListener(
+  "contextmenu",
+  (event) => event.preventDefault(),
+  true,
+);
+
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <AppProviders>
