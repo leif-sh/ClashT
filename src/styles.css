@@ -2045,8 +2045,13 @@ textarea:focus-visible {
 
 .dashboard-metric-grid .traffic-chart-panel {
   grid-column: span 2;
-  min-height: 12rem;
   order: 7;
+}
+
+@media (min-width: 1121px) {
+  .dashboard-metric-grid {
+    grid-auto-rows: 1fr;
+  }
 }
 
 .dashboard-metric-grid .summary-profile {
