@@ -79,6 +79,13 @@ fn calculate_cpu_percent_from_deltas(
     )
 }
 
+fn calculate_memory_percent(working_set_bytes: usize, total_physical_bytes: u64) -> Option<f64> {
+    if total_physical_bytes == 0 {
+        return None;
+    }
+    Some((working_set_bytes as f64 / total_physical_bytes as f64 * 100.0).clamp(0.0, 100.0))
+}
+
 #[cfg(windows)]
 fn read_resource_counters() -> Result<(u64, f64), AppError> {
     use std::mem::{size_of, zeroed};
@@ -86,6 +93,7 @@ fn read_resource_counters() -> Result<(u64, f64), AppError> {
     use windows_sys::Win32::{
         Foundation::FILETIME,
         System::{
+            ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS},
             SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX},
             Threading::{GetCurrentProcess, GetProcessTimes},
         },
@@ -95,6 +103,8 @@ fn read_resource_counters() -> Result<(u64, f64), AppError> {
     let mut exit: FILETIME = unsafe { zeroed() };
     let mut kernel: FILETIME = unsafe { zeroed() };
     let mut user: FILETIME = unsafe { zeroed() };
+    let mut process_memory: PROCESS_MEMORY_COUNTERS = unsafe { zeroed() };
+    process_memory.cb = size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
     let mut system_memory: MEMORYSTATUSEX = unsafe { zeroed() };
     system_memory.dwLength = size_of::<MEMORYSTATUSEX>() as u32;
     let process = unsafe { GetCurrentProcess() };
@@ -103,17 +113,23 @@ fn read_resource_counters() -> Result<(u64, f64), AppError> {
     // output pointers refer to initialized, correctly sized structures for the call.
     let times_ok =
         unsafe { GetProcessTimes(process, &mut creation, &mut exit, &mut kernel, &mut user) };
+    // SAFETY: process is the current process pseudo-handle and process_memory is correctly sized.
+    let process_memory_ok =
+        unsafe { GetProcessMemoryInfo(process, &mut process_memory, process_memory.cb) };
     // SAFETY: system_memory has the required length and points to writable storage.
     let system_memory_ok = unsafe { GlobalMemoryStatusEx(&mut system_memory) };
-    if times_ok == 0 || system_memory_ok == 0 {
+    if times_ok == 0 || process_memory_ok == 0 || system_memory_ok == 0 {
         return Err(AppError::ApplicationResourceReadFailed);
     }
+    let memory_percent =
+        calculate_memory_percent(process_memory.WorkingSetSize, system_memory.ullTotalPhys)
+            .ok_or(AppError::ApplicationResourceReadFailed)?;
 
     let filetime_to_u64 =
         |value: FILETIME| (u64::from(value.dwHighDateTime) << 32) | u64::from(value.dwLowDateTime);
     Ok((
         filetime_to_u64(kernel).saturating_add(filetime_to_u64(user)),
-        f64::from(system_memory.dwMemoryLoad),
+        memory_percent,
     ))
 }
 
@@ -124,7 +140,7 @@ fn read_resource_counters() -> Result<(u64, f64), AppError> {
 
 #[cfg(test)]
 mod tests {
-    use super::calculate_cpu_percent_from_deltas;
+    use super::{calculate_cpu_percent_from_deltas, calculate_memory_percent};
     use std::time::Duration;
 
     #[test]
@@ -143,5 +159,11 @@ mod tests {
             calculate_cpu_percent_from_deltas(100_000_000, Duration::from_secs(1), 1),
             Some(100.0)
         );
+    }
+
+    #[test]
+    fn calculates_process_working_set_share_of_physical_memory() {
+        assert_eq!(calculate_memory_percent(512, 2_048), Some(25.0));
+        assert_eq!(calculate_memory_percent(512, 0), None);
     }
 }

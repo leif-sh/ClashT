@@ -2045,6 +2045,7 @@ textarea:focus-visible {
 
 .dashboard-metric-grid .traffic-chart-panel {
   grid-column: span 2;
+  min-height: 12rem;
   order: 7;
 }
 
