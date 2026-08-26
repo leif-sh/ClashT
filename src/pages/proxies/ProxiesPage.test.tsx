@@ -157,6 +157,62 @@ describe("ProxiesPage", () => {
     expect(nodeNames(container)).toEqual(["[B] Beta"]);
   });
 
+  it("opens the group that owns the currently selected node", () => {
+    useProxyCatalogMock.mockReturnValue({
+      ...emptyProxyCatalog(),
+      catalog: {
+        profile_id: "profile-1",
+        source: "controller",
+        core_running: true,
+        fetched_at: "2026-08-17T00:00:00Z",
+        groups: [
+          {
+            name: "Fallback",
+            kind: "select",
+            current: "Fallback Node",
+            selectable: true,
+            nodes: [
+              {
+                name: "Fallback Node",
+                proxy_type: "ss",
+                delay_ms: 20,
+                availability: "available",
+              },
+            ],
+          },
+          {
+            name: "Selected Group",
+            kind: "select",
+            current: "Selected Node",
+            selectable: true,
+            nodes: [
+              {
+                name: "Selected Node",
+                proxy_type: "ss",
+                delay_ms: 10,
+                availability: "available",
+              },
+            ],
+          },
+          {
+            name: "GLOBAL",
+            kind: "global",
+            current: "Selected Group",
+            selectable: true,
+            nodes: [],
+          },
+        ],
+      },
+    });
+
+    const { container } = render(<ProxiesPage />);
+
+    expect(
+      screen.getByRole("button", { name: /Selected Group/ }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(nodeNames(container)).toEqual(["Selected Node"]);
+  });
+
   it("keeps the existing order when the group has no current node", () => {
     useProxyCatalogMock.mockReturnValue({
       ...emptyProxyCatalog(),

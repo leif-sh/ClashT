@@ -28,7 +28,7 @@
     "displayName": "clashT Experimental TUN Service",
     "startType": "demand",
     "account": "LocalSystem",
-    "serviceVersion": "0.1.0-16",
+    "serviceVersion": "0.1.0-17",
     "wintun": {
       "delivery": "embedded-in-mihomo",
       "separateDll": false,
@@ -38,8 +38,8 @@
     "assets": {
       "x86_64-pc-windows-msvc": {
         "binaryFile": "clasht-service-x86_64-pc-windows-msvc.exe",
-        "binarySize": 1746432,
-        "binarySha256": "88F6ECF4D742246D2409B81DCDFF3E90983FA05713769EA33E4936F1C886D9A7"
+        "binarySize": 1746944,
+        "binarySha256": "C1BD5E4FC96373EED73B04AA7DCAC1717018A7EBC17D145494C9FDBE39FF4275"
       }
     }
   }

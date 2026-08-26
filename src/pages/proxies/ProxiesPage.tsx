@@ -27,8 +27,21 @@ export function ProxiesPage() {
     saveProxyViewPreferences(preferences);
   };
 
+  let currentGroup = proxies.catalog?.groups.find(
+    (item) => item.name === "GLOBAL",
+  );
+  const visitedGroups = new Set<string>();
+  while (currentGroup?.current && !visitedGroups.has(currentGroup.name)) {
+    visitedGroups.add(currentGroup.name);
+    const nestedGroup = proxies.catalog?.groups.find(
+      (item) => item.name === currentGroup?.current,
+    );
+    if (!nestedGroup) break;
+    currentGroup = nestedGroup;
+  }
   const group =
     proxies.catalog?.groups.find((item) => item.name === preferredGroup) ??
+    currentGroup ??
     proxies.catalog?.groups[0] ??
     null;
   const currentNode = group?.current ?? null;
