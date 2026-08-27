@@ -355,7 +355,9 @@ fn read_credential(target: &str) -> Result<String, AppError> {
         )
     };
     let words = bytes
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
         .collect::<Vec<_>>();
     let password = String::from_utf16(&words).map_err(|_| AppError::BackupRestoreFailed);
