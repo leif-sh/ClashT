@@ -2070,6 +2070,21 @@ textarea:focus-visible {
   order: 11;
 }
 
+.dashboard-metric-grid .summary-card,
+.dashboard-metric-grid .resource-card,
+.dashboard-metric-grid .traffic-metric,
+.dashboard-metric-grid .traffic-chart-panel {
+  min-height: 12rem;
+}
+
+.dashboard-metric-grid .traffic-chart-panel {
+  padding: 1.1rem;
+}
+
+.dashboard-metric-grid .traffic-chart {
+  height: 6rem;
+}
+
 .summary-card {
   min-height: 12rem;
   padding: 1.15rem;
