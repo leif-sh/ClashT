@@ -4,12 +4,14 @@ export type ProxySortMode = "name" | "delay";
 
 export interface ProxyViewPreferences {
   availability: "all" | ProxyAvailability;
+  groupByProfile: Record<string, string>;
   sort: ProxySortMode;
 }
 
 const STORAGE_KEY = "clasht.proxy-view-preferences.v1";
 const DEFAULT_PREFERENCES: ProxyViewPreferences = {
   availability: "all",
+  groupByProfile: {},
   sort: "name",
 };
 const AVAILABILITY_VALUES = new Set([
@@ -31,7 +33,15 @@ export function loadProxyViewPreferences(): ProxyViewPreferences {
       AVAILABILITY_VALUES.has(value.availability) &&
       SORT_VALUES.has(value.sort)
     ) {
-      return value as ProxyViewPreferences;
+      const groupByProfile =
+        value.groupByProfile &&
+        typeof value.groupByProfile === "object" &&
+        Object.values(value.groupByProfile).every(
+          (group) => typeof group === "string",
+        )
+          ? value.groupByProfile
+          : {};
+      return { ...value, groupByProfile } as ProxyViewPreferences;
     }
   } catch {
     // Invalid or unavailable local storage falls back to safe defaults.

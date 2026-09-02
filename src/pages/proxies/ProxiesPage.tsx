@@ -12,7 +12,6 @@ import {
 export function ProxiesPage() {
   const { t } = useTranslation();
   const proxies = useProxyCatalog();
-  const [preferredGroup, setPreferredGroup] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [source, setSource] = useState("all");
   const [tool, setTool] = useState<"chain" | "speed" | null>(null);
@@ -20,6 +19,10 @@ export function ProxiesPage() {
     loadProxyViewPreferences,
   );
   const { availability, sort } = viewPreferences;
+  const profileId = proxies.catalog?.profile_id;
+  const preferredGroup = profileId
+    ? viewPreferences.groupByProfile[profileId]
+    : null;
 
   const updateViewPreferences = (next: Partial<typeof viewPreferences>) => {
     const preferences = { ...viewPreferences, ...next };
@@ -237,7 +240,15 @@ export function ProxiesPage() {
                   aria-pressed={item.name === selectedGroup}
                   className={item.name === selectedGroup ? "active" : ""}
                   key={item.name}
-                  onClick={() => setPreferredGroup(item.name)}
+                  onClick={() =>
+                    profileId &&
+                    updateViewPreferences({
+                      groupByProfile: {
+                        ...viewPreferences.groupByProfile,
+                        [profileId]: item.name,
+                      },
+                    })
+                  }
                 >
                   <span>
                     <strong>{item.name}</strong>

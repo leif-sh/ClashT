@@ -1,7 +1,13 @@
 // @vitest-environment jsdom
 
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../../shared/i18n";
 import { ProxiesPage } from "./ProxiesPage";
@@ -157,7 +163,7 @@ describe("ProxiesPage", () => {
     expect(nodeNames(container)).toEqual(["[B] Beta"]);
   });
 
-  it("opens the group that owns the currently selected node", () => {
+  it("opens the current group then restores the last browsed group", () => {
     useProxyCatalogMock.mockReturnValue({
       ...emptyProxyCatalog(),
       catalog: {
@@ -205,12 +211,28 @@ describe("ProxiesPage", () => {
       },
     });
 
-    const { container } = render(<ProxiesPage />);
+    const { container, unmount } = render(<ProxiesPage />);
 
     expect(
       screen.getByRole("button", { name: /Selected Group/ }),
     ).toHaveAttribute("aria-pressed", "true");
     expect(nodeNames(container)).toEqual(["Selected Node"]);
+
+    fireEvent.click(
+      within(screen.getByLabelText("Proxy groups")).getByRole("button", {
+        name: /Fallback/,
+      }),
+    );
+    expect(nodeNames(container)).toEqual(["Fallback Node"]);
+    unmount();
+
+    const remounted = render(<ProxiesPage />);
+    expect(
+      within(screen.getByLabelText("Proxy groups")).getByRole("button", {
+        name: /Fallback/,
+      }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(nodeNames(remounted.container)).toEqual(["Fallback Node"]);
   });
 
   it("keeps the existing order when the group has no current node", () => {

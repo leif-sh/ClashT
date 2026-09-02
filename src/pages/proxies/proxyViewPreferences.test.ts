@@ -10,10 +10,15 @@ describe("proxy view preferences", () => {
   beforeEach(() => window.localStorage.clear());
 
   it("restores the last availability filter and sort mode", () => {
-    saveProxyViewPreferences({ availability: "available", sort: "delay" });
+    saveProxyViewPreferences({
+      availability: "available",
+      groupByProfile: { "profile-1": "Selected Group" },
+      sort: "delay",
+    });
 
     expect(loadProxyViewPreferences()).toEqual({
       availability: "available",
+      groupByProfile: { "profile-1": "Selected Group" },
       sort: "delay",
     });
   });
@@ -26,7 +31,21 @@ describe("proxy view preferences", () => {
 
     expect(loadProxyViewPreferences()).toEqual({
       availability: "all",
+      groupByProfile: {},
       sort: "name",
+    });
+  });
+
+  it("migrates preferences saved before group selection was persisted", () => {
+    window.localStorage.setItem(
+      "clasht.proxy-view-preferences.v1",
+      JSON.stringify({ availability: "available", sort: "delay" }),
+    );
+
+    expect(loadProxyViewPreferences()).toEqual({
+      availability: "available",
+      groupByProfile: {},
+      sort: "delay",
     });
   });
 });
