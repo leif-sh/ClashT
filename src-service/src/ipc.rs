@@ -172,7 +172,7 @@ mod tests {
             TunResponse::Status(ServiceStatus {
                 protocol_version: PROTOCOL_VERSION,
                 service_version: "0.1.0-1".into(),
-                core_version: "1.19.27".into(),
+                core_version: "1.19.30".into(),
                 routing_assets_version: crate::installer::ROUTING_ASSETS_VERSION.into(),
                 phase: ServicePhase::Stopped,
                 active_lease: None,

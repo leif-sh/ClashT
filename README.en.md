@@ -50,7 +50,7 @@ Development and builds currently target Windows. The recommended environment is:
 - Visual Studio 2022 Build Tools with the Desktop development with C++ workload and a Windows SDK.
 - Microsoft Edge WebView2 Runtime.
 
-Windows x64 and ARM64 sidecars for mihomo `v1.19.27` are pinned in `src-tauri/binaries/`, so the proxy core normally does not need to be installed separately.
+Windows x64 and ARM64 sidecars for mihomo `v1.19.30` are pinned in `src-tauri/binaries/`, so the proxy core normally does not need to be installed separately.
 
 ## Getting Started
 

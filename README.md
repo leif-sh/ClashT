@@ -50,7 +50,7 @@ Rust 应用服务与安全边界
 - Visual Studio 2022 Build Tools，并安装“使用 C++ 的桌面开发”工作负载和 Windows SDK。
 - Microsoft Edge WebView2 Runtime。
 
-mihomo `v1.19.27` 的 x64 与 ARM64 Windows Sidecar 已固定在 `src-tauri/binaries/`，通常无需单独安装代理核心。
+mihomo `v1.19.30` 的 x64 与 ARM64 Windows Sidecar 已固定在 `src-tauri/binaries/`，通常无需单独安装代理核心。
 
 ## 开始开发
 

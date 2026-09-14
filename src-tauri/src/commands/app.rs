@@ -101,7 +101,7 @@ mod tests {
         assert_eq!(info.name, "clashT");
         assert_eq!(info.stage, "stage_6");
         assert!(!info.core_installed);
-        assert_eq!(info.core_version.as_deref(), Some("v1.19.27"));
+        assert_eq!(info.core_version.as_deref(), Some("v1.19.30"));
         assert!(!info.system.architecture.is_empty());
         assert!(info.controller_secret_ready);
     }
@@ -121,6 +121,6 @@ mod tests {
 
     #[test]
     fn reads_the_core_version_from_the_locked_asset_manifest() {
-        assert_eq!(locked_core_version().as_deref(), Some("v1.19.27"));
+        assert_eq!(locked_core_version().as_deref(), Some("v1.19.30"));
     }
 }

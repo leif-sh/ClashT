@@ -356,7 +356,7 @@ impl ServiceRequestHandler {
         ServiceStatus {
             protocol_version: PROTOCOL_VERSION,
             service_version: env!("CARGO_PKG_VERSION").to_owned(),
-            core_version: "1.19.27".to_owned(),
+            core_version: "1.19.30".to_owned(),
             routing_assets_version: self.routing_assets_version.clone(),
             phase: self.phase.clone(),
             active_lease: self.active_lease(),

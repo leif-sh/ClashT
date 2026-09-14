@@ -956,7 +956,7 @@ mod tests {
         ServiceStatus {
             protocol_version: PROTOCOL_VERSION,
             service_version: env!("CARGO_PKG_VERSION").into(),
-            core_version: "1.19.27".into(),
+            core_version: "1.19.30".into(),
             routing_assets_version: "2026-08-06.0728".into(),
             phase,
             active_lease: None,
