@@ -8,8 +8,8 @@ pub const SERVICE_DISPLAY_NAME: &str = "clashT Experimental TUN Service";
 const INSTALL_DIRECTORY_NAME: &str = "clashT";
 const SERVICE_FILE_NAME: &str = "clasht-service.exe";
 const MIHOMO_FILE_NAME: &str = "mihomo.exe";
-const MIHOMO_SIZE: u64 = 47_169_024;
-const MIHOMO_SHA256: &str = "77F8DEE03001916C2B7C28C3094690BC5F78F0E8C2187F1488073214417DC44D";
+const MIHOMO_SIZE: u64 = 50_078_720;
+const MIHOMO_SHA256: &str = "F55B3028D9160BEB9044F21B05DD7405B46524614A19642D6291492F5F985761";
 pub const ROUTING_ASSETS_VERSION: &str = "2026-08-06.0728";
 pub(crate) const ROUTING_ASSETS: [(&str, u64, &str); 2] = [
     (

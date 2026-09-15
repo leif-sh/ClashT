@@ -1,11 +1,30 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import {
   validateTunAssets,
   validateTunInstallerConfig,
 } from "./validate-tun-assets.mjs";
 
 const target = "x86_64-pc-windows-msvc";
+test("service mihomo verification matches the packaged asset manifest", () => {
+  const locked = JSON.parse(
+    readFileSync(
+      new URL("../../src-tauri/binaries/manifest.json", import.meta.url),
+      "utf8",
+    ),
+  ).assets[target];
+  const source = readFileSync(
+    new URL("../../src-service/src/installer.rs", import.meta.url),
+    "utf8",
+  );
+  const size = source.match(/const MIHOMO_SIZE: u64 = ([\d_]+);/);
+  const hash = source.match(/const MIHOMO_SHA256: &str = "([A-Fa-f\d]+)";/);
+  assert.ok(size);
+  assert.ok(hash);
+  assert.equal(Number(size[1].replaceAll("_", "")), locked.binarySize);
+  assert.equal(hash[1].toUpperCase(), locked.binarySha256.toUpperCase());
+});
 const manifest = {
   version: "v1.19.27",
   assets: {
