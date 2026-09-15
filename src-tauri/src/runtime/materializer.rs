@@ -23,7 +23,7 @@ const MANAGED_SMART_DIRECT_RULES: [&str; 8] = [
     "IP-CIDR6,fc00::/7,DIRECT,no-resolve",
     "IP-CIDR6,fe80::/10,DIRECT,no-resolve",
     "GEOSITE,CN,DIRECT",
-    "GEOIP,CN,DIRECT,no-resolve",
+    "GEOIP,CN,DIRECT",
 ];
 
 pub(crate) struct RuntimeMaterializer;
@@ -916,7 +916,7 @@ mod tests {
                 "IP-CIDR6,fc00::/7,DIRECT,no-resolve",
                 "IP-CIDR6,fe80::/10,DIRECT,no-resolve",
                 "GEOSITE,CN,DIRECT",
-                "GEOIP,CN,DIRECT,no-resolve",
+                "GEOIP,CN,DIRECT",
                 "MATCH,GLOBAL",
             ]
         );
@@ -966,6 +966,13 @@ mod tests {
             rules
                 .iter()
                 .filter(|rule| rule.eq_ignore_ascii_case("geoip,cn,DIRECT,no-resolve"))
+                .count(),
+            1
+        );
+        assert_eq!(
+            rules
+                .iter()
+                .filter(|rule| rule.eq_ignore_ascii_case("geoip,cn,DIRECT"))
                 .count(),
             1
         );

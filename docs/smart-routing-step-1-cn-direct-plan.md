@@ -116,13 +116,13 @@ rules:
   - IP-CIDR6,fc00::/7,DIRECT,no-resolve
   - IP-CIDR6,fe80::/10,DIRECT,no-resolve
   - GEOSITE,CN,DIRECT
-  - GEOIP,CN,DIRECT,no-resolve
+  - GEOIP,CN,DIRECT
 ```
 
 约束：
 
 - `GEOSITE,CN` 必须位于 `GEOIP,CN` 前，优先利用域名信息，减少额外 IP 解析。
-- IP 规则必须带 `no-resolve`，避免仅为匹配 IP 规则触发额外 DNS 查询。
+- 固定网段规则必须带 `no-resolve`；`GEOIP,CN` 不带该参数，使未收录进 `GEOSITE,CN` 的国内域名仍能通过真实 IP 命中直连。
 - 不注入 `MATCH` 之前的重复等价项；比较时忽略规则类型和 `CN` 的 ASCII 大小写，但不尝试重排订阅规则。
 - 只把第一个 `MATCH` 视为终结位置；若 `MATCH` 后还有内容，原样保留并记录脱敏警告，不能擅自删除订阅内容。
 - `rules` 存在但不是 YAML sequence 时继续返回 `InvalidRuntimeConfig`。
@@ -210,7 +210,8 @@ scripts/release/
 - 订阅有 `MATCH,Proxy`：受管规则插入在其之前。
 - 订阅没有 `MATCH`：受管规则后追加 `MATCH,GLOBAL`。
 - 订阅已有 `GEOSITE,CN,DIRECT`：不重复注入该规则。
-- 订阅已有 `GEOIP,cn,DIRECT,no-resolve`：大小写不导致重复。
+- 订阅已有 `GEOIP,cn,DIRECT`：大小写不导致重复。
+- 订阅遗留 `GEOIP,cn,DIRECT,no-resolve`：保留订阅规则，并补充托管的可解析 `GEOIP,CN,DIRECT`。
 - 订阅显式代理规则保持在国内默认规则之前。
 - bypass 规则仍保持最高优先级。
 - 非 TUN 配置不注入任何国内规则。
