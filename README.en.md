@@ -2,22 +2,85 @@
 
 [简体中文](README.md) | [English](README.en.md)
 
-clashT is a Windows desktop proxy client built with Tauri 2, React, TypeScript, Rust, and mihomo. It runs mihomo as a controlled sidecar and provides subscription and configuration management, proxy selection, system proxy integration, runtime monitoring, and diagnostics.
+clashT is a Windows desktop proxy client built with Tauri 2, React, TypeScript, Rust, and mihomo. It runs mihomo as a controlled sidecar and keeps privileged operations—including configuration, system proxy, TUN, updates, and diagnostics—inside a Rust security boundary.
 
-> The current version is `0.1.0-1` and is being prepared for a Windows x64 Beta release. Stages 1, 2, and 4 are complete, while stage 3 is conditionally accepted because PAC/AutoDetect restoration and the remaining Windows network matrix are still open. Experimental TUN and the signed update path are implemented and automatically verified, but the isolated-Windows acceptance matrix, remote GitHub Release loop, and real in-app upgrade remain release gates.
+> Current version: `0.1.0-21`. The project is still in Beta and primarily targets Windows 10/11 x64. Validate TUN, installers, and in-app updates in a non-production environment first.
 
-## Features
+## Highlights
 
-- Manage subscriptions and local Clash/Mihomo YAML profiles, including refresh, switching, and rollback on failure.
-- Start, stop, restart, monitor, and recover the mihomo core.
-- Browse proxy groups and nodes, switch nodes, and run individual or batch latency tests.
-- Switch between Rule, Global, and Direct modes.
-- Enable, disable, and restore the Windows system proxy; configure bypass rules and LAN access.
-- Monitor real-time traffic, active connections, and core logs, with support for closing connections.
-- Export diagnostic bundles protected by an allowlist and sensitive-data scanning.
-- Use an on-demand privileged Windows service for experimental TUN, which is disabled by default and supports controlled transitions, recovery, and sanitized diagnostics.
-- Check, download, and install Ed25519-signed Beta updates after safely shutting down the core, system proxy, and TUN state.
-- Use the system tray, single-instance behavior, window state persistence, light and dark themes, and Chinese or English UI.
+- **Profile management:** Import local Clash/Mihomo YAML files, manage subscriptions, combine multiple profiles, and roll back failed updates or switches.
+- **Smart routing:** Choose smart, profile-defined, global proxy, or direct routing; define custom rules and policy groups; preview matches; and update signed geographic data.
+- **Proxies and chains:** Browse proxy groups, switch nodes, run individual or batch latency tests, and configure proxy chains.
+- **Windows integration:** Manage the system proxy, bypass list, LAN access, autostart, system tray, and single-instance behavior.
+- **Experimental TUN:** Control TUN through an on-demand privileged Windows service, with exclusion rules, recovery, and sanitized diagnostics.
+- **Monitoring:** Inspect real-time traffic, resource usage, active connections, and core logs, and close connections when needed.
+- **Backup and restore:** Create encrypted local backups or store backups through WebDAV while keeping secrets inside the controlled boundary.
+- **Secure updates:** Check, download, and install signed Beta updates after safely shutting down the core, system proxy, and TUN state.
+- **Desktop experience:** Use light and dark themes, Chinese or English UI, persistent window state, and controlled deep-link imports.
+
+## Quick Start
+
+### Requirements
+
+- Windows 10/11 x64
+- Node.js 24 and npm 11, or newer versions compatible with the lockfile
+- Rust stable with the `x86_64-pc-windows-msvc` toolchain
+- Visual Studio 2022 Build Tools with the Desktop development with C++ workload and a Windows SDK
+- Microsoft Edge WebView2 Runtime
+
+Windows x64 and ARM64 sidecars for mihomo `v1.19.30` are pinned in the repository, so the proxy core normally does not need to be installed separately. The ARM64 sidecar is included, but the complete ARM64 build and runtime workflow has not yet been accepted.
+
+### Install and run
+
+```powershell
+npm install
+npm run tauri dev
+```
+
+For frontend-only development, run:
+
+```powershell
+npm run dev
+```
+
+Vite listens on `http://localhost:1420` by default. Browser mode does not provide Tauri commands, system proxy integration, TUN, or sidecar functionality.
+
+## Verification and Builds
+
+### Frontend checks
+
+```powershell
+npm run check
+```
+
+This runs the Prettier check, ESLint, Vitest, and the production build in sequence.
+
+### Rust checks
+
+The three Rust workspaces live in `src-tauri`, `crates/tun-protocol`, and `src-service`. Run the following commands for each manifest:
+
+```powershell
+cargo fmt --manifest-path <path-to-Cargo.toml> -- --check
+cargo clippy --manifest-path <path-to-Cargo.toml> --all-targets --all-features -- -D warnings
+cargo test --manifest-path <path-to-Cargo.toml>
+```
+
+For example, the desktop manifest is `src-tauri/Cargo.toml`.
+
+### Build
+
+```powershell
+# Build frontend assets only
+npm run build
+
+# Build the Windows x64 executable without installers
+npm run tauri build -- --target x86_64-pc-windows-msvc --no-bundle
+
+# Build MSI and NSIS installers
+npm run tauri build -- --target x86_64-pc-windows-msvc
+```
+
+The executable is written to `src-tauri/target/release/`; installers are placed in its `bundle/` subdirectory.
 
 ## Architecture
 
@@ -27,152 +90,53 @@ React + TypeScript UI
    Tauri Commands / Events
           │
 Rust application services and security boundary
-  ├─ Profiles and subscriptions
-  ├─ Core lifecycle
-  ├─ Proxies, modes, and system proxy
-  ├─ Monitoring, logs, and diagnostics
-  └─ TUN orchestration and update-safe shutdown
+  ├─ Profiles, subscriptions, composition, and backups
+  ├─ Core lifecycle, proxies, routing, and system proxy
+  ├─ Monitoring, logs, diagnostics, and updates
+  └─ TUN orchestration and safe recovery
           │
  mihomo Controller (REST / WebSocket) or authenticated IPC
           │
  Local mihomo sidecar / privileged Windows service + mihomo
 ```
 
-The frontend cannot start processes, modify system settings, or access the mihomo Controller directly. The Controller Secret, full subscription URLs, and configuration contents remain within the private boundary managed by Rust.
+The frontend cannot start processes, modify system settings, or access the mihomo Controller directly. The Controller Secret, full subscription URLs, configuration contents, and backup keys remain under Rust management and are not exposed to ordinary frontend logs.
 
-## Requirements
-
-Development and builds currently target Windows. The recommended environment is:
-
-- Windows 10/11 x64. ARM64 sidecar binaries are included, but full ARM64 build and runtime verification has not been completed.
-- Node.js 24 and npm 11, or newer versions compatible with the current lockfile.
-- Rust stable with the `x86_64-pc-windows-msvc` toolchain.
-- Visual Studio 2022 Build Tools with the Desktop development with C++ workload and a Windows SDK.
-- Microsoft Edge WebView2 Runtime.
-
-Windows x64 and ARM64 sidecars for mihomo `v1.19.30` are pinned in `src-tauri/binaries/`, so the proxy core normally does not need to be installed separately.
-
-## Getting Started
-
-Install dependencies:
-
-```powershell
-npm install
-```
-
-Start the Tauri desktop development environment:
-
-```powershell
-npm run tauri dev
-```
-
-To work on the frontend only, start Vite:
-
-```powershell
-npm run dev
-```
-
-The Vite development server runs at `http://localhost:1420` by default. Browser mode does not provide Tauri native commands, system proxy integration, or sidecar functionality.
-
-## Quality Checks
-
-Run the complete frontend check suite:
-
-```powershell
-npm run check
-```
-
-Run Rust formatting, static analysis, and tests:
-
-```powershell
-cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
-cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --all-features -- -D warnings
-cargo test --manifest-path src-tauri/Cargo.toml
-cargo fmt --manifest-path crates/tun-protocol/Cargo.toml -- --check
-cargo clippy --manifest-path crates/tun-protocol/Cargo.toml --all-targets -- -D warnings
-cargo test --manifest-path crates/tun-protocol/Cargo.toml
-cargo fmt --manifest-path src-service/Cargo.toml -- --check
-cargo clippy --manifest-path src-service/Cargo.toml --all-targets -- -D warnings
-cargo test --manifest-path src-service/Cargo.toml
-```
-
-`npm run check` runs Prettier checks, ESLint, Vitest, and the production build in sequence.
-
-## Building
-
-Build the production frontend assets only:
-
-```powershell
-npm run build
-```
-
-Build the Windows x64 executable without an installer:
-
-```powershell
-npm run tauri build -- --target x86_64-pc-windows-msvc --no-bundle
-```
-
-Build MSI and NSIS installers:
-
-```powershell
-npm run tauri build -- --target x86_64-pc-windows-msvc
-```
-
-Build outputs are written to `src-tauri/target/release/`, with installers in its `bundle/` subdirectory.
-
-## Project Structure
+## Repository Layout
 
 ```text
 clashT/
-├─ src/                       # React frontend
-│  ├─ app/                    # Routing and global providers
-│  ├─ features/               # Feature components and state logic
-│  ├─ pages/                  # Dashboard, profiles, proxies, connections, logs, settings
-│  └─ shared/                 # APIs, i18n, theme, and shared settings
-├─ src-tauri/
-│  ├─ src/                    # Rust services, commands, and desktop integration
-│  ├─ binaries/               # Pinned mihomo sidecars and verification manifest
-│  ├─ tests/                  # Rust integration and sidecar contract tests
-│  └─ tauri.conf.json         # Tauri window, bundle, and security configuration
+├─ src/                       # React pages, feature modules, and shared code
+├─ src-tauri/                 # Tauri/Rust desktop app, sidecars, resources, and integration tests
 ├─ crates/tun-protocol/       # Authenticated IPC shared by the app and privileged service
 ├─ src-service/               # Privileged Windows service for experimental TUN
+├─ scripts/                   # Release, versioning, and TUN asset scripts
 ├─ design/                    # Frontend visual guidelines and reference image
-└─ docs/                      # Stage plans, designs, and verification records
+└─ docs/                      # Designs, implementation plans, and validation records
 ```
 
-## Development Status
-
-| Stage | Scope                                      | Status                                                                                  |
-| ----- | ------------------------------------------ | --------------------------------------------------------------------------------------- |
-| 0     | Technical validation                       | Complete                                                                                |
-| 1     | Application foundation and core management | Complete                                                                                |
-| 2     | Subscriptions and profiles                 | Complete                                                                                |
-| 3     | Proxies, modes, and system proxy           | Automated verification complete; manual network matrix pending                          |
-| 4     | Monitoring and diagnostics                 | Complete                                                                                |
-| 5     | Experimental TUN                           | Implementation and automated verification complete; isolated-Windows acceptance pending |
-| 6     | Release and updates                        | Implementation and signed build complete; remote release and real upgrade pending       |
-| 7     | macOS and Linux expansion                  | Planned for a later phase                                                               |
-
-See the detailed roadmap and verification records (currently written in Chinese):
+## Documentation
 
 - [Overall development plan](docs/clasht-development-plan.md)
-- [Stage 3 verification summary](docs/validation/stage-3/summary.md)
-- [Stage 4 verification summary](docs/validation/stage-4/summary.md)
-- [Stage 5 acceptance decision](docs/validation/stage-5/completion.md)
-- [Stage 6 verification summary](docs/validation/stage-6/summary.md)
-- [Stage 6 release runbook](docs/validation/stage-6/release-runbook.md)
+- [Proxy capability optimization plan](docs/proxy-capability-optimization-master-plan.md)
+- [Smart routing: bundled geographic data](docs/smart-routing-step-1-cn-direct-plan.md)
+- [Smart routing: policy model](docs/smart-routing-step-2-policy-model-plan.md)
+- [Smart routing: rulesets, DNS, and observability](docs/smart-routing-step-3-ruleset-dns-observability-plan.md)
+- [Rust backend development guidelines](docs/rust-backend-development-guidelines.md)
+- [Release runbook](docs/validation/stage-6/release-runbook.md)
+- [Validation records](docs/validation/)
 
 ## Security and Privacy
 
-- The mihomo Controller listens only on loopback and uses a random Secret generated during installation.
-- The frontend cannot read the Controller Secret, access arbitrary files, or execute arbitrary commands.
-- Subscription URLs, tokens, proxy credentials, and configuration contents are excluded from regular logs.
-- System proxy changes include original-state backup, startup recovery, and exit cleanup.
-- Privileged TUN operations run in an on-demand Windows service protected by restricted ACLs, HMAC, replay prevention, and a fixed command protocol.
-- Diagnostic bundles exclude raw subscriptions, connection details, full process paths, and sensitive proxy settings by default.
+- The mihomo Controller listens only on loopback and uses a random secret generated during installation.
+- The frontend cannot read the Controller Secret, access arbitrary files, or run arbitrary commands.
+- Subscription URLs, tokens, proxy credentials, and configuration contents are excluded from ordinary logs.
+- System proxy and TUN changes include state backup, startup recovery, and shutdown cleanup.
+- Privileged TUN operations are protected by restricted ACLs, HMAC, replay prevention, and a fixed command protocol.
+- Diagnostic bundles use an allowlist and sensitive-data scanning and exclude raw subscriptions and complete proxy configurations.
 
-Use this project only in compliance with applicable laws, service terms, and network administration policies.
+Use this project only in compliance with applicable laws, service terms, and network policies.
 
 ## License
 
-The Rust package manifest declares this project under [GPL-3.0](https://www.gnu.org/licenses/gpl-3.0.html). Binary distributions must also comply with the licenses of clashT, mihomo, and all other third-party dependencies.
+clashT is licensed under [GPL-3.0-only](LICENSE). Binary distributions must also comply with the licenses of mihomo and other third-party dependencies.
