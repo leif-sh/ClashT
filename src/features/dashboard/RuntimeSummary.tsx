@@ -46,7 +46,14 @@ export function RuntimeSummary() {
     >
       <article className="panel summary-card summary-proxy">
         <div className="summary-card-heading">
-          <span className="summary-icon proxy-icon" aria-hidden="true" />
+          <svg
+            className="summary-icon proxy-icon"
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+          >
+            <circle cx="12" cy="12" r="3" />
+            <path d="M12 3v6m0 6v6M3 12h6m6 0h6M5.6 5.6l4.2 4.2m4.4 4.4 4.2 4.2m0-12.8-4.2 4.2m-4.4 4.4-4.2 4.2" />
+          </svg>
           <span>{t("dashboard.currentNode")}</span>
         </div>
         <strong>
@@ -71,7 +78,14 @@ export function RuntimeSummary() {
 
       <article className="panel summary-card summary-mode">
         <div className="summary-card-heading">
-          <span className="summary-icon mode-icon" aria-hidden="true" />
+          <svg
+            className="summary-icon mode-icon"
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+          >
+            <path d="M4 7h8a4 4 0 0 1 4 4v6" />
+            <path d="m13 14 3 3 3-3M4 17h5M4 12h4" />
+          </svg>
           <span>{t("dashboard.currentRoutingPolicy")}</span>
         </div>
         <strong>
@@ -84,7 +98,14 @@ export function RuntimeSummary() {
 
       <article className="panel summary-card summary-profile">
         <div className="summary-card-heading">
-          <span className="summary-icon profile-icon" aria-hidden="true" />
+          <svg
+            className="summary-icon profile-icon"
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+          >
+            <path d="M6 4h10l3 3v13H6V4Z" />
+            <path d="M16 4v4h4M9 12h7M9 16h5" />
+          </svg>
           <span>{t("dashboard.activeProfile")}</span>
         </div>
         <strong>{activeProfile?.name ?? t("common.none")}</strong>

@@ -48,7 +48,14 @@ export function EnvironmentSummary({
     >
       <article className="panel summary-card summary-core-info">
         <div className="summary-card-heading">
-          <span className="summary-icon core-info-icon" aria-hidden="true" />
+          <svg
+            className="summary-icon core-info-icon"
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+          >
+            <rect x="6" y="6" width="12" height="12" rx="2" />
+            <path d="M9 2v4m6-4v4M9 18v4m6-4v4M2 9h4m12 0h4M2 15h4m12 0h4M10 10h4v4h-4z" />
+          </svg>
           <span>{t("dashboard.coreInfo")}</span>
         </div>
         <strong>mihomo</strong>
@@ -60,7 +67,14 @@ export function EnvironmentSummary({
 
       <article className="panel summary-card summary-system-info">
         <div className="summary-card-heading">
-          <span className="summary-icon system-info-icon" aria-hidden="true" />
+          <svg
+            className="summary-icon system-info-icon"
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+          >
+            <rect x="3" y="4" width="18" height="13" rx="2" />
+            <path d="M8 21h8m-4-4v4M7 8h4m-4 4h7" />
+          </svg>
           <span>{t("dashboard.systemInfo")}</span>
         </div>
         <strong>{info?.system.version ?? unavailable}</strong>
