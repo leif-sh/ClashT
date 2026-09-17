@@ -30,7 +30,6 @@
   --radius-control: 10px;
   --radius-card: 15px;
   --shadow-card: 0 18px 42px rgb(0 0 0 / 30%);
-  --shadow-shell: 0 24px 80px rgb(0 0 0 / 48%);
   --glow-accent: 0 0 28px rgb(49 136 255 / 20%);
   --glow-violet: 0 0 28px rgb(139 92 246 / 17%);
   --transition-fast: 180ms ease;
@@ -63,7 +62,6 @@
   --edge-light: rgb(255 255 255 / 66%);
   --grid-line: rgb(40 91 145 / 6%);
   --shadow-card: 0 18px 38px rgb(24 56 91 / 13%);
-  --shadow-shell: 0 24px 70px rgb(24 56 91 / 20%);
   --glow-accent: 0 0 24px rgb(9 105 218 / 13%);
   --glow-violet: 0 0 24px rgb(112 71 215 / 10%);
 }
@@ -87,7 +85,6 @@ body {
   min-width: 320px;
   min-height: 100vh;
   margin: 0;
-  padding: 12px;
   color: var(--text);
   background:
     linear-gradient(var(--grid-line) 1px, transparent 1px),
@@ -573,15 +570,9 @@ button.primary,
 .app-shell {
   display: grid;
   grid-template-columns: 232px minmax(0, 1fr);
-  min-height: calc(100vh - 24px);
+  min-height: 100vh;
   overflow: clip;
-  border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--border));
-  border-radius: 16px;
   background: color-mix(in srgb, var(--shell) 94%, transparent);
-  box-shadow:
-    var(--shadow-shell),
-    inset 0 1px var(--edge-light),
-    0 0 42px rgb(49 136 255 / 10%);
 }
 
 .sidebar {
@@ -589,7 +580,7 @@ button.primary,
   top: 0;
   z-index: 5;
   display: flex;
-  height: calc(100vh - 24px);
+  height: 100vh;
   flex-direction: column;
   gap: 2rem;
   border-right: 1px solid var(--border);
@@ -4439,16 +4430,6 @@ button.selected {
 }
 
 @media (max-width: 640px) {
-  body {
-    padding: 0;
-  }
-
-  .app-shell {
-    min-height: 100vh;
-    border: 0;
-    border-radius: 0;
-  }
-
   .sidebar {
     height: auto;
   }
