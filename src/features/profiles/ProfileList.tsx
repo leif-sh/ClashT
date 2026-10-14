@@ -20,15 +20,27 @@ interface Props {
 
 function formatBytes(value: number | null, locale: string) {
   if (value === null) return "—";
-  return new Intl.NumberFormat(locale, {
-    style: "unit",
-    unit: "megabyte",
-    maximumFractionDigits: 1,
-  }).format(value / 1024 / 1024);
+  const units = ["B", "KiB", "MiB", "GiB", "TiB"];
+  let index = 0;
+  while (value >= 1024 && index < units.length - 1) {
+    value /= 1024;
+    index += 1;
+  }
+  return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format(value)} ${units[index]}`;
 }
 
 function formatDate(value: string | null, locale: string) {
   return value ? new Intl.DateTimeFormat(locale).format(new Date(value)) : "—";
+}
+
+function formatExpiry(value: string | null, locale: string) {
+  const date = value ? new Date(value) : null;
+  if (!date || !Number.isFinite(date.getTime()) || date.getTime() <= 0)
+    return "—";
+  return new Intl.DateTimeFormat(locale, {
+    dateStyle: "medium",
+    timeStyle: "medium",
+  }).format(date);
 }
 
 export function ProfileList({
@@ -68,6 +80,16 @@ export function ProfileList({
     <>
       <div className="profile-list">
         {profiles.map((profile) => {
+          const usage = profile.subscription_usage;
+          const remaining =
+            usage.total !== null &&
+            usage.upload !== null &&
+            usage.download !== null
+              ? Math.max(0, usage.total - usage.upload - usage.download)
+              : null;
+          const remainingLabel = usage.remaining_label;
+          const expiresLabel = usage.expires_label;
+          const expiry = formatExpiry(usage.expires_at, i18n.language);
           const operation = progress[profile.id];
           const busy = operation !== undefined && operation.percent < 100;
           return (
@@ -99,26 +121,29 @@ export function ProfileList({
                 <div>
                   <dt>{t("profiles.usage")}</dt>
                   <dd>
-                    {formatBytes(
-                      profile.subscription_usage.download,
-                      i18n.language,
-                    )}{" "}
-                    /{" "}
-                    {formatBytes(
-                      profile.subscription_usage.total,
-                      i18n.language,
-                    )}
+                    {remaining !== null
+                      ? formatBytes(remaining, i18n.language)
+                      : remainingLabel &&
+                          /^(不限量|无限流量|unlimited)$/i.test(remainingLabel)
+                        ? t("profiles.unlimitedTraffic")
+                        : (remainingLabel ?? "—")}
                   </dd>
                 </div>
-                <div>
-                  <dt>{t("profiles.expires")}</dt>
-                  <dd>
-                    {formatDate(
-                      profile.subscription_usage.expires_at,
-                      i18n.language,
-                    )}
-                  </dd>
-                </div>
+                {(expiry !== "—" || expiresLabel) && (
+                  <div>
+                    <dt>{t("profiles.expires")}</dt>
+                    <dd>
+                      {expiry !== "—"
+                        ? expiry
+                        : expiresLabel &&
+                            /^(不限时|长期有效|永久有效|永不过期|unlimited|never)$/i.test(
+                              expiresLabel,
+                            )
+                          ? t("profiles.unlimitedTime")
+                          : expiresLabel}
+                    </dd>
+                  </div>
+                )}
                 <div>
                   <dt>{t("profiles.nextUpdate")}</dt>
                   <dd>{formatDate(profile.next_update_at, i18n.language)}</dd>

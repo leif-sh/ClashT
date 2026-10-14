@@ -69,6 +69,127 @@ beforeEach(() => {
 });
 
 describe("ProfileList", () => {
+  it("subtracts upload and download from total and preserves local expiry time", () => {
+    const expiresAt = "2026-10-14T23:30:00Z";
+    render(
+      <ProfileList
+        profiles={[
+          {
+            ...profile,
+            subscription_usage: {
+              upload: 1024 * 1024,
+              download: 2 * 1024 * 1024,
+              total: 10 * 1024 * 1024,
+              expires_at: expiresAt,
+            },
+          },
+        ]}
+        progress={{}}
+        {...handlers}
+      />,
+    );
+    expect(screen.getByText("剩余流量").nextElementSibling).toHaveTextContent(
+      "7 MiB",
+    );
+    expect(
+      screen.getByText(
+        new Intl.DateTimeFormat("zh-CN", {
+          dateStyle: "medium",
+          timeStyle: "medium",
+        }).format(new Date(expiresAt)),
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it.each([null, "1970-01-01T00:00:00Z", "invalid"])(
+    "does not invent usage or an expiry for missing metadata (%s)",
+    (expiresAt) => {
+      render(
+        <ProfileList
+          profiles={[
+            {
+              ...profile,
+              subscription_usage: {
+                upload: null,
+                download: 1024,
+                total: null,
+                expires_at: expiresAt,
+              },
+            },
+          ]}
+          progress={{}}
+          {...handlers}
+        />,
+      );
+      expect(screen.getByText("剩余流量").nextElementSibling).toHaveTextContent(
+        "—",
+      );
+      expect(screen.queryByText("到期时间")).not.toBeInTheDocument();
+    },
+  );
+
+  it.each([
+    ["20g", "9月1日", "9月1日"],
+    ["100g", "unlimited", "不限时"],
+    ["100g", null, null],
+  ])(
+    "uses node metadata without inventing an expiry (%s, %s)",
+    (remaining, expiry, display) => {
+      render(
+        <ProfileList
+          profiles={[
+            {
+              ...profile,
+              subscription_usage: {
+                upload: null,
+                download: null,
+                total: null,
+                expires_at: null,
+                remaining_label: remaining,
+                expires_label: expiry,
+              },
+            },
+          ]}
+          progress={{}}
+          {...handlers}
+        />,
+      );
+      expect(screen.getByText("剩余流量").nextElementSibling).toHaveTextContent(
+        remaining,
+      );
+      if (display)
+        expect(
+          screen.getByText("到期时间").nextElementSibling,
+        ).toHaveTextContent(display);
+      else expect(screen.queryByText("到期时间")).not.toBeInTheDocument();
+    },
+  );
+
+  it("uses header data ahead of node labels and clamps exhausted traffic to zero", () => {
+    render(
+      <ProfileList
+        profiles={[
+          {
+            ...profile,
+            subscription_usage: {
+              upload: 1024,
+              download: 2048,
+              total: 2048,
+              expires_at: null,
+              remaining_label: "100g",
+            },
+          },
+        ]}
+        progress={{}}
+        {...handlers}
+      />,
+    );
+    expect(screen.getByText("剩余流量").nextElementSibling).toHaveTextContent(
+      "0 B",
+    );
+    expect(screen.queryByText("100g")).not.toBeInTheDocument();
+  });
+
   it("shows an accessible empty state", () => {
     render(<ProfileList profiles={[]} progress={{}} {...handlers} />);
     expect(screen.getByText(/还没有 Profile/)).toBeInTheDocument();

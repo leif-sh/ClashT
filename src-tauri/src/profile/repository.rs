@@ -1573,6 +1573,7 @@ mod tests {
             download: Some(2),
             total: Some(3),
             expires_at: None,
+            ..SubscriptionUsage::default()
         };
 
         let updated = repository

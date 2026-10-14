@@ -185,7 +185,7 @@ fn download_with_client(
         ));
     }
 
-    let usage = response
+    let mut usage = response
         .headers()
         .get("subscription-userinfo")
         .and_then(|value| value.to_str().ok())
@@ -201,6 +201,7 @@ fn download_with_client(
     }
     let body = normalize_subscription_payload(&body)
         .map_err(|reason| DownloadFailure::new(AppError::SubscriptionUnavailable, reason))?;
+    fill_usage_from_node_names(&mut usage, &body);
 
     Ok(SubscriptionDownload {
         body,
@@ -404,16 +405,65 @@ pub(crate) fn parse_subscription_userinfo(value: &str) -> SubscriptionUsage {
             "download" => usage.download = raw_value.trim().parse().ok(),
             "total" => usage.total = raw_value.trim().parse().ok(),
             "expire" => {
+                usage.expires_label = (raw_value.trim() == "0").then(|| "unlimited".into());
                 usage.expires_at = raw_value
                     .trim()
                     .parse::<i64>()
                     .ok()
+                    .filter(|timestamp| *timestamp > 0)
                     .and_then(|timestamp| DateTime::<Utc>::from_timestamp(timestamp, 0));
             }
             _ => {}
         }
     }
     usage
+}
+
+// 节点备注仅用于补齐缺失的套餐信息；不推测日期的年份或把剩余量伪装成总量。
+fn fill_usage_from_node_names(usage: &mut SubscriptionUsage, body: &[u8]) {
+    use regex::Regex;
+    use serde_yaml_ng::Value;
+    use std::sync::OnceLock;
+
+    static REMAINING: OnceLock<Regex> = OnceLock::new();
+    static EXPIRY: OnceLock<Regex> = OnceLock::new();
+    let remaining = REMAINING.get_or_init(|| Regex::new(
+        r"(?i)(?:剩余流量|流量剩余|remaining\s+(?:traffic|data))\s*[:：]?\s*(\d+(?:\.\d+)?\s*(?:[KMGT](?:i?B)?|B)(?:\b|$)|不限量|无限流量|unlimited)"
+    ).expect("constant remaining traffic regex"));
+    let expiry = EXPIRY.get_or_init(|| Regex::new(
+        r"(?i)(?:到期时间|套餐到期|过期时间|有效期|expire(?:s|d)?(?:\s+(?:at|on))?)\s*[:：]?\s*(\d{4}[-/.年]\d{1,2}[-/.月]\d{1,2}日?(?:[ T]\d{1,2}:\d{2}(?::\d{2})?)?|\d{1,2}月\d{1,2}日|\d{1,2}[-/]\d{1,2}|不限时|长期有效|永久有效|永不过期|unlimited|never)"
+    ).expect("constant subscription expiry regex"));
+    let Ok(document) = serde_yaml_ng::from_slice::<Value>(body) else {
+        return;
+    };
+    let Some(proxies) = document.get("proxies").and_then(Value::as_sequence) else {
+        return;
+    };
+    for name in proxies
+        .iter()
+        .filter_map(|proxy| proxy.get("name").and_then(Value::as_str))
+    {
+        if name.chars().count() > 256 || name.chars().any(char::is_control) {
+            continue;
+        }
+        if usage.remaining_label.is_none() {
+            usage.remaining_label = remaining
+                .captures(name)
+                .map(|captures| captures[1].trim().to_owned());
+        }
+        if usage.expires_at.is_none() && usage.expires_label.is_none() {
+            usage.expires_label = expiry
+                .captures(name)
+                .map(|captures| captures[1].trim().to_owned());
+            if usage.expires_label.is_none()
+                && ["不限时", "长期有效", "永久有效", "永不过期"]
+                    .iter()
+                    .any(|label| name.contains(label))
+            {
+                usage.expires_label = Some("unlimited".into());
+            }
+        }
+    }
 }
 
 fn parse_update_interval(headers: &HeaderMap) -> Option<u32> {
@@ -458,7 +508,70 @@ mod tests {
         assert_eq!(usage.upload, Some(100));
         assert_eq!(usage.download, Some(200));
         assert_eq!(usage.total, Some(1000));
-        assert!(usage.expires_at.is_some());
+        assert_eq!(usage.expires_at.unwrap().timestamp(), 1781370000);
+    }
+
+    #[test]
+    fn ignores_unset_and_invalid_subscription_expiry() {
+        for value in ["0", "-1", "invalid", "9223372036854775807"] {
+            let usage = parse_subscription_userinfo(&format!("expire={value}"));
+            assert_eq!(usage.expires_at, None);
+        }
+        assert_eq!(
+            parse_subscription_userinfo("expire=0")
+                .expires_label
+                .as_deref(),
+            Some("unlimited")
+        );
+    }
+
+    #[test]
+    fn downloads_node_metadata_from_yaml_and_base64_without_userinfo_headers() {
+        use base64::Engine as _;
+        let yaml = "proxies:\n  - {name: '到期时间9月1日剩余流量20g', type: ss}\n";
+        let encoded = base64::engine::general_purpose::STANDARD.encode(
+            "trojan://secret@example.com:443#%E5%89%A9%E4%BD%99%E6%B5%81%E9%87%8F100g\ntrojan://secret@example.com:443#%E4%B8%8D%E9%99%90%E6%97%B6"
+        );
+        for (body, remaining, expiry) in [
+            (yaml.as_bytes(), "20g", "9月1日"),
+            (encoded.as_bytes(), "100g", "unlimited"),
+        ] {
+            let url = serve_once("200 OK", &[], body);
+            let result = SubscriptionClient::new()
+                .unwrap()
+                .download_with_routes(&url, "mihomo", direct_routes(), Vec::new())
+                .unwrap();
+            assert_eq!(result.usage.remaining_label.as_deref(), Some(remaining));
+            assert_eq!(result.usage.expires_label.as_deref(), Some(expiry));
+            assert_eq!(result.usage.total, None);
+            assert_eq!(result.usage.expires_at, None);
+        }
+    }
+
+    #[test]
+    fn node_metadata_preserves_headers_and_does_not_guess_from_normal_nodes() {
+        let mut usage =
+            parse_subscription_userinfo("upload=100; download=200; total=1000; expire=1781370000");
+        super::fill_usage_from_node_names(
+            &mut usage,
+            "proxies:\n  - name: '剩余流量20 GB 到期时间9月1日'\n".as_bytes(),
+        );
+        assert_eq!(usage.expires_at.unwrap().timestamp(), 1781370000);
+        assert_eq!(usage.expires_label, None);
+        assert_eq!(usage.total, Some(1000));
+        assert_eq!(usage.remaining_label.as_deref(), Some("20 GB"));
+        let mut unknown = super::parse_subscription_userinfo("");
+        super::fill_usage_from_node_names(
+            &mut unknown,
+            "proxies:\n  - name: '香港 100G 2026-09-01'\n".as_bytes(),
+        );
+        assert_eq!(unknown.remaining_label, None);
+        assert_eq!(unknown.expires_label, None);
+        // 旧的持久化记录不含新增字段时仍能加载。
+        let old: crate::profile::model::SubscriptionUsage =
+            serde_json::from_str(r#"{"upload":0,"download":0,"total":null,"expires_at":null}"#)
+                .unwrap();
+        assert_eq!(old.remaining_label, None);
     }
 
     #[test]

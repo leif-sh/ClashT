@@ -17,6 +17,8 @@ export interface SubscriptionUsage {
   download: number | null;
   total: number | null;
   expires_at: string | null;
+  remaining_label?: string | null;
+  expires_label?: string | null;
 }
 
 export interface Profile {

@@ -58,6 +58,10 @@ pub(crate) struct SubscriptionUsage {
     pub download: Option<u64>,
     pub total: Option<u64>,
     pub expires_at: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub remaining_label: Option<String>,
+    #[serde(default)]
+    pub expires_label: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

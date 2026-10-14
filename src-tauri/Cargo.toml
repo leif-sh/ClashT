@@ -1,6 +1,6 @@
 [package]
 name = "clasht"
-version = "0.1.0-23"
+version = "0.1.0-24"
 description = "clashT desktop client technical validation"
 authors = ["clashT Contributors"]
 edition = "2021"
