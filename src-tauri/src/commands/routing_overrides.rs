@@ -235,7 +235,9 @@ fn apply_blocking(
         .map_err(|_| AppError::StateUnavailable)?
         .get();
     Ok(RoutingOverridesDto {
-        validation: validation_for_active_profile(app, &set)?,
+        // The coordinator keeps the profile stable; reuse candidate validation to avoid
+        // acquiring the ProfileService mutex again while its guard is still held.
+        validation,
         set,
     })
 }
@@ -323,8 +325,38 @@ pub(crate) fn diagnostic_state(
 
 #[cfg(test)]
 mod tests {
-    use super::preview_match;
-    use crate::routing_overrides::RuleMatcher;
+    use super::{preview_match, validation_from_path};
+    use crate::routing_overrides::{RoutingOverrideRepository, RuleMatcher, RuleOverride};
+
+    #[test]
+    fn saving_only_changes_revision_so_candidate_validation_remains_valid() {
+        let root = tempfile::tempdir().unwrap();
+        let profile = root.path().join("profile.yaml");
+        std::fs::write(&profile, "proxies: []\nrules: [MATCH,DIRECT]\n").unwrap();
+        let mut repository =
+            RoutingOverrideRepository::load(root.path().join("routing-overrides.json")).unwrap();
+        let mut candidate = repository.get();
+        candidate.rules.push(RuleOverride {
+            id: uuid::Uuid::new_v4(),
+            name: "Company direct".into(),
+            enabled: true,
+            matcher: RuleMatcher::Domain("example.com".into()),
+            outbound: "builtin:direct".into(),
+        });
+        let validation = validation_from_path(&profile, &candidate).unwrap();
+        assert!(validation.valid);
+        assert_eq!(validation.enabled_rule_count, 1);
+
+        let saved = repository
+            .update(candidate.revision, candidate.clone())
+            .unwrap();
+        assert_eq!(saved.revision, candidate.revision + 1);
+        assert_eq!(saved.rules, candidate.rules);
+        assert_eq!(
+            serde_json::to_value(validation).unwrap(),
+            serde_json::to_value(validation_from_path(&profile, &saved).unwrap()).unwrap()
+        );
+    }
 
     #[test]
     fn preview_handles_exact_and_suffix_domains_without_claiming_geo_results() {
