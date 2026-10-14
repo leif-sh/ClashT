@@ -1108,6 +1108,17 @@ button.primary,
   gap: 1.1rem;
 }
 
+.profiles-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr));
+  gap: 1.1rem;
+}
+
+.profiles-actions .import-profile-panel,
+.profiles-actions .composite-profile-entry {
+  flex-wrap: wrap;
+}
+
 .import-profile-panel {
   display: flex;
   align-items: center;

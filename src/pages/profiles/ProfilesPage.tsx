@@ -24,18 +24,20 @@ export function ProfilesPage() {
         </p>
       )}
 
-      <ImportDialog busy={busyImport} onImported={profiles.reload} />
+      <div className="profiles-actions">
+        <ImportDialog busy={busyImport} onImported={profiles.reload} />
 
-      <section className="panel composite-profile-panel">
-        <CompositeProfileDialog
-          profiles={profiles.profiles}
-          busy={busyImport}
-          onPreview={profiles.previewComposite}
-          onCreate={profiles.createComposite}
-          onUpdate={profiles.updateComposite}
-          onGetHealth={profiles.getCompositeHealth}
-        />
-      </section>
+        <section className="panel composite-profile-panel">
+          <CompositeProfileDialog
+            profiles={profiles.profiles}
+            busy={busyImport}
+            onPreview={profiles.previewComposite}
+            onCreate={profiles.createComposite}
+            onUpdate={profiles.updateComposite}
+            onGetHealth={profiles.getCompositeHealth}
+          />
+        </section>
+      </div>
 
       <div className="profiles-heading">
         <h2>{t("profiles.saved")}</h2>
