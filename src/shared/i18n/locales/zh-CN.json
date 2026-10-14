@@ -91,7 +91,7 @@
   "profiles": {
     "eyebrow": "SUBSCRIPTIONS / PROFILES",
     "title": "Profile 管理",
-    "description": "添加订阅或导入本地 YAML。原始地址和配置正文始终由 Rust 私有存储管理。",
+    "description": "添加订阅或导入本地 YAML。",
     "addEyebrow": "NEW PROFILE",
     "addTitle": "添加 Profile",
     "name": "名称",
@@ -106,7 +106,7 @@
     "import": {
       "eyebrow": "SAFE IMPORT",
       "title": "统一导入 Profile",
-      "description": "支持订阅、节点 URI、剪贴板和本地 YAML。所有内容先校验预览，确认后才保存。",
+      "description": "支持订阅、节点 URI、剪贴板和本地 YAML。",
       "open": "打开导入器",
       "previewTitle": "确认导入内容",
       "tabs": {
@@ -183,7 +183,7 @@
     "composite": {
       "eyebrow": "组合 PROFILE",
       "title": "组合可信 Profile 来源",
-      "description": "仅合并显式成员的节点与 Provider，并保留每个来源独立更新和报错能力。",
+      "description": "合并显式成员的节点与 Provider。",
       "create": "新建组合",
       "createTitle": "创建组合 Profile",
       "editTitle": "编辑组合成员",
