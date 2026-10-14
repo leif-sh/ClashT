@@ -50,10 +50,15 @@
       Impersonate="no"
       Return="check"
     />
+    <!-- Keep cleanup available in the cached MSI even if installed files are missing. -->
+    <Binary
+      Id="ClashTUninstallServiceBinary"
+      SourceFile="$(sys.SOURCEFILEDIR)..\..\binaries\clasht-service-x86_64-pc-windows-msvc.exe"
+    />
     <CustomAction
       Id="ClashTUninstallTunService"
-      Directory="INSTALLDIR"
-      ExeCommand="&quot;[INSTALLDIR]clasht-service.exe&quot; uninstall"
+      BinaryKey="ClashTUninstallServiceBinary"
+      ExeCommand="uninstall"
       Execute="deferred"
       Impersonate="no"
       Return="check"

@@ -7,6 +7,33 @@ import {
 } from "./validate-tun-assets.mjs";
 
 const target = "x86_64-pc-windows-msvc";
+test("MSI cleanup survives missing installed service files and still checks failures", () => {
+  const source = readFileSync(
+    new URL(
+      "../../src-tauri/windows/fragments/tun-service.wxs",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  const action = source.match(
+    /<CustomAction\s+Id="ClashTUninstallTunService"[\s\S]*?\/>/,
+  )?.[0];
+  assert.ok(action);
+  assert.match(action, /BinaryKey="ClashTUninstallServiceBinary"/);
+  assert.match(action, /ExeCommand="uninstall"/);
+  assert.match(action, /Execute="deferred"/);
+  assert.match(action, /Impersonate="no"/);
+  assert.match(action, /Return="check"/);
+  assert.doesNotMatch(action, /INSTALLDIR|Directory=|FileKey=/);
+  assert.match(
+    source,
+    /<Binary\s+Id="ClashTUninstallServiceBinary"\s+SourceFile="\$\(sys\.SOURCEFILEDIR\)\.\.\\\.\.\\binaries\\clasht-service-x86_64-pc-windows-msvc\.exe"\s*\/>/,
+  );
+  assert.match(
+    source,
+    /<Custom Action="ClashTUninstallTunService" Before="RemoveFiles">\s*REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE\s*<\/Custom>/,
+  );
+});
 test("service mihomo verification matches the packaged asset manifest", () => {
   const locked = JSON.parse(
     readFileSync(
@@ -195,7 +222,10 @@ test("requires per-machine NSIS and rollback-aware MSI service hooks", () => {
       ExeCommand="rollback-msi-install" />
     <CustomAction Id="ClashTCommitTunServiceInstall" Execute="commit"
       ExeCommand="commit-msi-install" />
-    <CustomAction Id="ClashTUninstallTunService" Return="check" />
+    <Binary Id="ClashTUninstallServiceBinary"
+      SourceFile="$(sys.SOURCEFILEDIR)..\\..\\binaries\\clasht-service-x86_64-pc-windows-msvc.exe" />
+    <CustomAction Id="ClashTUninstallTunService" Return="check"
+      BinaryKey="ClashTUninstallServiceBinary" ExeCommand="uninstall" />
   `;
   assert.doesNotThrow(() =>
     validateTunInstallerConfig({
@@ -233,6 +263,12 @@ test("requires per-machine NSIS and rollback-aware MSI service hooks", () => {
     }),
     ({ wixSource: source }) => ({
       wixSource: source.replace('Execute="commit"', ""),
+    }),
+    ({ wixSource: source }) => ({
+      wixSource: source.replace(
+        'BinaryKey="ClashTUninstallServiceBinary"',
+        'Directory="INSTALLDIR"',
+      ),
     }),
     ({ wixSource: source }) => ({
       wixSource: source.replace("[UserSID]", "S-1-5-18"),
