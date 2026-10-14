@@ -11,6 +11,9 @@ import { useTunStatus } from "../tun/useTunStatus";
 import { useUpdates } from "../updates/UpdateProvider";
 import { preloadNavigation } from "../../app/pageImports";
 
+const appIcon = new URL("../../../src-tauri/icons/icon.png", import.meta.url)
+  .href;
+
 type NavigationIcon =
   | "dashboard"
   | "profiles"
@@ -192,9 +195,7 @@ export function AppShell() {
     <div className="app-shell">
       <aside className="sidebar">
         <div className="brand">
-          <span className="brand-mark" aria-hidden="true">
-            <span>CT</span>
-          </span>
+          <img className="brand-mark" src={appIcon} alt="" />
           <div>
             <strong>clashT</strong>
             <small>NETWORK DESKTOP</small>

@@ -603,28 +603,11 @@ button.primary,
 }
 
 .brand-mark {
-  position: relative;
-  display: grid;
+  display: block;
   width: 2.55rem;
   height: 2.55rem;
   flex: 0 0 auto;
-  place-items: center;
-  border: 1px solid rgb(78 161 255 / 52%);
-  border-radius: 12px 5px 12px 5px;
-  color: #fff;
-  background: linear-gradient(145deg, #0dceeb 0%, #2089ff 47%, #7657ee 100%);
-  box-shadow:
-    0 0 26px rgb(49 136 255 / 32%),
-    0 0 48px rgb(139 92 246 / 13%),
-    inset 0 1px 1px rgb(255 255 255 / 35%);
-  font-size: 0.72rem;
-  font-weight: 750;
-  letter-spacing: -0.03em;
-  transform: rotate(45deg);
-}
-
-.brand-mark span {
-  transform: rotate(-45deg);
+  object-fit: contain;
 }
 
 .brand strong,
