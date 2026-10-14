@@ -2017,6 +2017,81 @@ select {
   padding: 0.55rem 2rem 0.55rem 0.7rem;
 }
 
+select:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  background-color: var(--surface-hover);
+}
+
+select:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+select option,
+select optgroup {
+  color: var(--text);
+  background: var(--surface-raised);
+}
+
+/* Keep native keyboard behavior; older WebViews retain their native picker. */
+@supports (appearance: base-select) {
+  select,
+  select::picker(select) {
+    appearance: base-select;
+  }
+
+  select {
+    align-items: center;
+    gap: 0.65rem;
+    padding-right: 0.7rem;
+  }
+
+  select::picker-icon {
+    color: var(--text-secondary);
+  }
+
+  select::picker(select) {
+    max-height: min(24rem, 60vh);
+    margin-block: 0.35rem;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-control);
+    padding: 0.3rem;
+    color: var(--text);
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-card);
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) var(--surface-raised);
+  }
+
+  select option {
+    min-height: 2.25rem;
+    border-radius: calc(var(--radius-control) - 4px);
+    padding: 0.5rem 0.7rem;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  select option:checked {
+    color: var(--accent-strong);
+    background: color-mix(in srgb, var(--accent) 14%, var(--surface-raised));
+  }
+
+  select option:hover:not(:disabled),
+  select option:focus-visible {
+    outline: 1px solid var(--border-strong);
+    outline-offset: -1px;
+    background: var(--surface-hover);
+  }
+
+  select option::checkmark {
+    color: var(--accent-strong);
+  }
+
+  select option:disabled {
+    color: var(--text-muted);
+  }
+}
+
 textarea {
   width: 100%;
   resize: vertical;
