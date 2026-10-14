@@ -39,12 +39,6 @@ export function ProfilesPage() {
 
       <div className="profiles-heading">
         <h2>{t("profiles.saved")}</h2>
-        <button
-          disabled={profiles.loading}
-          onClick={() => void profiles.reload()}
-        >
-          {t("common.refresh")}
-        </button>
       </div>
 
       {profiles.loading ? (
