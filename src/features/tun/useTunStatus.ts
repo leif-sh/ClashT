@@ -1,4 +1,14 @@
-import { useCallback, useEffect, useState } from "react";
+import {
+  createContext,
+  createElement,
+  useContext,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type PropsWithChildren,
+} from "react";
+import { createRefreshQueue } from "../../shared/state/refreshQueue";
 import { normalizeCommandError } from "../../shared/api/errors";
 import {
   disableTun,
@@ -23,35 +33,44 @@ const initialStatus: TunStatus = {
   routing_assets_version: null,
 };
 
-export function useTunStatus() {
+function useTunStatusState() {
   const [status, setStatus] = useState(initialStatus);
   const [loading, setLoading] = useState(true);
   const [operation, setOperation] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
 
-  const refresh = useCallback(async () => {
-    try {
-      setStatus(await getTunStatus());
-      setErrorCode(null);
-    } catch (error) {
-      setErrorCode(normalizeCommandError(error).code);
-      setStatus((current) => ({
-        ...current,
-        component: "install_corrupt",
-        phase: "disabled",
-        service_version: null,
-        protocol_version: null,
-      }));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const queue = useMemo(
+    () =>
+      createRefreshQueue(
+        getTunStatus,
+        (value) => {
+          setStatus(value);
+          setErrorCode(null);
+        },
+        (error) => {
+          setErrorCode(normalizeCommandError(error).code);
+          setStatus((current) => ({
+            ...current,
+            component: "install_corrupt",
+            phase: "disabled",
+            service_version: null,
+            protocol_version: null,
+          }));
+        },
+        () => setLoading(false),
+      ),
+    [],
+  );
+  const refresh = useCallback(() => queue.refresh(), [queue]);
 
   useEffect(() => {
+    queue.activate();
     let disposed = false;
-    void Promise.resolve().then(refresh);
     const subscription = onTunStatusChanged(() => {
-      if (!disposed) void refresh();
+      if (!disposed) {
+        queue.invalidate();
+        void refresh();
+      }
     }).catch((error) => {
       if (!disposed) {
         setErrorCode(normalizeCommandError(error).code);
@@ -65,11 +84,15 @@ export function useTunStatus() {
       }
       return () => undefined;
     });
+    void subscription.then(() => {
+      if (!disposed) void refresh();
+    });
     return () => {
+      queue.cancel();
       disposed = true;
       void subscription.then((unlisten) => unlisten());
     };
-  }, [refresh]);
+  }, [queue, refresh]);
 
   useEffect(() => {
     if (status.phase !== "preparing" && status.phase !== "recovering") return;
@@ -86,9 +109,12 @@ export function useTunStatus() {
       setOperation(name);
       setErrorCode(null);
       try {
+        queue.invalidate();
         const result = await action();
+        queue.invalidate();
         await refresh();
         applyResult?.(result);
+        queue.invalidate();
         return true;
       } catch (error) {
         setErrorCode(normalizeCommandError(error).code);
@@ -98,7 +124,7 @@ export function useTunStatus() {
         setOperation(null);
       }
     },
-    [refresh],
+    [queue, refresh],
   );
 
   return {
@@ -130,4 +156,17 @@ export function useTunStatus() {
     disable: () => run("disable", disableTun),
     repair: () => run("repair", repairTun),
   };
+}
+
+const StatusContext = createContext<ReturnType<
+  typeof useTunStatusState
+> | null>(null);
+export function TunStatusProvider({ children }: PropsWithChildren) {
+  const value = useTunStatusState();
+  return createElement(StatusContext.Provider, { value }, children);
+}
+export function useTunStatus() {
+  const value = useContext(StatusContext);
+  if (!value) throw new Error("useTunStatus requires TunStatusProvider");
+  return value;
 }

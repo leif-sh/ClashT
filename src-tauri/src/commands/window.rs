@@ -7,6 +7,11 @@ use crate::{
 };
 
 #[tauri::command]
+pub fn get_window_visibility(app: AppHandle) -> Result<bool, CommandError> {
+    crate::desktop::window_visibility(&app).map_err(Into::into)
+}
+
+#[tauri::command]
 pub fn show_main(app: AppHandle) -> Result<(), CommandError> {
     show_main_window(&app).map_err(Into::into)
 }

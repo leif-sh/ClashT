@@ -41,20 +41,36 @@ export function useProxyCatalog() {
 
   useEffect(() => {
     let disposed = false;
+    let frame: number | null = null;
+    let pending: Record<string, DelayProgress> = {};
+    const flushProgress = () => {
+      if (frame !== null) window.cancelAnimationFrame(frame);
+      frame = null;
+      const results = pending;
+      pending = {};
+      if (disposed || Object.keys(results).length === 0) return;
+      setDelayResults((current) => ({ ...current, ...results }));
+      setActiveJob((current) => {
+        if (!current) return current;
+        const completed = Math.max(
+          current.completed,
+          ...Object.values(results)
+            .filter((result) => result.job_id === current.id)
+            .map((result) => result.completed),
+        );
+        return { ...current, completed };
+      });
+    };
     const subscriptions = [
       onProxyCatalogChanged(() => void refresh()),
       onDelayProgress((progress) => {
-        setDelayResults((current) => ({
-          ...current,
-          [progress.node]: progress,
-        }));
-        setActiveJob((current) =>
-          current?.id === progress.job_id
-            ? { ...current, completed: progress.completed }
-            : current,
-        );
+        if (disposed) return;
+        pending[progress.node] = progress;
+        if (frame === null) frame = window.requestAnimationFrame(flushProgress);
       }),
       onDelayFinished((event) => {
+        if (disposed) return;
+        flushProgress();
         setActiveJob((current) =>
           current?.id === event.job_id ? null : current,
         );
@@ -69,6 +85,7 @@ export function useProxyCatalog() {
     void Promise.resolve().then(refresh);
     return () => {
       disposed = true;
+      if (frame !== null) window.cancelAnimationFrame(frame);
       void Promise.all(subscriptions).then((unlisteners) => {
         unlisteners.forEach((unlisten) => unlisten());
       });

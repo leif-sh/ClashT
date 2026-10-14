@@ -102,17 +102,38 @@ export function ChainAndSpeedPanel({
   }
 
   useEffect(() => {
+    let disposed = false;
+    let frame: number | null = null;
+    let pending: SpeedTestJob | null = null;
+    const applyProgress = (job: SpeedTestJob) => {
+      if (disposed) return;
+      pending = job;
+      if (job.phase !== "starting" && job.phase !== "running") {
+        if (frame !== null) window.cancelAnimationFrame(frame);
+        frame = null;
+        setSpeed(job);
+      } else if (frame === null) {
+        frame = window.requestAnimationFrame(() => {
+          frame = null;
+          if (!disposed) setSpeed(pending);
+        });
+      }
+    };
     if (view === "chain" && profileId) void refresh();
     if (view === "speed") {
       void getSpeedTestStatus()
-        .then(setSpeed)
+        .then((job) => {
+          if (!disposed && pending === null) setSpeed(job);
+        })
         .catch(() => undefined);
     }
     const listeners =
       view === "chain"
         ? [onChainChanged(() => void refresh())]
-        : [onSpeedTestProgress(setSpeed)];
+        : [onSpeedTestProgress(applyProgress)];
     return () => {
+      disposed = true;
+      if (frame !== null) window.cancelAnimationFrame(frame);
       void Promise.all(listeners).then((items) =>
         items.forEach((unlisten) => unlisten()),
       );

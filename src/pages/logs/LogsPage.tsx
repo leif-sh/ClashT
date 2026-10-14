@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useDeferredValue, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   setCoreLogLevel,
@@ -14,32 +14,26 @@ export function LogsPage() {
   const monitor = useMonitoring(["core_logs"]);
   const [level, setLevel] = useState<CoreLogLevel>("info");
   const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
   const [pausedAt, setPausedAt] = useState<string | null>(null);
   const [clearedAt, setClearedAt] = useState<{
     session: string;
     sequence: number;
   } | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
-  const visible = monitor.logs.filter(
-    (entry) =>
-      (!clearedAt ||
-        entry.session_id !== clearedAt.session ||
-        entry.sequence > clearedAt.sequence) &&
-      (!pausedAt || entry.observed_at <= pausedAt),
-  );
-  const filtered = useMemo(
-    () =>
-      visible
-        .filter(
-          (entry) =>
-            !query ||
-            entry.message
-              .toLocaleLowerCase()
-              .includes(query.toLocaleLowerCase()),
-        )
-        .slice(-500),
-    [visible, query],
-  );
+  const filtered = useMemo(() => {
+    const needle = deferredQuery.toLocaleLowerCase();
+    return monitor.logs
+      .filter(
+        (entry) =>
+          (!clearedAt ||
+            entry.session_id !== clearedAt.session ||
+            entry.sequence > clearedAt.sequence) &&
+          (!pausedAt || entry.observed_at <= pausedAt) &&
+          (!needle || entry.message.toLocaleLowerCase().includes(needle)),
+      )
+      .slice(-500);
+  }, [monitor.logs, clearedAt, pausedAt, deferredQuery]);
   const changeLevel = async (next: CoreLogLevel) => {
     try {
       await setCoreLogLevel(next);

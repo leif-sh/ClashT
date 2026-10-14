@@ -1,4 +1,14 @@
-import { useCallback, useEffect, useState } from "react";
+import {
+  createContext,
+  createElement,
+  useContext,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type PropsWithChildren,
+} from "react";
+import { createRefreshQueue } from "../../shared/state/refreshQueue";
 import {
   getCoreStatus,
   initialCoreStatus,
@@ -15,84 +25,98 @@ import {
 
 type CoreOperation = "start" | "stop" | "restart";
 
-export function useCoreStatus() {
+function useCoreStatusState() {
   const [status, setStatus] = useState<CoreStatus>(initialCoreStatus);
   const [error, setError] = useState<CommandError | null>(null);
   const [loading, setLoading] = useState(true);
   const [operation, setOperation] = useState<CoreOperation | null>(null);
 
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    try {
-      setStatus(await getCoreStatus());
-      setError(null);
-    } catch (reason) {
-      setError(normalizeCommandError(reason));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const queue = useMemo(
+    () =>
+      createRefreshQueue(
+        getCoreStatus,
+        (value) => {
+          setStatus(value);
+          setError(null);
+        },
+        (error) => {
+          setError(normalizeCommandError(error));
+        },
+        () => setLoading(false),
+      ),
+    [],
+  );
+  const refresh = useCallback(() => queue.refresh(), [queue]);
 
   useEffect(() => {
+    queue.activate();
     let disposed = false;
     let unsubscribe: (() => void) | undefined;
 
-    void getCoreStatus()
-      .then((nextStatus) => {
-        if (!disposed) {
-          setStatus(nextStatus);
-          setError(null);
-        }
-      })
-      .catch((reason) => {
-        if (!disposed) {
-          setError(normalizeCommandError(reason));
-        }
-      })
-      .finally(() => {
-        if (!disposed) {
-          setLoading(false);
-        }
-      });
-
-    void onCoreStatusChanged(setStatus)
+    void onCoreStatusChanged((value) => {
+      if (!disposed) {
+        queue.invalidate();
+        setStatus(value);
+      }
+    })
       .then((stopListening) => {
         if (disposed) {
           stopListening();
         } else {
           unsubscribe = stopListening;
+          void refresh();
         }
       })
       .catch((reason) => {
         if (!disposed) {
           setError(normalizeCommandError(reason));
+          setLoading(false);
         }
       });
 
     return () => {
+      queue.cancel();
       disposed = true;
       unsubscribe?.();
     };
-  }, []);
+  }, [queue, refresh]);
 
-  const run = useCallback(async (nextOperation: CoreOperation) => {
-    setOperation(nextOperation);
-    setError(null);
+  const run = useCallback(
+    async (nextOperation: CoreOperation) => {
+      setOperation(nextOperation);
+      setError(null);
 
-    try {
-      const nextStatus =
-        nextOperation === "start"
-          ? await startCore()
-          : nextOperation === "stop"
-            ? await stopCore()
-            : await restartCore();
-      setStatus(nextStatus);
-    } catch (reason) {
-      setError(normalizeCommandError(reason));
-    } finally {
-      setOperation(null);
-    }
-  }, []);
+      try {
+        queue.invalidate();
+        const nextStatus =
+          nextOperation === "start"
+            ? await startCore()
+            : nextOperation === "stop"
+              ? await stopCore()
+              : await restartCore();
+        queue.invalidate();
+        setStatus(nextStatus);
+      } catch (reason) {
+        setError(normalizeCommandError(reason));
+      } finally {
+        setOperation(null);
+      }
+    },
+    [queue],
+  );
 
   return { status, error, loading, operation, refresh, run };
+}
+
+const StatusContext = createContext<ReturnType<
+  typeof useCoreStatusState
+> | null>(null);
+export function CoreStatusProvider({ children }: PropsWithChildren) {
+  const value = useCoreStatusState();
+  return createElement(StatusContext.Provider, { value }, children);
+}
+export function useCoreStatus() {
+  const value = useContext(StatusContext);
+  if (!value) throw new Error("useCoreStatus requires CoreStatusProvider");
+  return value;
 }

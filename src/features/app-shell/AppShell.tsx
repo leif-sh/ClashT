@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { isTauri } from "@tauri-apps/api/core";
@@ -9,6 +9,7 @@ import { capturePresentation } from "../network/capturePresentation";
 import { useNetworkStatus } from "../network/useNetworkStatus";
 import { useTunStatus } from "../tun/useTunStatus";
 import { useUpdates } from "../updates/UpdateProvider";
+import { preloadNavigation } from "../../app/pageImports";
 
 type NavigationIcon =
   | "dashboard"
@@ -200,7 +201,11 @@ export function AppShell() {
           </div>
         </div>
 
-        <nav aria-label={t("navigation.label")}>
+        <nav
+          aria-label={t("navigation.label")}
+          onPointerOver={(event) => preloadNavigation(event.target)}
+          onFocusCapture={(event) => preloadNavigation(event.target)}
+        >
           <NavLink to="/dashboard">
             <NavIcon name="dashboard" />
             {t("navigation.dashboard")}
@@ -264,7 +269,15 @@ export function AppShell() {
           inert={updateLocked}
           aria-busy={updateLocked}
         >
-          <Outlet />
+          <Suspense
+            fallback={
+              <div className="panel" role="status">
+                {t("common.working")}
+              </div>
+            }
+          >
+            <Outlet />
+          </Suspense>
         </main>
       </div>
     </div>

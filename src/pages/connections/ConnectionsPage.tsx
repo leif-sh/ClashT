@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   closeAllConnections,
@@ -21,6 +21,7 @@ export function ConnectionsPage() {
   const { t } = useTranslation();
   const monitor = useMonitoring(["connections"]);
   const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
   const [network, setNetwork] = useState("all");
   const [inbound, setInbound] = useState("all");
   const [rule, setRule] = useState("");
@@ -47,7 +48,7 @@ export function ConnectionsPage() {
   }, []);
   const snapshot = monitor.connections;
   const filtered = useMemo(() => {
-    const needle = query.trim().toLocaleLowerCase();
+    const needle = deferredQuery.trim().toLocaleLowerCase();
     return (snapshot?.connections ?? [])
       .filter((item) => {
         const haystack = [
@@ -80,26 +81,31 @@ export function ConnectionsPage() {
               Date.parse(left.started_at ?? "")
             : left.destination.localeCompare(right.destination),
       );
-  }, [snapshot, query, network, inbound, rule, route, sort]);
+  }, [snapshot, deferredQuery, network, inbound, rule, route, sort]);
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const rows = filtered.slice(
     Math.min(page, pageCount - 1) * PAGE_SIZE,
     (Math.min(page, pageCount - 1) + 1) * PAGE_SIZE,
   );
-  const inboundOptions = [
-    ...new Set(
-      (snapshot?.connections ?? [])
-        .map((item) => item.inbound_type)
-        .filter(Boolean),
-    ),
-  ];
-  const ruleOptions = [
-    ...new Set(
-      (snapshot?.connections ?? [])
-        .map((item) => item.rule)
-        .filter((value): value is string => Boolean(value)),
-    ),
-  ];
+  const { inboundOptions, ruleOptions } = useMemo(
+    () => ({
+      inboundOptions: [
+        ...new Set(
+          (snapshot?.connections ?? [])
+            .map((item) => item.inbound_type)
+            .filter(Boolean),
+        ),
+      ],
+      ruleOptions: [
+        ...new Set(
+          (snapshot?.connections ?? [])
+            .map((item) => item.rule)
+            .filter((value): value is string => Boolean(value)),
+        ),
+      ],
+    }),
+    [snapshot],
+  );
 
   const closeOne = async (id: string) => {
     if (!snapshot) return;

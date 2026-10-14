@@ -11,6 +11,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../../shared/i18n";
 import type { NetworkStatus } from "../../shared/api/network";
+import { NetworkStatusProvider } from "./useNetworkStatus";
 import { NetworkSettingsPanel } from "./NetworkSettingsPanel";
 
 const { invokeMock, listenMock } = vi.hoisted(() => ({
@@ -50,7 +51,11 @@ describe("NetworkSettingsPanel", () => {
       }
       return Promise.resolve(smart);
     });
-    const { container } = render(<NetworkSettingsPanel />);
+    const { container } = render(
+      <NetworkStatusProvider>
+        <NetworkSettingsPanel />
+      </NetworkStatusProvider>,
+    );
 
     fireEvent.click(
       await screen.findByRole("switch", { name: "Enable system proxy" }),
@@ -90,7 +95,11 @@ describe("NetworkSettingsPanel", () => {
       }
       return Promise.resolve(smart);
     });
-    render(<NetworkSettingsPanel />);
+    render(
+      <NetworkStatusProvider>
+        <NetworkSettingsPanel />
+      </NetworkStatusProvider>,
+    );
     const target = await screen.findByLabelText("Domain or IP");
 
     fireEvent.change(target, { target: { value: "www.example.com" } });
@@ -127,7 +136,11 @@ describe("NetworkSettingsPanel", () => {
       }
       return Promise.resolve(smart);
     });
-    render(<NetworkSettingsPanel />);
+    render(
+      <NetworkStatusProvider>
+        <NetworkSettingsPanel />
+      </NetworkStatusProvider>,
+    );
 
     expect(await screen.findByText("2026-08-07.0100")).toBeVisible();
     fireEvent.click(

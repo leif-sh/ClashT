@@ -192,6 +192,12 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            if matches!(
+                event,
+                tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Focused(_)
+            ) {
+                let _ = desktop::emit_window_visibility(window.app_handle());
+            }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 handle_close_request(window, api);
             } else if matches!(event, tauri::WindowEvent::Focused(true)) {
@@ -202,6 +208,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            commands::window::get_window_visibility,
             commands::app::get_app_info,
             commands::autostart::get_autostart_status,
             commands::autostart::set_autostart_enabled,

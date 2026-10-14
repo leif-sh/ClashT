@@ -1,3 +1,4 @@
+import { TunStatusProvider } from "./useTunStatus";
 // @vitest-environment jsdom
 
 import "@testing-library/jest-dom/vitest";
@@ -54,7 +55,11 @@ afterEach(cleanup);
 
 describe("TunSettingsPanel", () => {
   it("enables directly and reflects the returned running state", async () => {
-    render(<TunSettingsPanel />);
+    render(
+      <TunStatusProvider>
+        <TunSettingsPanel />
+      </TunStatusProvider>,
+    );
     fireEvent.click(await screen.findByRole("button", { name: "Enable TUN" }));
 
     await waitFor(() =>
@@ -84,7 +89,11 @@ describe("TunSettingsPanel", () => {
       }
       return Promise.resolve();
     });
-    render(<TunSettingsPanel />);
+    render(
+      <TunStatusProvider>
+        <TunSettingsPanel />
+      </TunStatusProvider>,
+    );
 
     expect(
       await screen.findByText("The privileged component is unavailable"),
@@ -108,7 +117,11 @@ describe("TunSettingsPanel", () => {
       }
       return Promise.resolve();
     });
-    render(<TunSettingsPanel />);
+    render(
+      <TunStatusProvider>
+        <TunSettingsPanel />
+      </TunStatusProvider>,
+    );
 
     fireEvent.click(
       await screen.findByRole("button", { name: "Repair and restore" }),
@@ -130,7 +143,11 @@ describe("TunSettingsPanel", () => {
       }
       return Promise.resolve();
     });
-    render(<TunSettingsPanel />);
+    render(
+      <TunStatusProvider>
+        <TunSettingsPanel />
+      </TunStatusProvider>,
+    );
 
     expect(await screen.findByText("Windows service")).toBeInTheDocument();
     expect(screen.getByText(/retry at most three times/)).toBeInTheDocument();
@@ -149,7 +166,11 @@ describe("TunSettingsPanel", () => {
       }
       return Promise.resolve();
     });
-    render(<TunSettingsPanel />);
+    render(
+      <TunStatusProvider>
+        <TunSettingsPanel />
+      </TunStatusProvider>,
+    );
 
     const disable = await screen.findByRole("button", { name: "Disable TUN" });
     expect(disable).toBeEnabled();
@@ -168,7 +189,11 @@ describe("TunSettingsPanel", () => {
       }
       return Promise.resolve();
     });
-    render(<TunSettingsPanel />);
+    render(
+      <TunStatusProvider>
+        <TunSettingsPanel />
+      </TunStatusProvider>,
+    );
 
     expect(
       await screen.findByText("Client and service versions do not match"),
@@ -179,7 +204,11 @@ describe("TunSettingsPanel", () => {
   });
 
   it("shows routing data as waiting while TUN is off", async () => {
-    render(<TunSettingsPanel />);
+    render(
+      <TunStatusProvider>
+        <TunSettingsPanel />
+      </TunStatusProvider>,
+    );
 
     expect(await screen.findByText("Routing data")).toBeInTheDocument();
     expect(screen.getByText("Waiting for TUN")).toBeInTheDocument();
@@ -198,7 +227,11 @@ describe("TunSettingsPanel", () => {
       }
       return Promise.resolve();
     });
-    render(<TunSettingsPanel />);
+    render(
+      <TunStatusProvider>
+        <TunSettingsPanel />
+      </TunStatusProvider>,
+    );
 
     expect(await screen.findByText("Routing data")).toBeInTheDocument();
     expect(screen.getByText("Enabled")).toBeInTheDocument();
@@ -215,7 +248,11 @@ describe("TunSettingsPanel", () => {
       }
       return Promise.resolve();
     });
-    render(<TunSettingsPanel />);
+    render(
+      <TunStatusProvider>
+        <TunSettingsPanel />
+      </TunStatusProvider>,
+    );
 
     expect(
       await screen.findByText("Domestic direct rule data is unavailable"),

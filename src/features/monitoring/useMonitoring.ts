@@ -1,3 +1,4 @@
+import { useWindowVisible } from "../../shared/ui/WindowVisibilityProvider";
 import { useEffect, useMemo, useState } from "react";
 import { normalizeCommandError } from "../../shared/api/errors";
 import {
@@ -25,6 +26,7 @@ const initialStatus: MonitoringStatus = {
 };
 
 export function useMonitoring(streams: MonitoringStream[]) {
+  const visible = useWindowVisible();
   const streamKey = streams.slice().sort().join(",");
   const stableStreams = useMemo(
     () => streamKey.split(",").filter(Boolean) as MonitoringStream[],
@@ -39,72 +41,187 @@ export function useMonitoring(streams: MonitoringStream[]) {
   const [errorCode, setErrorCode] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!visible || stableStreams.length === 0) return;
     let disposed = false;
     let consumerId: string | null = null;
+    let frame: number | null = null;
+    let statusChanged = false;
+    const liveTraffic: TrafficSample[] = [];
+    const liveLogs: CoreLogEntry[] = [];
+    let liveConnections: ConnectionSnapshot | null = null;
+    let pendingLogs: CoreLogEntry[] = [];
     const unlisteners: (() => void)[] = [];
-    const newer = (observedAt: string, current?: string) =>
-      !current || Date.parse(observedAt) >= Date.parse(current);
+    const stopConsumer = (id: string) => {
+      void stopMonitoring(id).catch(() => undefined);
+    };
+    const cleanup = () => {
+      disposed = true;
+      unlisteners.splice(0).forEach((unlisten) => unlisten());
+      if (frame !== null) window.cancelAnimationFrame(frame);
+      if (consumerId) {
+        stopConsumer(consumerId);
+        consumerId = null;
+      }
+    };
+    const register = (subscription: Promise<() => void>) =>
+      subscription.then((unlisten) => {
+        if (disposed) unlisten();
+        else unlisteners.push(unlisten);
+      });
     const setup = async () => {
       try {
         const subscriptions = [
-          await onMonitoringStatus(setStatus),
-          await onTrafficSample((sample) =>
-            setTraffic((current) => {
-              if (!newer(sample.observed_at, current.at(-1)?.observed_at))
-                return current;
-              const next =
-                current.at(-1)?.session_id === sample.session_id
-                  ? [...current, sample]
-                  : [sample];
-              return next.slice(-600);
-            }),
-          ),
-          await onConnectionSnapshot((snapshot) =>
-            setConnections((current) =>
-              newer(snapshot.observed_at, current?.observed_at)
-                ? snapshot
-                : current,
-            ),
-          ),
-          await onCoreLogBatch((batch) =>
-            setLogs((current) => {
-              const next =
-                current.at(-1)?.session_id === batch.session_id
-                  ? [...current, ...batch.entries]
-                  : batch.entries;
-              return next.slice(-2000);
+          register(
+            onMonitoringStatus((next) => {
+              if (!disposed) {
+                statusChanged = true;
+                setStatus(next);
+              }
             }),
           ),
         ];
-        if (disposed) subscriptions.forEach((unlisten) => unlisten());
-        else unlisteners.push(...subscriptions);
-        const snapshots = await Promise.all([
-          getMonitoringStatus(),
-          getTrafficSnapshot(),
-          getConnectionSnapshot(),
-          getCoreLogSnapshot(),
+        if (stableStreams.includes("traffic"))
+          subscriptions.push(
+            register(
+              onTrafficSample((sample) => {
+                if (disposed) return;
+                liveTraffic.push(sample);
+                if (liveTraffic.length > 600) liveTraffic.shift();
+                setTraffic((current) =>
+                  mergeMonitoringEntries(current, [sample], 600),
+                );
+              }),
+            ),
+          );
+        if (stableStreams.includes("connections"))
+          subscriptions.push(
+            register(
+              onConnectionSnapshot((snapshot) => {
+                if (disposed) return;
+                if (newerEntry(snapshot, liveConnections))
+                  liveConnections = snapshot;
+                setConnections((current) =>
+                  newerEntry(snapshot, current) ? snapshot : current,
+                );
+              }),
+            ),
+          );
+        if (stableStreams.includes("core_logs"))
+          subscriptions.push(
+            register(
+              onCoreLogBatch((batch) => {
+                if (disposed) return;
+                liveLogs.push(...batch.entries);
+                if (liveLogs.length > 2000)
+                  liveLogs.splice(0, liveLogs.length - 2000);
+                pendingLogs.push(...batch.entries);
+                if (pendingLogs.length > 2000)
+                  pendingLogs = pendingLogs.slice(-2000);
+                if (frame === null)
+                  frame = window.requestAnimationFrame(() => {
+                    frame = null;
+                    const entries = pendingLogs;
+                    pendingLogs = [];
+                    if (!disposed)
+                      setLogs((current) =>
+                        mergeMonitoringEntries(current, entries, 2000),
+                      );
+                  });
+              }),
+            ),
+          );
+        await Promise.all(subscriptions);
+        if (disposed) return;
+        await Promise.all([
+          getMonitoringStatus().then((next) => {
+            if (!disposed && !statusChanged) setStatus(next);
+          }),
+          ...(stableStreams.includes("traffic")
+            ? [
+                getTrafficSnapshot().then((next) => {
+                  if (!disposed)
+                    setTraffic(mergeMonitoringEntries(next, liveTraffic, 600));
+                }),
+              ]
+            : []),
+          ...(stableStreams.includes("connections")
+            ? [
+                getConnectionSnapshot().then((next) => {
+                  if (!disposed)
+                    setConnections(
+                      liveConnections &&
+                        (!next || newerEntry(liveConnections, next))
+                        ? liveConnections
+                        : next,
+                    );
+                }),
+              ]
+            : []),
+          ...(stableStreams.includes("core_logs")
+            ? [
+                getCoreLogSnapshot().then((next) => {
+                  if (!disposed)
+                    setLogs(mergeMonitoringEntries(next, liveLogs, 2000));
+                }),
+              ]
+            : []),
         ]);
-        if (!disposed) {
-          setStatus(snapshots[0]);
-          setTraffic(snapshots[1]);
-          setConnections(snapshots[2]);
-          setLogs(snapshots[3]);
-        }
+        if (disposed) return;
         const subscription = await startMonitoring(stableStreams);
-        if (disposed) await stopMonitoring(subscription.consumer_id);
-        else consumerId = subscription.consumer_id;
-        if (!disposed) setErrorCode(null);
+        if (disposed) stopConsumer(subscription.consumer_id);
+        else {
+          consumerId = subscription.consumer_id;
+          setErrorCode(null);
+        }
       } catch (error) {
         if (!disposed) setErrorCode(normalizeCommandError(error).code);
+        cleanup();
       }
     };
     void setup();
-    return () => {
-      disposed = true;
-      unlisteners.forEach((unlisten) => unlisten());
-      if (consumerId) void stopMonitoring(consumerId);
-    };
-  }, [stableStreams]);
+    return cleanup;
+  }, [stableStreams, visible]);
 
   return { status, traffic, connections, logs, setLogs, errorCode };
+}
+
+// A live session replaces the old session; within it sequences are unique and ordered.
+export function mergeMonitoringEntries<
+  T extends { session_id: string; sequence: number; observed_at: string },
+>(snapshot: T[], live: T[], limit: number): T[] {
+  const latest = live.reduce<T | null>(
+    (current, entry) => (newerEntry(entry, current) ? entry : current),
+    null,
+  );
+  if (!latest) return snapshot.slice(-limit);
+  const previous = snapshot.at(-1);
+  if (
+    previous &&
+    previous.session_id !== latest.session_id &&
+    !newerEntry(latest, previous)
+  )
+    return snapshot.slice(-limit);
+  const entries = new Map<number, T>();
+  for (const entry of [...snapshot, ...live]) {
+    if (entry.session_id === latest.session_id)
+      entries.set(entry.sequence, entry);
+  }
+  return [...entries.values()]
+    .sort((a, b) => a.sequence - b.sequence)
+    .slice(-limit);
+}
+
+function newerEntry(
+  next: Pick<ConnectionSnapshot, "session_id" | "sequence" | "observed_at">,
+  current: Pick<
+    ConnectionSnapshot,
+    "session_id" | "sequence" | "observed_at"
+  > | null,
+) {
+  return (
+    !current ||
+    (next.session_id === current.session_id
+      ? next.sequence >= current.sequence
+      : Date.parse(next.observed_at) >= Date.parse(current.observed_at))
+  );
 }

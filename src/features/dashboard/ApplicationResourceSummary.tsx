@@ -1,3 +1,4 @@
+import { useWindowVisible } from "../../shared/ui/WindowVisibilityProvider";
 import { useEffect, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -13,12 +14,14 @@ export function ApplicationResourceSummary({
   readSnapshot?: () => Promise<ApplicationResourceSnapshot>;
 }) {
   const { t } = useTranslation();
+  const visible = useWindowVisible();
   const [snapshot, setSnapshot] = useState<ApplicationResourceSnapshot | null>(
     null,
   );
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
+    if (!visible) return;
     let disposed = false;
     let polling = false;
     const sample = async () => {
@@ -42,7 +45,7 @@ export function ApplicationResourceSummary({
       disposed = true;
       window.clearInterval(interval);
     };
-  }, [readSnapshot]);
+  }, [readSnapshot, visible]);
 
   const cpu = snapshot?.cpu_percent;
   const cpuValue = cpu == null ? "—" : `${cpu.toFixed(1)}%`;

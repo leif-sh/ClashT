@@ -344,13 +344,7 @@ fn install_staged(app: &AppHandle, allow_downgrade: bool) -> Result<(), AppError
 }
 
 fn verify_candidate(directory: &std::path::Path) -> Result<VerifiedRoutingBundle, AppError> {
-    let version = crate::routing_assets::verify_routing_assets(directory)?;
-    let signature =
-        std::fs::read_to_string(directory.join("manifest.sig")).map_err(AppError::FileAccess)?;
-    Ok(VerifiedRoutingBundle {
-        version,
-        signature: signature.trim().to_owned(),
-    })
+    crate::routing_assets::verify_routing_bundle(directory)
 }
 
 fn validate_policy_fixtures(app: &AppHandle, runtime: &std::path::Path) -> Result<(), AppError> {

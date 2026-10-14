@@ -3,7 +3,7 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TunStatus } from "../../shared/api/tun";
-import { useTunStatus } from "./useTunStatus";
+import { TunStatusProvider, useTunStatus } from "./useTunStatus";
 
 const api = vi.hoisted(() => ({
   getTunStatus: vi.fn(),
@@ -48,7 +48,9 @@ describe("useTunStatus", () => {
       .mockResolvedValueOnce(status("recovering"))
       .mockResolvedValue(status("running"));
 
-    const { result } = renderHook(() => useTunStatus());
+    const { result } = renderHook(() => useTunStatus(), {
+      wrapper: TunStatusProvider,
+    });
     await act(async () => undefined);
     expect(result.current.status.phase).toBe("recovering");
 

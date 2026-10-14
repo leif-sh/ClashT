@@ -1,12 +1,20 @@
 // @vitest-environment jsdom
 
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "../../shared/i18n";
 import { ApplicationResourceSummary } from "./ApplicationResourceSummary";
 
-afterEach(cleanup);
+const visibility = vi.hoisted(() => ({ visible: true }));
+vi.mock("../../shared/ui/WindowVisibilityProvider", () => ({
+  useWindowVisible: () => visibility.visible,
+}));
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  visibility.visible = true;
+});
 
 describe("ApplicationResourceSummary", () => {
   it("shows real process resource values returned by the backend", async () => {
@@ -42,5 +50,28 @@ describe("ApplicationResourceSummary", () => {
       expect(screen.getAllByText("Unavailable")).toHaveLength(2),
     );
     expect(screen.getAllByText("—")).toHaveLength(2);
+  });
+  it("pauses polling while hidden and samples immediately on restoration", async () => {
+    vi.useFakeTimers();
+    const readSnapshot = vi.fn().mockResolvedValue({
+      observed_at: "2026-10-13T00:00:00Z",
+      cpu_percent: 1,
+      memory_percent: 1,
+    });
+    const { rerender } = render(
+      <ApplicationResourceSummary readSnapshot={readSnapshot} />,
+    );
+    await act(async () => undefined);
+    expect(readSnapshot).toHaveBeenCalledOnce();
+    visibility.visible = false;
+    rerender(<ApplicationResourceSummary readSnapshot={readSnapshot} />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(readSnapshot).toHaveBeenCalledOnce();
+    visibility.visible = true;
+    rerender(<ApplicationResourceSummary readSnapshot={readSnapshot} />);
+    await act(async () => undefined);
+    expect(readSnapshot).toHaveBeenCalledTimes(2);
   });
 });

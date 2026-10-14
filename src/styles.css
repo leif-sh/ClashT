@@ -2846,6 +2846,13 @@ button.selected {
   margin-top: 0.75rem;
 }
 
+.node-section {
+  display: grid;
+  gap: 0.5rem;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 1800px;
+}
+
 .node-row {
   display: grid;
   min-width: 0;

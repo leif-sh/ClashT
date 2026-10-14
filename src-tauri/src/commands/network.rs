@@ -316,23 +316,26 @@ fn socket_from_ip(value: &str, default_port: u16) -> Result<SocketAddr, AppError
         .map_err(|_| AppError::InvalidDnsSettings)
 }
 
-#[tauri::command(async)]
-pub fn get_network_status(
-    app: AppHandle,
-    repository: State<'_, Mutex<NetworkSettingsRepository>>,
-    system_proxy: State<'_, Mutex<SystemProxyService>>,
-    coordinator: State<'_, Mutex<RuntimeCoordinator>>,
-) -> Result<NetworkSettingsDto, CommandError> {
-    let _coordinator = coordinator.lock().map_err(|_| AppError::StateUnavailable)?;
-    let settings = repository
-        .lock()
-        .map_err(|_| AppError::StateUnavailable)?
-        .get();
-    let proxy_status = system_proxy
-        .lock()
-        .map_err(|_| AppError::StateUnavailable)?
-        .reconcile()?;
-    Ok(dto(&settings, proxy_status, global_proxy_available(&app)))
+#[tauri::command]
+pub async fn get_network_status(app: AppHandle) -> Result<NetworkSettingsDto, CommandError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let coordinator = app.state::<Mutex<RuntimeCoordinator>>();
+        let _coordinator = coordinator.lock().map_err(|_| AppError::StateUnavailable)?;
+        let settings = app
+            .state::<Mutex<NetworkSettingsRepository>>()
+            .lock()
+            .map_err(|_| AppError::StateUnavailable)?
+            .get();
+        let proxy_status = app
+            .state::<Mutex<SystemProxyService>>()
+            .lock()
+            .map_err(|_| AppError::StateUnavailable)?
+            .reconcile()?;
+        Ok::<_, AppError>(dto(&settings, proxy_status, global_proxy_available(&app)))
+    })
+    .await
+    .map_err(|_| CommandError::from(AppError::StateUnavailable))?
+    .map_err(Into::into)
 }
 
 #[tauri::command]

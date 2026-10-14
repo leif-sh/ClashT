@@ -348,6 +348,7 @@ pub async fn get_tun_status(app: AppHandle) -> Result<TunStatusDto, CommandError
         let mut core = core.lock().map_err(|_| AppError::StateUnavailable)?;
         let owner = core.owner();
         let service = core.tun_service_status();
+        drop(core);
         let routing_version = routing_assets_from_app(&app).ok();
         Ok::<_, AppError>(tun_status_dto(
             settings,

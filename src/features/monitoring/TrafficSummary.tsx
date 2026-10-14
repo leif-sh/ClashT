@@ -1,3 +1,4 @@
+import { useWindowVisible } from "../../shared/ui/WindowVisibilityProvider";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TrafficSample } from "../../shared/api/monitoring";
@@ -48,12 +49,14 @@ export function TrafficSummary({
 }) {
   const { t } = useTranslation();
   const [now, setNow] = useState(0);
+  const visible = useWindowVisible();
   useEffect(() => {
+    if (!visible) return;
     const update = () => setNow(Date.now());
     update();
     const interval = window.setInterval(update, 1_000);
     return () => window.clearInterval(interval);
-  }, []);
+  }, [visible]);
   const latest = samples.at(-1);
   const windowEnd = Math.max(now, Date.parse(latest?.observed_at ?? ""));
   const chartSamples = recentTrafficSamples(samples, windowEnd);

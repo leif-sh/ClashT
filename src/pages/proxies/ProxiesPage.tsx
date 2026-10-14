@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { ProxyNodeRow } from "../../features/proxies/ProxyNodeRow";
+import { useCallback, useDeferredValue, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { NetworkQuickControls } from "../../features/network/NetworkQuickControls";
 import { useProxyCatalog } from "../../features/proxies/useProxyCatalog";
@@ -9,10 +10,27 @@ import {
   type ProxySortMode,
 } from "./proxyViewPreferences";
 
+const NODE_SECTION_SIZE = 25;
+
 export function ProxiesPage() {
   const { t } = useTranslation();
   const proxies = useProxyCatalog();
+  const labels = useMemo(
+    () => ({
+      current: t("proxies.current"),
+      test: t("proxies.test"),
+      working: t("common.working"),
+      availability: {
+        unknown: t("proxies.availability.unknown"),
+        available: t("proxies.availability.available"),
+        timeout: t("proxies.availability.timeout"),
+        failed: t("proxies.availability.failed"),
+      },
+    }),
+    [t],
+  );
   const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
   const [source, setSource] = useState("all");
   const [tool, setTool] = useState<"chain" | "speed" | null>(null);
   const [viewPreferences, setViewPreferences] = useState(
@@ -57,12 +75,14 @@ export function ProxiesPage() {
     }
     return [...values].sort((left, right) => left.localeCompare(right));
   }, [group]);
+  const filterResults =
+    availability !== "all" || sort === "delay" ? proxies.delayResults : null;
   const nodes = useMemo(() => {
     if (!group) return [];
-    const needle = query.trim().toLocaleLowerCase();
+    const needle = deferredQuery.trim().toLocaleLowerCase();
     return group.nodes
       .filter((node) => {
-        const result = proxies.delayResults[node.name];
+        const result = filterResults?.[node.name];
         const currentAvailability = result?.status ?? node.availability;
         return (
           (!needle ||
@@ -79,11 +99,11 @@ export function ProxiesPage() {
         if (right.name === currentNode) return 1;
         if (sort === "name") return left.name.localeCompare(right.name);
         const leftDelay =
-          proxies.delayResults[left.name]?.delay_ms ??
+          filterResults?.[left.name]?.delay_ms ??
           left.delay_ms ??
           Number.MAX_SAFE_INTEGER;
         const rightDelay =
-          proxies.delayResults[right.name]?.delay_ms ??
+          filterResults?.[right.name]?.delay_ms ??
           right.delay_ms ??
           Number.MAX_SAFE_INTEGER;
         return leftDelay - rightDelay || left.name.localeCompare(right.name);
@@ -92,11 +112,32 @@ export function ProxiesPage() {
     availability,
     currentNode,
     group,
-    proxies.delayResults,
-    query,
+    filterResults,
+    deferredQuery,
     sort,
     source,
   ]);
+
+  const nodeSections = useMemo(
+    () =>
+      Array.from(
+        { length: Math.ceil(nodes.length / NODE_SECTION_SIZE) },
+        (_, index) =>
+          nodes.slice(
+            index * NODE_SECTION_SIZE,
+            (index + 1) * NODE_SECTION_SIZE,
+          ),
+      ),
+    [nodes],
+  );
+  const select = proxies.select;
+  const selectNode = useCallback(
+    (name: string) => {
+      if (selectedGroup) void select(selectedGroup, name);
+    },
+    [selectedGroup, select],
+  );
+  const testNode = proxies.testOne;
 
   if (tool) {
     return (
@@ -281,71 +322,30 @@ export function ProxiesPage() {
                 </div>
               ) : (
                 <div className="node-list">
-                  {nodes.map((node) => {
-                    const result = proxies.delayResults[node.name];
-                    const nodeAvailability =
-                      result?.status ?? node.availability;
-                    const delay = result?.delay_ms ?? node.delay_ms;
-                    const selected = group?.current === node.name;
-                    return (
-                      <article
-                        className={selected ? "node-row selected" : "node-row"}
-                        key={node.name}
-                      >
-                        <button
-                          aria-pressed={selected}
-                          className="node-select"
-                          disabled={
-                            !group?.selectable || proxies.operation !== null
+                  {nodeSections.map((section, index) => (
+                    <div className="node-section" key={index}>
+                      {section.map((node) => (
+                        <ProxyNodeRow
+                          key={node.name}
+                          node={node}
+                          labels={labels}
+                          result={proxies.delayResults[node.name]}
+                          selected={group?.current === node.name}
+                          selectable={
+                            !!group?.selectable && proxies.operation === null
                           }
-                          onClick={() =>
-                            group && void proxies.select(group.name, node.name)
+                          testable={
+                            !!proxies.catalog?.core_running &&
+                            proxies.operation === null &&
+                            proxies.activeJob === null
                           }
-                        >
-                          <span
-                            className={`node-indicator availability-${nodeAvailability}`}
-                            aria-hidden="true"
-                          />
-                          <span className="node-identity">
-                            <strong>{node.name}</strong>
-                            <small>
-                              {/^\[([^\]]+)]\s/.exec(node.name)?.[1] && (
-                                <span className="source-tag">
-                                  {/^\[([^\]]+)]\s/.exec(node.name)?.[1]}
-                                </span>
-                              )}
-                              {node.proxy_type}
-                            </small>
-                          </span>
-                          {selected ? (
-                            <span className="current-mark">
-                              {t("proxies.current")}
-                            </span>
-                          ) : null}
-                        </button>
-                        <span
-                          className={`node-delay availability-${nodeAvailability}`}
-                        >
-                          {delay === null
-                            ? t(`proxies.availability.${nodeAvailability}`)
-                            : `${delay} ms`}
-                        </span>
-                        <button
-                          className="delay-button"
-                          disabled={
-                            !proxies.catalog?.core_running ||
-                            proxies.operation !== null ||
-                            proxies.activeJob !== null
-                          }
-                          onClick={() => void proxies.testOne(node.name)}
-                        >
-                          {proxies.operation === `delay:${node.name}`
-                            ? t("common.working")
-                            : t("proxies.test")}
-                        </button>
-                      </article>
-                    );
-                  })}
+                          testing={proxies.operation === `delay:${node.name}`}
+                          onSelect={selectNode}
+                          onTest={testNode}
+                        />
+                      ))}
+                    </div>
+                  ))}
                 </div>
               )}
             </div>

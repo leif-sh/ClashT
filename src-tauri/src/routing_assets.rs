@@ -64,6 +64,12 @@ struct RoutingAsset {
 pub(crate) struct VerifiedRoutingBundle {
     pub(crate) version: String,
     pub(crate) signature: String,
+    manifest: RoutingManifest,
+    manifest_bytes: Vec<u8>,
+}
+
+pub(crate) fn verify_routing_bundle(directory: &Path) -> Result<VerifiedRoutingBundle, AppError> {
+    verify_directory(directory, SignaturePolicy::SeedOrRelease)
 }
 
 pub(crate) fn verify_routing_assets(directory: &Path) -> Result<String, AppError> {
@@ -176,15 +182,22 @@ pub(crate) fn bundle_bytes(directory: &Path) -> Result<Vec<u8>, AppError> {
         .map_err(|_| AppError::RoutingAssetsInvalid)
 }
 
-pub(crate) fn provision_routing_assets(
+#[cfg(test)]
+fn provision_routing_assets(
     source_directory: &Path,
     runtime_directory: &Path,
 ) -> Result<String, AppError> {
     let verified = verify_directory(source_directory, SignaturePolicy::SeedOrRelease)?;
-    let manifest: RoutingManifest = serde_json::from_slice(
-        &std::fs::read(source_directory.join("manifest.json")).map_err(AppError::FileAccess)?,
-    )
-    .map_err(|_| AppError::RoutingAssetsInvalid)?;
+    provision_verified_routing_assets(source_directory, runtime_directory, &verified)?;
+    Ok(verified.version)
+}
+
+fn provision_verified_routing_assets(
+    source_directory: &Path,
+    runtime_directory: &Path,
+    verified: &VerifiedRoutingBundle,
+) -> Result<(), AppError> {
+    let manifest = &verified.manifest;
     for asset in &manifest.assets {
         let destination = runtime_directory.join(&asset.filename);
         if verify_asset(&destination, asset.size, &asset.sha256).is_err() {
@@ -194,12 +207,17 @@ pub(crate) fn provision_routing_assets(
             verify_asset(&destination, asset.size, &asset.sha256)?;
         }
     }
-    for name in ["manifest.json", "manifest.sig"] {
-        let bytes = std::fs::read(source_directory.join(name)).map_err(AppError::FileAccess)?;
-        atomic_write(&runtime_directory.join(format!("routing-{name}")), &bytes)
-            .map_err(|_| AppError::RoutingAssetsInvalid)?;
-    }
-    Ok(verified.version)
+    atomic_write(
+        &runtime_directory.join("routing-manifest.json"),
+        &verified.manifest_bytes,
+    )
+    .map_err(|_| AppError::RoutingAssetsInvalid)?;
+    atomic_write(
+        &runtime_directory.join("routing-manifest.sig"),
+        verified.signature.as_bytes(),
+    )
+    .map_err(|_| AppError::RoutingAssetsInvalid)?;
+    Ok(())
 }
 
 pub(crate) fn ensure_runtime_routing_assets(
@@ -208,7 +226,7 @@ pub(crate) fn ensure_runtime_routing_assets(
 ) -> Result<String, AppError> {
     let repository = app.state::<crate::paths::AppPaths>().routing_assets_dir();
     let (active, bundle) = active_bundle(app, &repository)?;
-    provision_routing_assets(&active, runtime_directory)?;
+    provision_verified_routing_assets(&active, runtime_directory, &bundle)?;
     Ok(bundle.version)
 }
 
@@ -245,8 +263,10 @@ fn verify_directory(
         }
     }
     Ok(VerifiedRoutingBundle {
-        version: manifest.version,
+        version: manifest.version.clone(),
         signature: signature.trim().to_owned(),
+        manifest,
+        manifest_bytes,
     })
 }
 
@@ -467,6 +487,26 @@ mod tests {
         assert!(runtime.path().join("GeoSite.dat").is_file());
         assert!(runtime.path().join("Country.mmdb").is_file());
         assert!(runtime.path().join("routing-manifest.json").is_file());
+    }
+
+    #[test]
+    fn provisioning_repairs_a_corrupted_destination_and_rejects_a_corrupted_source() {
+        let source = tempfile::tempdir().unwrap();
+        for name in super::REQUIRED_FILES {
+            let destination = source.path().join(name);
+            std::fs::create_dir_all(destination.parent().unwrap()).unwrap();
+            std::fs::copy(checked_in().join(name), destination).unwrap();
+        }
+        let runtime = tempfile::tempdir().unwrap();
+        provision_routing_assets(source.path(), runtime.path()).unwrap();
+        std::fs::write(runtime.path().join("GeoSite.dat"), b"corrupt").unwrap();
+        provision_routing_assets(source.path(), runtime.path()).unwrap();
+        assert_eq!(
+            std::fs::read(runtime.path().join("GeoSite.dat")).unwrap(),
+            std::fs::read(checked_in().join("GeoSite.dat")).unwrap()
+        );
+        std::fs::write(source.path().join("GeoSite.dat"), b"corrupt").unwrap();
+        assert!(provision_routing_assets(source.path(), runtime.path()).is_err());
     }
 
     #[test]

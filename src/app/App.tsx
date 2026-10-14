@@ -1,13 +1,39 @@
+import { lazy } from "react";
+import { pageImports } from "./pageImports";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { AppShell } from "../features/app-shell/AppShell";
 import { DashboardPage } from "../pages/dashboard/DashboardPage";
-import { SettingsPage } from "../pages/settings/SettingsPage";
 import { NotFoundPage } from "../pages/not-found/NotFoundPage";
-import { ProfilesPage } from "../pages/profiles/ProfilesPage";
-import { ProxiesPage } from "../pages/proxies/ProxiesPage";
-import { ConnectionsPage } from "../pages/connections/ConnectionsPage";
-import { LogsPage } from "../pages/logs/LogsPage";
-import { RoutingPage } from "../pages/routing/RoutingPage";
+const SettingsPage = lazy(() =>
+  pageImports.settings().then((module) => ({
+    default: module.SettingsPage,
+  })),
+);
+const ProfilesPage = lazy(() =>
+  pageImports.profiles().then((module) => ({
+    default: module.ProfilesPage,
+  })),
+);
+const ProxiesPage = lazy(() =>
+  pageImports.proxies().then((module) => ({
+    default: module.ProxiesPage,
+  })),
+);
+const ConnectionsPage = lazy(() =>
+  pageImports.connections().then((module) => ({
+    default: module.ConnectionsPage,
+  })),
+);
+const LogsPage = lazy(() =>
+  pageImports.logs().then((module) => ({
+    default: module.LogsPage,
+  })),
+);
+const RoutingPage = lazy(() =>
+  pageImports.routing().then((module) => ({
+    default: module.RoutingPage,
+  })),
+);
 
 export function App() {
   return (

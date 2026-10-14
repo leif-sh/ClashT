@@ -1,6 +1,6 @@
 use std::sync::Mutex;
 
-use tauri::{AppHandle, Manager, WebviewWindow, Window};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow, Window};
 
 use crate::{error::AppError, settings::SettingsRepository};
 
@@ -10,12 +10,31 @@ pub fn show_main_window(app: &AppHandle) -> Result<(), AppError> {
         .unminimize()
         .map_err(|_| AppError::DesktopIntegration)?;
     window.show().map_err(|_| AppError::DesktopIntegration)?;
-    window.set_focus().map_err(|_| AppError::DesktopIntegration)
+    window
+        .set_focus()
+        .map_err(|_| AppError::DesktopIntegration)?;
+    emit_window_visibility(app)
 }
 
 pub fn hide_main_window(app: &AppHandle) -> Result<(), AppError> {
     main_window(app)?
         .hide()
+        .map_err(|_| AppError::DesktopIntegration)?;
+    emit_window_visibility(app)
+}
+
+pub(crate) fn window_visibility(app: &AppHandle) -> Result<bool, AppError> {
+    let window = main_window(app)?;
+    Ok(window
+        .is_visible()
+        .map_err(|_| AppError::DesktopIntegration)?
+        && !window
+            .is_minimized()
+            .map_err(|_| AppError::DesktopIntegration)?)
+}
+
+pub(crate) fn emit_window_visibility(app: &AppHandle) -> Result<(), AppError> {
+    app.emit("app://window-visibility-changed", window_visibility(app)?)
         .map_err(|_| AppError::DesktopIntegration)
 }
 
@@ -33,7 +52,7 @@ pub fn handle_close_request(window: &Window, api: &tauri::CloseRequestApi) {
 
     if close_to_tray {
         api.prevent_close();
-        let _ = window.hide();
+        let _ = hide_main_window(window.app_handle());
     }
 }
 

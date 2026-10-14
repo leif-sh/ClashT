@@ -82,14 +82,24 @@ export function UpdateProvider({
 
   useEffect(() => {
     if (!automaticCheck) return;
-    // 延迟到当前 Effect 周期结束，可避开 React StrictMode 的首次探测清理。
-    const timeout = window.setTimeout(() => {
-      if (!automaticCheckStarted) {
-        automaticCheckStarted = true;
-        void runCheck("automatic");
-      }
-    }, 0);
-    return () => window.clearTimeout(timeout);
+    let timeout: number | undefined;
+    const afterPaint = () => {
+      timeout = window.setTimeout(() => {
+        if (!automaticCheckStarted) {
+          automaticCheckStarted = true;
+          void runCheck("automatic");
+        }
+      }, 0);
+    };
+    const frame =
+      typeof window.requestAnimationFrame === "function"
+        ? window.requestAnimationFrame(afterPaint)
+        : undefined;
+    if (frame === undefined) timeout = window.setTimeout(afterPaint, 16);
+    return () => {
+      if (frame !== undefined) window.cancelAnimationFrame(frame);
+      window.clearTimeout(timeout);
+    };
   }, [automaticCheck, runCheck]);
 
   const checkForUpdates = useCallback(() => runCheck("manual"), [runCheck]);
