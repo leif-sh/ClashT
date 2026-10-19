@@ -208,7 +208,10 @@ pub(crate) fn finish_restore(prepared: PreparedRestore) {
 }
 
 fn validate_candidate(candidate: &Path) -> Result<(), AppError> {
-    SettingsRepository::load(candidate.join("config/settings.json"))?;
+    SettingsRepository::load_with_profiles(
+        candidate.join("config/settings.json"),
+        &candidate.join("profiles"),
+    )?;
     NetworkSettingsRepository::load(candidate.join("runtime-control/network-settings.json"))?;
     TunSettingsRepository::load(candidate.join("runtime-control/tun-settings.json"))?;
     SelectionRepository::load(candidate.join("runtime-control/selections.json"))?;
@@ -797,6 +800,36 @@ fn validate_destination(path: &Path) -> Result<(), AppError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn old_backup_candidate_migrates_global_agents_before_profiles_load() {
+        let root = tempfile::tempdir().unwrap();
+        let settings_path = root.path().join("config/settings.json");
+        fs::create_dir_all(settings_path.parent().unwrap()).unwrap();
+        fs::write(&settings_path, br#"{"version":1,"language":"en"}"#).unwrap();
+        let profile_root = root.path().join("profiles");
+        let mut profiles = ProfileService::load(profile_root.clone()).unwrap();
+        profiles
+            .create_subscription("Legacy", "https://example.com/sub", 60, Utc::now())
+            .unwrap();
+        let index_path = profile_root.join("index.json");
+        let mut index: serde_json::Value =
+            serde_json::from_slice(&fs::read(&index_path).unwrap()).unwrap();
+        index["profiles"][0]["subscription_user_agent"] = serde_json::json!("legacy-backup/1");
+        fs::write(&index_path, serde_json::to_vec(&index).unwrap()).unwrap();
+
+        validate_candidate(root.path()).unwrap();
+        let settings = SettingsRepository::load(settings_path).unwrap().get();
+        assert_eq!(settings.version, 2);
+        assert_eq!(settings.language, crate::settings::Language::En);
+        assert_eq!(
+            settings.subscription_user_agents.last().unwrap(),
+            "legacy-backup/1"
+        );
+        assert!(!fs::read_to_string(index_path)
+            .unwrap()
+            .contains("subscription_user_agent"));
+    }
 
     #[test]
     fn encryption_round_trip_is_randomized_and_authenticated() {

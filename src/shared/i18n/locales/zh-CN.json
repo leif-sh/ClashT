@@ -615,7 +615,21 @@
     "autostart": "Windows 启动时运行 clashT",
     "autostartDescription": "登录 Windows 后静默启动 clashT 并驻留系统托盘。",
     "startCoreOnLaunch": "启动时运行核心",
-    "startCoreOnLaunchDescription": "clashT 启动后自动拉起受管 mihomo 核心。"
+    "startCoreOnLaunchDescription": "clashT 启动后自动拉起受管 mihomo 核心。",
+    "subscriptionUserAgents": {
+      "title": "订阅 User-Agent",
+      "description": "所有订阅共用此列表，从上到下依次尝试。修改从下一次下载生效。",
+      "priority": "优先级 {{number}}",
+      "add": "新增 UA",
+      "remove": "删除第 {{number}} 项",
+      "up": "上移第 {{number}} 项",
+      "down": "下移第 {{number}} 项",
+      "defaults": "恢复默认",
+      "save": "保存",
+      "saving": "保存中…",
+      "invalid": "请填写至少一项有效且不重复的 UA，每项为 1–256 个字符，不能包含控制字符或首尾空白。",
+      "saved": "已保存"
+    }
   },
   "updates": {
     "title": "应用更新",

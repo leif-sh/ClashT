@@ -1,3 +1,4 @@
+import { SubscriptionUserAgentsPanel } from "../../features/profiles/SubscriptionUserAgentsPanel";
 import { useTranslation } from "react-i18next";
 import type { ThemeMode } from "../../shared/api/settings";
 import { useAppSettings } from "../../shared/settings/AppSettingsProvider";
@@ -100,6 +101,7 @@ export function SettingsPage() {
           />
         </div>
       </section>
+      <SubscriptionUserAgentsPanel />
       <CoreStatusCard />
       <TunSettingsPanel />
       <NetworkSettingsPanel />

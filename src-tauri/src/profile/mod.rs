@@ -21,7 +21,7 @@ pub(crate) use import_preview::{
 };
 pub(crate) use model::{
     CompositeDefinition, CompositeMember, ProfileId, ProfileRecord, ProfileSourceKind,
-    ProfileStatus, SubscriptionUsage, DEFAULT_SUBSCRIPTION_USER_AGENT,
+    ProfileStatus, SubscriptionUsage,
 };
 pub(crate) use redaction::sanitize_mihomo_error;
 pub(crate) use scheduler::{PauseReason, ProfileScheduler};
@@ -31,3 +31,5 @@ pub(crate) use switcher::{rollback_runtime, ActiveConfigTransaction};
 pub(crate) use url_scheme::{
     ensure_clasht_scheme, set_clash_scheme, url_scheme_status, UrlSchemeStatus,
 };
+
+pub(crate) use subscription::validate_user_agent;

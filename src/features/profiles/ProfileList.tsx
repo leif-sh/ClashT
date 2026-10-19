@@ -6,12 +6,7 @@ interface Props {
   profiles: Profile[];
   progress: Record<string, ProfileProgress>;
   onRename: (id: string, name: string) => Promise<unknown>;
-  onUpdate: (
-    id: string,
-    url: string,
-    interval: number,
-    userAgent: string,
-  ) => Promise<unknown>;
+  onUpdate: (id: string, url: string, interval: number) => Promise<unknown>;
   onRefresh: (id: string) => Promise<unknown>;
   onRefreshComposite: (id: string) => Promise<unknown>;
   onSwitch: (id: string) => Promise<unknown>;
@@ -148,12 +143,6 @@ export function ProfileList({
                   <dt>{t("profiles.nextUpdate")}</dt>
                   <dd>{formatDate(profile.next_update_at, i18n.language)}</dd>
                 </div>
-                {profile.subscription_user_agent && (
-                  <div>
-                    <dt>{t("profiles.userAgent")}</dt>
-                    <dd>{profile.subscription_user_agent}</dd>
-                  </div>
-                )}
                 {profile.source_kind === "composite" && (
                   <div>
                     <dt>{t("profiles.composite.members")}</dt>
@@ -328,14 +317,7 @@ function EditProfile({
         return;
       }
       if (url && !window.confirm(t("profiles.confirmSourceChange"))) return;
-      if (
-        await onUpdate(
-          profile.id,
-          url,
-          interval,
-          profile.subscription_user_agent ?? "mihomo",
-        )
-      ) {
+      if (await onUpdate(profile.id, url, interval)) {
         onCancel();
       }
       return;

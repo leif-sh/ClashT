@@ -25,7 +25,6 @@ const profile: Profile = {
   updated_at: "2026-06-14T00:00:00Z",
   last_success_at: "2026-06-14T00:00:00Z",
   masked_source_url: "https://example.com/…",
-  subscription_user_agent: "mihomo",
   update_interval_minutes: 60,
   suggested_update_interval_minutes: null,
   next_update_at: null,
@@ -199,7 +198,7 @@ describe("ProfileList", () => {
     render(<ProfileList profiles={[profile]} progress={{}} {...handlers} />);
     expect(screen.getByRole("heading", { name: "Work" })).toBeInTheDocument();
     expect(screen.getByText("https://example.com/…")).toBeInTheDocument();
-    expect(screen.getByText("mihomo")).toBeInTheDocument();
+    expect(screen.queryByText("mihomo")).not.toBeInTheDocument();
     expect(screen.queryByText(/token=/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "编辑" })).toBeEnabled();
   });
@@ -262,7 +261,7 @@ describe("ProfileList", () => {
     expect(onDelete).toHaveBeenCalledWith(profile.id);
   });
 
-  it("does not expose User-Agent editing and preserves the saved value", async () => {
+  it("does not send a per-profile User-Agent when editing", async () => {
     const onUpdate = vi.fn().mockResolvedValue(profile);
     render(
       <ProfileList
@@ -280,7 +279,7 @@ describe("ProfileList", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "保存" }));
 
-    expect(onUpdate).toHaveBeenCalledWith(profile.id, "", 120, "mihomo");
+    expect(onUpdate).toHaveBeenCalledWith(profile.id, "", 120);
   });
 
   it("shows a sanitized mihomo diagnostic beside the localized error", () => {
@@ -315,7 +314,7 @@ describe("ProfileForm", () => {
     ).toBeDisabled();
   });
 
-  it("uses the internal User-Agent without exposing its configuration", () => {
+  it("creates subscriptions without a per-profile User-Agent", () => {
     const onCreate = vi.fn();
     render(<ProfileForm busy={false} onCreate={onCreate} onImport={vi.fn()} />);
 
@@ -332,7 +331,6 @@ describe("ProfileForm", () => {
       "Work",
       "https://example.com/subscription",
       1440,
-      "mihomo",
     );
   });
 });

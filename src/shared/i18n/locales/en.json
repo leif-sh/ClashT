@@ -615,7 +615,21 @@
     "autostart": "Start clashT when Windows starts",
     "autostartDescription": "Start clashT silently after Windows sign-in and keep it in the system tray.",
     "startCoreOnLaunch": "Start core on launch",
-    "startCoreOnLaunchDescription": "Automatically start the managed mihomo core when clashT opens."
+    "startCoreOnLaunchDescription": "Automatically start the managed mihomo core when clashT opens.",
+    "subscriptionUserAgents": {
+      "title": "Subscription User-Agent",
+      "description": "All subscriptions share this list and try entries from top to bottom. Changes apply to the next download.",
+      "priority": "Priority {{number}}",
+      "add": "Add UA",
+      "remove": "Remove entry {{number}}",
+      "up": "Move entry {{number}} up",
+      "down": "Move entry {{number}} down",
+      "defaults": "Restore defaults",
+      "save": "Save",
+      "saving": "Saving…",
+      "invalid": "Enter at least one unique UA. Each must contain 1–256 characters without control characters or surrounding whitespace.",
+      "saved": "Saved"
+    }
   },
   "updates": {
     "title": "Application updates",

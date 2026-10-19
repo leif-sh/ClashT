@@ -245,7 +245,7 @@ fn preview_candidate_from_app(
         let source = profiles
             .lock()
             .map_err(|_| AppError::StateUnavailable)?
-            .download_import_source(source_url, &paths.runtime)?;
+            .download_import_source(app, source_url, &paths.runtime)?;
         fill_downloaded_source(&mut candidate, source)?;
     }
 

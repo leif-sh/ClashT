@@ -79,7 +79,10 @@ pub fn run() {
         )
         .setup(move |app| {
             let paths = AppPaths::discover(app.handle())?;
-            let settings = SettingsRepository::load(paths.settings_file())?;
+            let settings = SettingsRepository::load_with_profiles(
+                paths.settings_file(),
+                &paths.profiles_dir(),
+            )?;
             let secret = ControllerSecret::load_or_create(paths.controller_secret_file())?;
             let profiles = ProfileService::load(paths.profiles_dir())?;
             let network_settings = NetworkSettingsRepository::load(paths.network_settings_file())?;

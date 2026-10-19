@@ -30,7 +30,6 @@ export interface Profile {
   updated_at: string;
   last_success_at: string | null;
   masked_source_url: string | null;
-  subscription_user_agent: string | null;
   update_interval_minutes: number | null;
   suggested_update_interval_minutes: number | null;
   next_update_at: string | null;
@@ -132,7 +131,6 @@ export function listProfiles(): Promise<Profile[]> {
 export function createSubscription(input: {
   name: string;
   source_url: string;
-  user_agent: string;
   update_interval_minutes: number;
 }): Promise<Profile> {
   return invoke<Profile>("create_subscription", { input });
@@ -141,7 +139,6 @@ export function createSubscription(input: {
 export function updateSubscription(input: {
   id: string;
   source_url?: string;
-  user_agent: string;
   update_interval_minutes: number;
 }): Promise<Profile> {
   return invoke<Profile>("update_subscription", { input });

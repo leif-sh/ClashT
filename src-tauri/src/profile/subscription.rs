@@ -3,7 +3,7 @@ use std::{
     io::Read,
     net::{Ipv4Addr, SocketAddrV4, TcpStream},
     path::Path,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use chrono::{DateTime, Utc};
@@ -37,6 +37,7 @@ struct DownloadRoute {
 struct DownloadFailure {
     error: AppError,
     reason: String,
+    stop: bool,
 }
 
 pub(crate) struct SubscriptionDownload {
@@ -67,70 +68,138 @@ impl SubscriptionClient {
         })
     }
 
-    pub(crate) fn download(
+    pub(crate) fn download<F>(
         &self,
         source_url: &str,
-        user_agent: &str,
+        user_agents: &[String],
         runtime_dir: &Path,
-    ) -> Result<SubscriptionDownload, AppError> {
-        let local_proxy = local_proxy_url(runtime_dir);
-        let system_proxy = system_proxy_url();
-        let routes = ordered_routes(local_proxy.clone(), system_proxy.clone());
-        let mut details = Vec::new();
-        if local_proxy.is_none() {
-            details.push("core proxy: not running".to_string());
-        }
-        if system_proxy.is_none() {
-            details.push("system proxy: disabled".to_string());
-        }
-        self.download_with_routes(source_url, user_agent, routes, details)
+        validate: F,
+    ) -> Result<SubscriptionDownload, AppError>
+    where
+        F: FnMut(&SubscriptionDownload) -> Result<(), AppError>,
+    {
+        self.download_ordered(
+            source_url,
+            user_agents,
+            ordered_routes(local_proxy_url(runtime_dir), system_proxy_url()),
+            Duration::from_secs(120),
+            validate,
+        )
     }
 
+    #[cfg(test)]
     fn download_with_routes(
         &self,
         source_url: &str,
         user_agent: &str,
         routes: Vec<DownloadRoute>,
-        mut details: Vec<String>,
+        _details: Vec<String>,
     ) -> Result<SubscriptionDownload, AppError> {
+        self.download_ordered(
+            source_url,
+            &[user_agent.to_owned()],
+            routes,
+            Duration::from_secs(120),
+            |_| Ok(()),
+        )
+    }
+
+    fn download_ordered<F>(
+        &self,
+        source_url: &str,
+        user_agents: &[String],
+        routes: Vec<DownloadRoute>,
+        budget: Duration,
+        mut validate: F,
+    ) -> Result<SubscriptionDownload, AppError>
+    where
+        F: FnMut(&SubscriptionDownload) -> Result<(), AppError>,
+    {
         mask_url(source_url)?;
-        validate_user_agent(user_agent)?;
-        let mut retry_after = None;
+        if user_agents.is_empty() {
+            return Err(AppError::InvalidSubscriptionUserAgent);
+        }
+        for user_agent in user_agents {
+            validate_user_agent(user_agent)?;
+        }
+        let started = Instant::now();
+        let mut details = Vec::new();
         let mut terminal_error = None;
-        for route in routes {
-            let client = match route.proxy_url.as_deref() {
-                Some(proxy_url) => match build_client(Some(proxy_url)) {
-                    Ok(client) => client,
-                    Err(_) => {
-                        details.push(format!("{}: HTTP client unavailable", route.label));
-                        continue;
+        'agents: for (index, user_agent) in user_agents.iter().enumerate() {
+            for route in &routes {
+                let remaining = budget.saturating_sub(started.elapsed());
+                if remaining.is_zero() {
+                    details.push("subscription: total download budget exhausted".to_owned());
+                    terminal_error = None;
+                    break 'agents;
+                }
+                let client = match route.proxy_url.as_deref() {
+                    Some(proxy_url) => match build_client(Some(proxy_url)) {
+                        Ok(client) => client,
+                        Err(_) => {
+                            details.push(format!(
+                                "UA {} / {}: HTTP client unavailable",
+                                index + 1,
+                                route.label
+                            ));
+                            continue;
+                        }
+                    },
+                    None => self.client.clone(),
+                };
+                match download_with_client(
+                    &client,
+                    source_url,
+                    user_agent,
+                    remaining.min(REQUEST_TIMEOUT),
+                ) {
+                    Ok(download) => match validate(&download) {
+                        Ok(()) => return Ok(download),
+                        Err(
+                            AppError::InvalidProfileYaml
+                            | AppError::CoreConfigTestFailed(_)
+                            | AppError::ImportFormatUnsupported,
+                        ) => {
+                            terminal_error = Some(AppError::SubscriptionUnavailable);
+                            details.push(format!(
+                                "UA {} / {}: content validation failed",
+                                index + 1,
+                                route.label
+                            ));
+                            continue;
+                        }
+                        Err(error) => return Err(error),
+                    },
+                    Err(failure) => {
+                        details.push(format!(
+                            "UA {} / {}: {}",
+                            index + 1,
+                            route.label,
+                            failure.reason
+                        ));
+                        if failure.stop {
+                            return Err(AppError::SubscriptionAttemptsFailed {
+                                detail: details.join("; "),
+                                retry_after: match failure.error {
+                                    AppError::SubscriptionTemporaryRetry(seconds) => Some(seconds),
+                                    _ => None,
+                                },
+                                failure: subscription_failure_class(&failure.error),
+                            });
+                        }
+                        if !is_retryable(&failure.error) && terminal_error.is_none() {
+                            terminal_error = Some(failure.error);
+                        }
                     }
-                },
-                None => self.client.clone(),
-            };
-            match download_with_client(&client, source_url, user_agent) {
-                Ok(download) => return Ok(download),
-                Err(failure) => {
-                    if let AppError::SubscriptionTemporaryRetry(seconds) = &failure.error {
-                        retry_after = Some(
-                            retry_after.map_or(*seconds, |current: u64| current.max(*seconds)),
-                        );
-                    }
-                    if !is_retryable(&failure.error) && terminal_error.is_none() {
-                        terminal_error = Some(failure.error);
-                    }
-                    details.push(format!("{}: {}", route.label, failure.reason));
                 }
             }
         }
-
         if details.is_empty() {
-            details.push("subscription: no available route".to_string());
+            details.push("subscription: no available route".to_owned());
         }
-
         Err(AppError::SubscriptionAttemptsFailed {
             detail: details.join("; "),
-            retry_after,
+            retry_after: None,
             failure: terminal_error
                 .as_ref()
                 .map(subscription_failure_class)
@@ -168,10 +237,12 @@ fn download_with_client(
     client: &Client,
     source_url: &str,
     user_agent: &str,
+    timeout: Duration,
 ) -> Result<SubscriptionDownload, DownloadFailure> {
     let response = client
         .get(source_url)
         .header(USER_AGENT, user_agent)
+        .timeout(timeout)
         .send()
         .map_err(classify_transport_error)?;
     let response = classify_status(response)?;
@@ -296,6 +367,10 @@ fn parse_proxy_server(value: &str) -> Option<String> {
 impl DownloadFailure {
     fn new(error: AppError, reason: impl Into<String>) -> Self {
         Self {
+            stop: matches!(
+                error,
+                AppError::SubscriptionTooLarge | AppError::SubscriptionTemporaryRetry(_)
+            ),
             error,
             reason: reason.into(),
         }
@@ -351,10 +426,11 @@ fn classify_status(response: Response) -> Result<Response, DownloadFailure> {
                 AppError::SubscriptionTemporaryRetry(seconds),
                 "HTTP 429",
             )),
-            None => Err(DownloadFailure::new(
-                AppError::SubscriptionTemporary,
-                "HTTP 429",
-            )),
+            None => Err(DownloadFailure {
+                error: AppError::SubscriptionTemporary,
+                reason: "HTTP 429".to_owned(),
+                stop: true,
+            }),
         },
         status if status.is_server_error() => Err(DownloadFailure::new(
             AppError::SubscriptionTemporary,
@@ -870,10 +946,13 @@ mod tests {
             let (mut stream, _) = listener.accept().unwrap();
             let mut request = [0_u8; 1024];
             let _ = stream.read(&mut request);
-            let mut response = format!(
-                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n",
-                body.len()
-            );
+            let mut response = format!("HTTP/1.1 {status}\r\nConnection: close\r\n");
+            if !headers
+                .iter()
+                .any(|(name, _)| name.eq_ignore_ascii_case("content-length"))
+            {
+                response.push_str(&format!("Content-Length: {}\r\n", body.len()));
+            }
             for (name, value) in headers {
                 response.push_str(&format!("{name}: {value}\r\n"));
             }
@@ -889,5 +968,188 @@ mod tests {
             label: "direct",
             proxy_url: None,
         }]
+    }
+
+    fn serve_sequence(
+        responses: Vec<(&'static str, &'static str)>,
+    ) -> (String, thread::JoinHandle<Vec<String>>) {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let address = listener.local_addr().unwrap();
+        let worker = thread::spawn(move || {
+            let mut requests = Vec::new();
+            let started = std::time::Instant::now();
+            for (status, body) in responses {
+                let mut stream = loop {
+                    match listener.accept() {
+                        Ok((stream, _)) => break stream,
+                        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                            assert!(started.elapsed() < std::time::Duration::from_secs(5));
+                            thread::sleep(std::time::Duration::from_millis(2));
+                        }
+                        Err(error) => panic!("{error}"),
+                    }
+                };
+                stream.set_nonblocking(false).unwrap();
+                stream
+                    .set_read_timeout(Some(std::time::Duration::from_secs(2)))
+                    .unwrap();
+                let mut request = Vec::new();
+                let mut chunk = [0; 2048];
+                while !request.windows(4).any(|bytes| bytes == b"\r\n\r\n") {
+                    let count = stream.read(&mut chunk).unwrap();
+                    assert!(count > 0);
+                    request.extend_from_slice(&chunk[..count]);
+                }
+                requests.push(String::from_utf8(request).unwrap().to_lowercase());
+                write!(
+                    stream,
+                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .unwrap();
+            }
+            requests
+        });
+        (format!("http://{address}/?token=private"), worker)
+    }
+
+    #[test]
+    fn tries_global_agents_in_order_until_content_is_valid() {
+        let (url, server) = serve_sequence(vec![
+            ("403 Forbidden", "denied"),
+            ("200 OK", ""),
+            ("200 OK", "{\"outbounds\":[]}"),
+            ("200 OK", "proxies: []"),
+        ]);
+        let agents = ["first", "second", "third", "fourth", "unused"].map(str::to_owned);
+        let result = SubscriptionClient::new()
+            .unwrap()
+            .download_ordered(
+                &url,
+                &agents,
+                direct_routes(),
+                std::time::Duration::from_secs(5),
+                |_| Ok(()),
+            )
+            .unwrap();
+        assert_eq!(result.body, b"proxies: []");
+        let requests = server.join().unwrap();
+        assert_eq!(requests.len(), 4);
+        for (request, agent) in requests.iter().zip(agents) {
+            assert!(request.contains(&format!("user-agent: {agent}\r\n")));
+        }
+    }
+
+    #[test]
+    fn content_rejection_advances_agent_but_local_failure_stops() {
+        let (url, server) =
+            serve_sequence(vec![("200 OK", "proxies: []"), ("200 OK", "proxies: []")]);
+        let agents = ["first", "second"].map(str::to_owned);
+        let mut validations = 0;
+        SubscriptionClient::new()
+            .unwrap()
+            .download_ordered(
+                &url,
+                &agents,
+                direct_routes(),
+                std::time::Duration::from_secs(5),
+                |_| {
+                    validations += 1;
+                    if validations == 1 {
+                        Err(AppError::CoreConfigTestFailed(
+                            "secret diagnostic".to_owned(),
+                        ))
+                    } else {
+                        Ok(())
+                    }
+                },
+            )
+            .unwrap();
+        assert_eq!(server.join().unwrap().len(), 2);
+        let (url, server) = serve_sequence(vec![("200 OK", "proxies: []")]);
+        let error = SubscriptionClient::new()
+            .unwrap()
+            .download_ordered(
+                &url,
+                &agents,
+                direct_routes(),
+                std::time::Duration::from_secs(5),
+                |_| Err(AppError::CoreConfigTestLaunchFailed),
+            )
+            .unwrap_err();
+        assert!(matches!(error, AppError::CoreConfigTestLaunchFailed));
+        assert_eq!(server.join().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn rate_limit_and_oversized_response_stop_all_attempts() {
+        let agents = ["private-agent", "unused"].map(str::to_owned);
+        for headers in [vec![], vec![("Retry-After", "300")]] {
+            let url = serve_once("429 Too Many Requests", &headers, b"");
+            let error = SubscriptionClient::new()
+                .unwrap()
+                .download_ordered(
+                    &url,
+                    &agents,
+                    direct_routes(),
+                    std::time::Duration::from_secs(5),
+                    |_| Ok(()),
+                )
+                .unwrap_err();
+            match error {
+                AppError::SubscriptionAttemptsFailed {
+                    detail,
+                    retry_after,
+                    failure,
+                } => {
+                    assert!(!detail.contains("UA 2"));
+                    assert!(!detail.contains("private-agent"));
+                    assert!(!detail.contains("token"));
+                    assert_eq!(
+                        retry_after,
+                        if headers.is_empty() { None } else { Some(300) }
+                    );
+                    assert_eq!(failure, SubscriptionFailureClass::Temporary);
+                }
+                other => panic!("unexpected {other:?}"),
+            }
+        }
+        let size = (MAX_SUBSCRIPTION_BYTES + 1).to_string();
+        let url = serve_once("200 OK", &[("Content-Length", &size)], b"");
+        let error = SubscriptionClient::new()
+            .unwrap()
+            .download_ordered(
+                &url,
+                &agents,
+                direct_routes(),
+                std::time::Duration::from_secs(5),
+                |_| Ok(()),
+            )
+            .unwrap_err();
+        assert!(matches!(
+            error,
+            AppError::SubscriptionAttemptsFailed {
+                failure: SubscriptionFailureClass::TooLarge,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn exhausted_budget_does_not_start_a_request() {
+        let error = SubscriptionClient::new()
+            .unwrap()
+            .download_ordered(
+                "http://127.0.0.1:1",
+                &["first".to_owned()],
+                direct_routes(),
+                std::time::Duration::ZERO,
+                |_| Ok(()),
+            )
+            .unwrap_err();
+        assert!(
+            matches!(error, AppError::SubscriptionAttemptsFailed { failure: SubscriptionFailureClass::Temporary, ref detail, .. } if detail.contains("budget exhausted"))
+        );
     }
 }

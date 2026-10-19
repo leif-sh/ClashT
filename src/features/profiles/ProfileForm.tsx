@@ -3,12 +3,7 @@ import { useTranslation } from "react-i18next";
 
 interface Props {
   busy: boolean;
-  onCreate: (
-    name: string,
-    url: string,
-    interval: number,
-    userAgent: string,
-  ) => Promise<unknown>;
+  onCreate: (name: string, url: string, interval: number) => Promise<unknown>;
   onImport: (name: string) => Promise<unknown>;
 }
 
@@ -20,7 +15,7 @@ export function ProfileForm({ busy, onCreate, onImport }: Props) {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    const result = await onCreate(name, url, interval, "mihomo");
+    const result = await onCreate(name, url, interval);
     if (result) {
       setName("");
       setUrl("");

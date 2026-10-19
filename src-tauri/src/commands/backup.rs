@@ -182,7 +182,7 @@ fn reload_repositories(app: &AppHandle) -> Result<(), AppError> {
     *app.state::<std::sync::Mutex<SettingsRepository>>()
         .lock()
         .map_err(|_| AppError::StateUnavailable)? =
-        SettingsRepository::load(paths.settings_file())?;
+        SettingsRepository::load_with_profiles(paths.settings_file(), &paths.profiles_dir())?;
     *app.state::<std::sync::Mutex<NetworkSettingsRepository>>()
         .lock()
         .map_err(|_| AppError::StateUnavailable)? =

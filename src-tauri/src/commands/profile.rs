@@ -13,7 +13,6 @@ use crate::{
     profile::{
         CompositeDefinition, CompositeMember, CompositePreview, ProfileId, ProfileRecord,
         ProfileService, ProfileSourceKind, ProfileStatus, SubscriptionUsage,
-        DEFAULT_SUBSCRIPTION_USER_AGENT,
     },
     proxy::{
         cancel_speed_tests_from_app, replay_selections, DelayJobRegistry, SelectionRepository,
@@ -40,7 +39,6 @@ pub struct ProfileDto {
     updated_at: String,
     last_success_at: Option<String>,
     masked_source_url: Option<String>,
-    subscription_user_agent: Option<String>,
     update_interval_minutes: Option<u32>,
     suggested_update_interval_minutes: Option<u32>,
     next_update_at: Option<String>,
@@ -67,7 +65,6 @@ impl ProfileDto {
             updated_at: record.updated_at.to_rfc3339(),
             last_success_at: record.last_success_at.map(|value| value.to_rfc3339()),
             masked_source_url: record.masked_source_url,
-            subscription_user_agent: record.subscription_user_agent,
             update_interval_minutes: record.update_interval_minutes,
             suggested_update_interval_minutes: record.suggested_update_interval_minutes,
             next_update_at: record.next_update_at.map(|value| value.to_rfc3339()),
@@ -89,7 +86,6 @@ impl ProfileDto {
 pub struct CreateSubscriptionInput {
     name: String,
     source_url: String,
-    user_agent: Option<String>,
     update_interval_minutes: u32,
 }
 
@@ -97,7 +93,6 @@ pub struct CreateSubscriptionInput {
 pub struct UpdateSubscriptionInput {
     id: String,
     source_url: Option<String>,
-    user_agent: Option<String>,
     update_interval_minutes: u32,
 }
 
@@ -235,10 +230,6 @@ fn create_subscription_from_app(
                 .create_subscription(
                     &input.name,
                     &input.source_url,
-                    input
-                        .user_agent
-                        .as_deref()
-                        .unwrap_or(DEFAULT_SUBSCRIPTION_USER_AGENT),
                     input.update_interval_minutes,
                     Utc::now(),
                 )?
@@ -369,10 +360,6 @@ pub fn update_subscription(
     let record = service.update_subscription(
         id,
         input.source_url.as_deref(),
-        input
-            .user_agent
-            .as_deref()
-            .unwrap_or(DEFAULT_SUBSCRIPTION_USER_AGENT),
         input.update_interval_minutes,
         Utc::now(),
     )?;

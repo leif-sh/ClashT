@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, Utc};
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 use uuid::Uuid;
 
 use crate::{
@@ -20,7 +20,7 @@ use crate::{
             is_permanent, public_error_code, public_error_detail, random_sample,
             retry_after_seconds, retry_at,
         },
-        subscription::{validate_user_agent, SubscriptionClient},
+        subscription::SubscriptionClient,
         switcher::{rollback_runtime, ActiveConfigTransaction, RuntimeConfigController},
         ImportCandidate,
     },
@@ -67,15 +67,16 @@ impl ProfileService {
 
     pub(crate) fn download_import_source(
         &self,
+        app: &AppHandle,
         source_url: &str,
         runtime_dir: &Path,
     ) -> Result<Vec<u8>, AppError> {
+        let user_agents = subscription_user_agents(app)?;
+        let secret = app.state::<crate::security::ControllerSecret>();
         self.subscription_client
-            .download(
-                source_url,
-                crate::profile::model::DEFAULT_SUBSCRIPTION_USER_AGENT,
-                runtime_dir,
-            )
+            .download(source_url, &user_agents, runtime_dir, |download| {
+                validate_download(app, &download.body, runtime_dir, secret.value(), || {})
+            })
             .map(|download| download.body)
     }
 
@@ -112,13 +113,9 @@ impl ProfileService {
         now: DateTime<Utc>,
     ) -> Result<ProfileRecord, AppError> {
         let profile = if let Some(source_url) = candidate.source_url.as_deref() {
-            let profile = self.repository.create_subscription(
-                name,
-                source_url,
-                crate::profile::model::DEFAULT_SUBSCRIPTION_USER_AGENT,
-                1440,
-                now,
-            )?;
+            let profile = self
+                .repository
+                .create_subscription(name, source_url, 1440, now)?;
             if let Err(error) = self.repository.stage_subscription_source(
                 profile.id,
                 &candidate.source,
@@ -156,18 +153,11 @@ impl ProfileService {
         &mut self,
         name: &str,
         source_url: &str,
-        user_agent: &str,
         update_interval_minutes: u32,
         now: DateTime<Utc>,
     ) -> Result<ProfileRecord, AppError> {
-        validate_user_agent(user_agent)?;
-        self.repository.create_subscription(
-            name,
-            source_url,
-            user_agent,
-            update_interval_minutes,
-            now,
-        )
+        self.repository
+            .create_subscription(name, source_url, update_interval_minutes, now)
     }
 
     #[allow(dead_code)]
@@ -184,18 +174,11 @@ impl ProfileService {
         &mut self,
         id: ProfileId,
         source_url: Option<&str>,
-        user_agent: &str,
         update_interval_minutes: u32,
         now: DateTime<Utc>,
     ) -> Result<ProfileRecord, AppError> {
-        validate_user_agent(user_agent)?;
-        self.repository.update_subscription(
-            id,
-            source_url,
-            user_agent,
-            update_interval_minutes,
-            now,
-        )
+        self.repository
+            .update_subscription(id, source_url, update_interval_minutes, now)
     }
 
     pub(crate) fn composite_definition(
@@ -277,6 +260,7 @@ impl ProfileService {
     where
         F: Fn(&'static str, u8),
     {
+        let user_agents = subscription_user_agents(app)?;
         let definition = self.repository.composite_definition(id)?;
         let enabled = definition
             .members
@@ -295,12 +279,13 @@ impl ProfileService {
                 let percent = 10 + ((index * 45) / enabled.max(1)) as u8;
                 on_progress("downloading", percent);
                 if self
-                    .refresh_and_prepare(
+                    .refresh_with_user_agents(
                         app,
                         member.profile_id,
                         runtime_dir,
                         controller_secret,
                         now,
+                        &user_agents,
                         |_, _| {},
                     )
                     .is_err()
@@ -416,31 +401,6 @@ impl ProfileService {
         Ok(profile)
     }
 
-    #[allow(dead_code)]
-    pub(crate) fn refresh_source(
-        &mut self,
-        id: ProfileId,
-        runtime_dir: &Path,
-        now: DateTime<Utc>,
-    ) -> Result<ProfileRecord, AppError> {
-        let source_url = self.repository.subscription_url(id)?;
-        let profile = self.repository.get(id)?;
-        let user_agent = profile
-            .subscription_user_agent
-            .as_deref()
-            .unwrap_or(crate::profile::model::DEFAULT_SUBSCRIPTION_USER_AGENT);
-        let download = self
-            .subscription_client
-            .download(&source_url, user_agent, runtime_dir)?;
-        self.repository.stage_subscription_source(
-            id,
-            &download.body,
-            download.usage,
-            download.suggested_update_minutes,
-            now,
-        )
-    }
-
     pub(crate) fn refresh_and_prepare<F>(
         &mut self,
         app: &AppHandle,
@@ -453,12 +413,58 @@ impl ProfileService {
     where
         F: Fn(&'static str, u8),
     {
-        let result = self.refresh_source(id, runtime_dir, now).and_then(|_| {
-            on_progress("validating", 60);
-            self.prepare_candidate(app, id, runtime_dir, controller_secret, now, || {
-                on_progress("retrying_validation", 70)
-            })
-        });
+        let user_agents = subscription_user_agents(app)?;
+        self.refresh_with_user_agents(
+            app,
+            id,
+            runtime_dir,
+            controller_secret,
+            now,
+            &user_agents,
+            on_progress,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn refresh_with_user_agents<F>(
+        &mut self,
+        app: &AppHandle,
+        id: ProfileId,
+        runtime_dir: &Path,
+        controller_secret: &str,
+        now: DateTime<Utc>,
+        user_agents: &[String],
+        on_progress: F,
+    ) -> Result<ProfileRecord, AppError>
+    where
+        F: Fn(&'static str, u8),
+    {
+        let result = (|| {
+            let source_url = self.repository.subscription_url(id)?;
+            let download = self.subscription_client.download(
+                &source_url,
+                user_agents,
+                runtime_dir,
+                |download| {
+                    on_progress("validating", 60);
+                    validate_download(app, &download.body, runtime_dir, controller_secret, || {
+                        on_progress("retrying_validation", 70)
+                    })
+                },
+            )?;
+            self.repository.stage_subscription_source(
+                id,
+                &download.body,
+                download.usage,
+                download.suggested_update_minutes,
+                now,
+            )?;
+            let generated = generate_config(&download.body, controller_secret)?;
+            self.repository
+                .stage_generated_config(id, &generated.bytes)?;
+            self.repository
+                .commit_validated_config(id, generated.hash, now)
+        })();
         match result {
             Ok(profile) => Ok(profile),
             Err(error) => {
@@ -581,6 +587,30 @@ impl ProfileService {
     }
 }
 
+fn subscription_user_agents(app: &AppHandle) -> Result<Vec<String>, AppError> {
+    Ok(app
+        .state::<std::sync::Mutex<crate::settings::SettingsRepository>>()
+        .lock()
+        .map_err(|_| AppError::StateUnavailable)?
+        .get()
+        .subscription_user_agents)
+}
+
+fn validate_download<F: FnOnce()>(
+    app: &AppHandle,
+    body: &[u8],
+    runtime_dir: &Path,
+    secret: &str,
+    on_retry: F,
+) -> Result<(), AppError> {
+    let generated = generate_config(body, secret)?;
+    let path = runtime_dir.join(format!("subscription-check-{}.yaml", Uuid::new_v4()));
+    crate::profile::storage::atomic_write(&path, &generated.bytes)?;
+    let result = MihomoAdapter::test_config_with_retry(app, runtime_dir, &path, on_retry);
+    std::fs::remove_file(&path)?;
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::ProfileService;
@@ -608,7 +638,7 @@ mod tests {
         let mut service = ProfileService::new(repository).unwrap();
         let now = Utc.with_ymd_and_hms(2026, 7, 23, 1, 0, 0).unwrap();
         let profile = service
-            .create_subscription("Primary", "https://example.com/sub", "mihomo", 60, now)
+            .create_subscription("Primary", "https://example.com/sub", 60, now)
             .unwrap();
 
         let failed = service

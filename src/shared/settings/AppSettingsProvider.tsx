@@ -21,7 +21,7 @@ interface AppSettingsContextValue {
   settings: AppSettings;
   loading: boolean;
   error: CommandError | null;
-  update: (patch: Partial<AppSettings>) => Promise<void>;
+  update: (patch: Partial<AppSettings>) => Promise<boolean>;
 }
 
 const AppSettingsContext = createContext<AppSettingsContextValue | null>(null);
@@ -89,8 +89,10 @@ export function AppSettingsProvider({ children }: PropsWithChildren) {
         const value = await updateAppSettings({ ...settings, ...patch });
         setSettings(value);
         applyLanguage(value);
+        return true;
       } catch (reason) {
         setError(normalizeCommandError(reason));
+        return false;
       }
     },
     [settings],

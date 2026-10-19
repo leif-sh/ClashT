@@ -16,7 +16,6 @@ const profile = (id: string, name: string): Profile => ({
   updated_at: "2026-08-10T00:00:00Z",
   last_success_at: "2026-08-10T00:00:00Z",
   masked_source_url: null,
-  subscription_user_agent: null,
   update_interval_minutes: null,
   suggested_update_interval_minutes: null,
   next_update_at: null,

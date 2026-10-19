@@ -126,33 +126,21 @@ export function useProfiles() {
     errorDetail,
     progress,
     reload: load,
-    create: (
-      name: string,
-      sourceUrl: string,
-      interval: number,
-      userAgent: string,
-    ) =>
+    create: (name: string, sourceUrl: string, interval: number) =>
       run(() =>
         createSubscription({
           name,
           source_url: sourceUrl,
-          user_agent: userAgent,
           update_interval_minutes: interval,
         }),
       ),
     importLocal: (name: string) => run(() => importLocalProfile(name)),
     rename: (id: string, name: string) => run(() => renameProfile(id, name)),
-    update: (
-      id: string,
-      sourceUrl: string,
-      interval: number,
-      userAgent: string,
-    ) =>
+    update: (id: string, sourceUrl: string, interval: number) =>
       run(() =>
         updateSubscription({
           id,
           ...(sourceUrl ? { source_url: sourceUrl } : {}),
-          user_agent: userAgent,
           update_interval_minutes: interval,
         }),
       ),
