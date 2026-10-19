@@ -598,6 +598,16 @@
     "restart": "Restart core"
   },
   "settings": {
+    "general": "General settings",
+    "sectionDescriptions": {
+      "general": "Theme, language, tray and startup behavior",
+      "subscriptions": "Download User-Agents and fallback order",
+      "core": "Core status, start, stop and restart",
+      "tun": "Transparent capture, routing and recovery",
+      "network": "System proxy, routing policy, LAN and rule data",
+      "diagnostics": "Export a redacted diagnostic bundle for troubleshooting",
+      "updates": "Current version, update checks and installation"
+    },
     "eyebrow": "PREFERENCES",
     "title": "Foundation settings",
     "description": "Foundation preferences are stored in the versioned Rust settings repository.",

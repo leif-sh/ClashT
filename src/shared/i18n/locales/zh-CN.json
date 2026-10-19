@@ -598,6 +598,16 @@
     "restart": "重启核心"
   },
   "settings": {
+    "general": "常规设置",
+    "sectionDescriptions": {
+      "general": "主题、语言、托盘与启动行为",
+      "subscriptions": "订阅下载的 User-Agent 与尝试顺序",
+      "core": "核心运行状态、启动、停止与重启",
+      "tun": "透明流量捕获、路由与故障恢复",
+      "network": "系统代理、分流策略、局域网与规则数据",
+      "diagnostics": "导出脱敏诊断包，排查运行问题",
+      "updates": "当前版本、检查更新与安装"
+    },
     "eyebrow": "PREFERENCES",
     "title": "基础设置",
     "description": "基础偏好保存在 Rust 管理的版本化设置文件中。",

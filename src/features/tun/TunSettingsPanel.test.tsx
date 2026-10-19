@@ -51,7 +51,10 @@ beforeEach(() => {
   });
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 describe("TunSettingsPanel", () => {
   it("enables directly and reflects the returned running state", async () => {
@@ -105,6 +108,7 @@ describe("TunSettingsPanel", () => {
   });
 
   it("exposes bounded recovery actions and invokes authenticated repair", async () => {
+    vi.stubGlobal("matchMedia", vi.fn().mockReturnValue({ matches: true }));
     invokeMock.mockImplementation((command: string) => {
       if (command === "get_tun_status") {
         return Promise.resolve({
@@ -117,15 +121,28 @@ describe("TunSettingsPanel", () => {
       }
       return Promise.resolve();
     });
-    render(
+    const { container } = render(
       <TunStatusProvider>
         <TunSettingsPanel />
+        <details>
+          <summary>Diagnostics</summary>
+          <section id="diagnostic-export">Export bundle</section>
+        </details>
       </TunStatusProvider>,
     );
-
+    const panel = container.querySelector("#diagnostic-export")!;
+    const scrollIntoView = vi.fn();
+    panel.scrollIntoView = scrollIntoView;
     fireEvent.click(
-      await screen.findByRole("button", { name: "Repair and restore" }),
+      await screen.findByRole("button", { name: "View diagnostics" }),
     );
+    expect(panel.closest("details")).toHaveAttribute("open");
+    expect(scrollIntoView).toHaveBeenCalledWith({
+      behavior: "instant",
+      block: "start",
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Repair and restore" }));
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("repair_tun"));
     expect(screen.getByText("Recovery attempts: 3")).toBeInTheDocument();
   });

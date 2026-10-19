@@ -163,11 +163,18 @@ export function TunSettingsPanel() {
                 </button>
                 <button
                   disabled={busy}
-                  onClick={() =>
-                    document
-                      .getElementById("diagnostic-export")
-                      ?.scrollIntoView({ behavior: "smooth", block: "start" })
-                  }
+                  onClick={() => {
+                    const panel = document.getElementById("diagnostic-export");
+                    panel?.closest("details")?.setAttribute("open", "");
+                    panel?.scrollIntoView({
+                      behavior: window.matchMedia(
+                        "(prefers-reduced-motion: reduce)",
+                      ).matches
+                        ? "instant"
+                        : "smooth",
+                      block: "start",
+                    });
+                  }}
                 >
                   {t("tun.recovery.diagnostics")}
                 </button>
