@@ -1600,14 +1600,15 @@ button.primary,
   fill: none;
   stroke: var(--text-secondary);
   stroke-width: 1.75;
-  transition: transform var(--transition-fast);
+  transition: transform 200ms ease;
 }
 
-.settings-section[open] > summary svg {
+.settings-section[open]:not([data-closing]) > summary svg {
   transform: rotate(90deg);
 }
 
 .settings-section-content {
+  overflow: hidden;
   border-top: 1px solid var(--divider);
 }
 

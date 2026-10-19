@@ -165,7 +165,13 @@ export function TunSettingsPanel() {
                   disabled={busy}
                   onClick={() => {
                     const panel = document.getElementById("diagnostic-export");
-                    panel?.closest("details")?.setAttribute("open", "");
+                    const section = panel?.closest("details");
+                    if (
+                      section &&
+                      (!section.open || section.hasAttribute("data-closing"))
+                    ) {
+                      section.querySelector("summary")?.click();
+                    }
                     panel?.scrollIntoView({
                       behavior: window.matchMedia(
                         "(prefers-reduced-motion: reduce)",

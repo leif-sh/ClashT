@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../../shared/i18n";
 import type { TunStatus } from "../../shared/api/tun";
 import { TunSettingsPanel } from "./TunSettingsPanel";
+import { SettingsSection } from "../../pages/settings/SettingsSection";
 
 const { invokeMock, listenMock } = vi.hoisted(() => ({
   invokeMock: vi.fn(),
@@ -124,10 +125,9 @@ describe("TunSettingsPanel", () => {
     const { container } = render(
       <TunStatusProvider>
         <TunSettingsPanel />
-        <details>
-          <summary>Diagnostics</summary>
+        <SettingsSection title="Diagnostics" description="Export bundle">
           <section id="diagnostic-export">Export bundle</section>
-        </details>
+        </SettingsSection>
       </TunStatusProvider>,
     );
     const panel = container.querySelector("#diagnostic-export")!;
@@ -141,6 +141,31 @@ describe("TunSettingsPanel", () => {
       behavior: "instant",
       block: "start",
     });
+    vi.mocked(window.matchMedia).mockReturnValue({
+      matches: false,
+    } as MediaQueryList);
+    const animations: {
+      cancel: ReturnType<typeof vi.fn>;
+      onfinish: (() => void) | null;
+    }[] = [];
+    Object.defineProperty(panel.parentElement, "animate", {
+      value: () => {
+        const animation = {
+          cancel: vi.fn(),
+          onfinish: null as (() => void) | null,
+        };
+        animations.push(animation);
+        return animation;
+      },
+    });
+    fireEvent.click(panel.closest("details")!.querySelector("summary")!);
+    expect(panel.closest("details")).toHaveAttribute("data-closing");
+    fireEvent.click(screen.getByRole("button", { name: "View diagnostics" }));
+    expect(animations[0].cancel).toHaveBeenCalledOnce();
+    animations[0].onfinish?.();
+    animations[1].onfinish?.();
+    expect(panel.closest("details")).toHaveAttribute("open");
+    expect(panel.closest("details")).not.toHaveAttribute("data-closing");
 
     fireEvent.click(screen.getByRole("button", { name: "Repair and restore" }));
     await waitFor(() => expect(invokeMock).toHaveBeenCalledWith("repair_tun"));
