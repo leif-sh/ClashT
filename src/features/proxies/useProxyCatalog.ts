@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { normalizeCommandError } from "../../shared/api/errors";
 import {
   cancelDelayTest,
@@ -26,6 +26,8 @@ export function useProxyCatalog() {
   const [delayResults, setDelayResults] = useState<
     Record<string, DelayProgress>
   >({});
+  const delayListeners = useRef<Promise<string | null> | null>(null);
+  const startingBatch = useRef<Map<string, number | "finished"> | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -61,21 +63,36 @@ export function useProxyCatalog() {
         return { ...current, completed };
       });
     };
-    const subscriptions = [
-      onProxyCatalogChanged(() => void refresh()),
+    const delaySubscriptions = [
       onDelayProgress((progress) => {
         if (disposed) return;
+        const earlyProgress = startingBatch.current?.get(progress.job_id);
+        if (earlyProgress !== "finished") {
+          startingBatch.current?.set(
+            progress.job_id,
+            Math.max(earlyProgress ?? 0, progress.completed),
+          );
+        }
         pending[progress.node] = progress;
         if (frame === null) frame = window.requestAnimationFrame(flushProgress);
       }),
       onDelayFinished((event) => {
         if (disposed) return;
+        startingBatch.current?.set(event.job_id, "finished");
         flushProgress();
         setActiveJob((current) =>
           current?.id === event.job_id ? null : current,
         );
         void refresh();
       }),
+    ];
+    delayListeners.current = Promise.all(delaySubscriptions).then(
+      () => null,
+      (error: unknown) => normalizeCommandError(error).code,
+    );
+    const subscriptions = [
+      onProxyCatalogChanged(() => void refresh()),
+      ...delaySubscriptions,
     ].map((subscription) =>
       subscription.catch((error) => {
         if (!disposed) setErrorCode(normalizeCommandError(error).code);
@@ -85,6 +102,7 @@ export function useProxyCatalog() {
     void Promise.resolve().then(refresh);
     return () => {
       disposed = true;
+      delayListeners.current = null;
       if (frame !== null) window.cancelAnimationFrame(frame);
       void Promise.all(subscriptions).then((unlisteners) => {
         unlisteners.forEach((unlisten) => unlisten());
@@ -137,14 +155,33 @@ export function useProxyCatalog() {
 
   const startBatch = useCallback(
     async (group: string | null) => {
-      if (!catalog || activeJob) return;
+      const listeners = delayListeners.current;
+      if (!catalog || activeJob || startingBatch.current || !listeners) return;
+      // The worker can emit progress and finish before the invoke reply.
+      const earlyJobs = new Map<string, number | "finished">();
+      startingBatch.current = earlyJobs;
       setErrorCode(null);
-      setDelayResults({});
       try {
+        const listenerError = await listeners;
+        if (delayListeners.current !== listeners) return;
+        if (listenerError) {
+          setErrorCode(listenerError);
+          return;
+        }
+        setDelayResults({});
         const job = await startDelayTest(catalog.profile_id, group);
-        setActiveJob({ id: job.job_id, completed: 0, total: job.total });
+        const completed = earlyJobs.get(job.job_id);
+        if (completed !== "finished") {
+          setActiveJob({
+            id: job.job_id,
+            completed: completed ?? 0,
+            total: job.total,
+          });
+        }
       } catch (error) {
         setErrorCode(normalizeCommandError(error).code);
+      } finally {
+        startingBatch.current = null;
       }
     },
     [activeJob, catalog],

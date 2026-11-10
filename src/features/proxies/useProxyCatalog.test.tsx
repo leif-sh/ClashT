@@ -42,6 +42,50 @@ afterEach(() => {
 });
 
 describe("delay progress batching", () => {
+  it("keeps results from a fast group test started while listeners register", async () => {
+    let registerProgress!: (unlisten: () => void) => void;
+    const registration = new Promise<() => void>((resolve) => {
+      registerProgress = resolve;
+    });
+    let emit: ((progress: DelayProgress) => void) | undefined;
+    let finish!: (event: DelayFinished) => void;
+    api.onDelayProgress.mockImplementation(async (handler) => {
+      const unlisten = await registration;
+      emit = handler;
+      return unlisten;
+    });
+    api.onDelayFinished.mockImplementation((handler) => {
+      finish = handler;
+      return Promise.resolve(vi.fn());
+    });
+    const job = { job_id: "quick", profile_id: "profile", total: 1 };
+    api.startDelayTest.mockImplementation(async () => {
+      emit?.({
+        ...job,
+        node: "Node A",
+        completed: 1,
+        status: "available",
+        delay_ms: 42,
+        error_code: null,
+      });
+      finish({ ...job, completed: 1, started: 1, status: "completed" });
+      return job;
+    });
+
+    const { result } = renderHook(() => useProxyCatalog());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    await act(async () => {
+      const start = result.current.startBatch("Group");
+      await Promise.resolve();
+      registerProgress(vi.fn());
+      await start;
+    });
+
+    expect(api.startDelayTest).toHaveBeenCalledWith("profile", "Group");
+    expect(result.current.delayResults["Node A"]?.delay_ms).toBe(42);
+    expect(result.current.activeJob).toBeNull();
+  });
+
   it("retains all 2000 results and flushes the final frame on completion", async () => {
     let emit!: (progress: DelayProgress) => void;
     let finish!: (event: DelayFinished) => void;
