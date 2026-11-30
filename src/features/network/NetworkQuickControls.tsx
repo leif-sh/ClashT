@@ -5,11 +5,10 @@ import { useNetworkStatus } from "./useNetworkStatus";
 const policies: RoutingPolicy[] = ["smart", "follow_profile", "global_proxy"];
 
 interface Props {
-  onOpenChain: () => void;
   onOpenSpeed: () => void;
 }
 
-export function NetworkQuickControls({ onOpenChain, onOpenSpeed }: Props) {
+export function NetworkQuickControls({ onOpenSpeed }: Props) {
   const { t } = useTranslation();
   const network = useNetworkStatus();
   const busy = network.loading || network.operation !== null;
@@ -51,7 +50,6 @@ export function NetworkQuickControls({ onOpenChain, onOpenSpeed }: Props) {
             ))}
           </div>
           <div className="network-tool-actions">
-            <button onClick={onOpenChain}>{t("proxies.chain.action")}</button>
             <button onClick={onOpenSpeed}>{t("proxies.speed.action")}</button>
           </div>
         </div>

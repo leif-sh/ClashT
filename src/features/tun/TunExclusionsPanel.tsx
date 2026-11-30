@@ -1,5 +1,5 @@
 import { open } from "@tauri-apps/plugin-dialog";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { normalizeCommandError } from "../../shared/api/errors";
 import {
@@ -58,13 +58,22 @@ export function TunExclusionsPanel() {
     setRules(drafts(next));
   }
 
-  useEffect(() => {
-    void getTunExclusions()
-      .then(adopt)
-      .catch((cause) => {
-        setError(normalizeCommandError(cause).code);
-      });
+  const load = useCallback(async () => {
+    setBusy(true);
+    setError(undefined);
+    setNotice(undefined);
+    try {
+      adopt(await getTunExclusions());
+    } catch (cause) {
+      setError(normalizeCommandError(cause).code);
+    } finally {
+      setBusy(false);
+    }
   }, []);
+
+  useEffect(() => {
+    void Promise.resolve().then(load);
+  }, [load]);
 
   function request(): Parameters<typeof applyTunExclusions>[0] | undefined {
     if (!settings) return undefined;
@@ -145,12 +154,17 @@ export function TunExclusionsPanel() {
   }
 
   async function chooseExecutable() {
-    const selected = await open({
-      multiple: false,
-      directory: false,
-      filters: [{ name: "Executable", extensions: ["exe"] }],
-    });
-    if (typeof selected === "string") addRule("path", selected);
+    setError(undefined);
+    try {
+      const selected = await open({
+        multiple: false,
+        directory: false,
+        filters: [{ name: "Executable", extensions: ["exe"] }],
+      });
+      if (typeof selected === "string") addRule("path", selected);
+    } catch (cause) {
+      setError(normalizeCommandError(cause).code);
+    }
   }
 
   async function reveal(rule: RuleDraft) {
@@ -173,12 +187,34 @@ export function TunExclusionsPanel() {
     }
   }
 
-  if (!settings)
+  if (!settings) {
+    if (error) {
+      return (
+        <section
+          className="panel routing-section tun-exclusions"
+          aria-busy={busy}
+        >
+          <div className="panel-heading">
+            <div>
+              <p className="eyebrow">TUN EXCLUSIONS</p>
+              <h2>{t("tun.exclusions.title")}</h2>
+            </div>
+            <button type="button" disabled={busy} onClick={() => void load()}>
+              {t("common.refresh")}
+            </button>
+          </div>
+          <p className="callout error" role="alert">
+            {t(`errors.${error}`, { defaultValue: t("errors.unknown") })}
+          </p>
+        </section>
+      );
+    }
     return (
       <section className="panel routing-section" role="status">
         {t("common.working")}
       </section>
     );
+  }
 
   return (
     <section className="panel routing-section tun-exclusions" aria-busy={busy}>
@@ -243,6 +279,13 @@ export function TunExclusionsPanel() {
               value={processName}
               placeholder="example.exe"
               onChange={(event) => setProcessName(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  addRule("name", processName);
+                  setProcessName("");
+                }
+              }}
             />
             <button
               type="button"

@@ -569,9 +569,6 @@ where
         if next.routing_policy == RoutingPolicy::GlobalProxy && !global_proxy_available {
             return Err(AppError::GlobalProxyUnavailable);
         }
-        if next.routing_policy == RoutingPolicy::Smart {
-            ensure_runtime_routing_assets(&app, &paths.runtime)?;
-        }
         let candidate = paths.runtime.join("candidate-active.yaml");
         let tun_settings = app
             .state::<Mutex<crate::tun::TunSettingsRepository>>()
@@ -583,18 +580,16 @@ where
             .lock()
             .map_err(|_| AppError::StateUnavailable)?
             .get();
-        RuntimeMaterializer::materialize_with_overrides_and_chains(
+        if next.routing_policy == RoutingPolicy::Smart || routing_overrides.uses_geo_rules() {
+            ensure_runtime_routing_assets(&app, &paths.runtime)?;
+        }
+        RuntimeMaterializer::materialize_with_overrides(
             &generated,
             &candidate,
             &next,
             &tun_settings,
             secret.value(),
             &routing_overrides,
-            Some(id),
-            &app.state::<Mutex<crate::proxy::ChainRepository>>()
-                .lock()
-                .map_err(|_| AppError::StateUnavailable)?
-                .definitions(),
         )?;
         core.test_config(&app, &candidate)?;
         profiles.apply_active_runtime_candidate(
@@ -607,6 +602,11 @@ where
         )?;
         if core.is_running() {
             replay_selections(&core, &mut selections, id);
+            if core.owner() == CoreOwner::Local {
+                if let Ok(adapter) = core.delay_adapter() {
+                    let _ = adapter.close_connection(None);
+                }
+            }
         }
         let proxy_status = app
             .state::<Mutex<SystemProxyService>>()

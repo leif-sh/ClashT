@@ -2757,14 +2757,12 @@ button.selected {
   font-weight: 620;
 }
 
-.chain-panel,
 .speed-panel {
   display: grid;
   align-content: start;
   gap: 0.85rem;
 }
 
-.chain-panel > label,
 .speed-panel > label {
   display: grid;
   gap: 0.35rem;
@@ -2773,37 +2771,6 @@ button.selected {
   font-weight: 600;
 }
 
-.chain-direction {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto auto;
-  align-items: end;
-  gap: 0.65rem;
-  padding: 0.8rem;
-  border: 1px solid var(--divider);
-  border-radius: var(--radius-control);
-  background: color-mix(in srgb, var(--surface-raised) 48%, transparent);
-}
-
-.chain-direction label {
-  display: grid;
-  min-width: 0;
-  gap: 0.35rem;
-  color: var(--text-secondary);
-  font-size: 0.75rem;
-}
-
-.chain-direction > span {
-  align-self: center;
-  color: var(--accent-strong);
-  font-size: 1.25rem;
-}
-
-.chain-direction > strong {
-  align-self: center;
-  color: var(--success);
-}
-
-.chain-explanation,
 .speed-panel > small {
   margin: 0;
   color: var(--text-secondary);
@@ -2848,14 +2815,6 @@ button.selected {
 }
 
 @media (max-width: 720px) {
-  .chain-direction {
-    grid-template-columns: 1fr;
-    align-items: stretch;
-  }
-  .chain-direction > span {
-    transform: rotate(90deg);
-    justify-self: center;
-  }
   .speed-metrics {
     grid-template-columns: 1fr;
   }
@@ -4433,7 +4392,6 @@ button.selected {
 .routing-assets-card,
 .rule-checker,
 .backup-card,
-.chain-direction,
 .tun-runtime-grid > div,
 .tun-routing-summary > div {
   background:

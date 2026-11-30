@@ -27,15 +27,9 @@ afterEach(() => {
 });
 
 describe("NetworkQuickControls", () => {
-  it("keeps direct routing hidden and exposes subdued secondary tools", () => {
-    const onOpenChain = vi.fn();
+  it("keeps direct routing hidden and exposes exit speed tool without proxy chain", () => {
     const onOpenSpeed = vi.fn();
-    render(
-      <NetworkQuickControls
-        onOpenChain={onOpenChain}
-        onOpenSpeed={onOpenSpeed}
-      />,
-    );
+    render(<NetworkQuickControls onOpenSpeed={onOpenSpeed} />);
 
     expect(screen.getByRole("button", { name: "Smart routing" })).toBeVisible();
     expect(
@@ -45,13 +39,13 @@ describe("NetworkQuickControls", () => {
     expect(
       screen.queryByRole("button", { name: "Direct" }),
     ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Proxy chain" }),
+    ).not.toBeInTheDocument();
 
-    const chain = screen.getByRole("button", { name: "Proxy chain" });
     const speed = screen.getByRole("button", { name: "Exit speed" });
-    expect(chain.parentElement).toHaveClass("network-tool-actions");
-    fireEvent.click(chain);
+    expect(speed.parentElement).toHaveClass("network-tool-actions");
     fireEvent.click(speed);
-    expect(onOpenChain).toHaveBeenCalledOnce();
     expect(onOpenSpeed).toHaveBeenCalledOnce();
   });
 });

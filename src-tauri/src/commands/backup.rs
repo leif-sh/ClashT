@@ -19,9 +19,9 @@ use crate::{
     error::{AppError, CommandError},
     paths::AppPaths,
     profile::{storage::atomic_write, ProfileService},
-    proxy::{ChainRepository, SelectionRepository},
+    proxy::SelectionRepository,
     routing_overrides::RoutingOverrideRepository,
-    runtime::{NetworkSettingsRepository, RuntimeMaterializer},
+    runtime::{NetworkSettingsRepository, RoutingPolicy, RuntimeMaterializer},
     security::ControllerSecret,
     settings::SettingsRepository,
     tun::{CaptureMode, TunSettingsRepository},
@@ -199,10 +199,6 @@ fn reload_repositories(app: &AppHandle) -> Result<(), AppError> {
         .lock()
         .map_err(|_| AppError::StateUnavailable)? =
         RoutingOverrideRepository::load(paths.routing_overrides_file())?;
-    *app.state::<std::sync::Mutex<ChainRepository>>()
-        .lock()
-        .map_err(|_| AppError::StateUnavailable)? =
-        ChainRepository::load(paths.proxy_chains_file())?;
     *app.state::<std::sync::Mutex<ProfileService>>()
         .lock()
         .map_err(|_| AppError::StateUnavailable)? = ProfileService::load(paths.profiles_dir())?;
@@ -235,18 +231,16 @@ fn rebuild_active_runtime(app: &AppHandle) -> Result<(), AppError> {
         .map_err(|_| AppError::StateUnavailable)?
         .get();
     let candidate = paths.runtime.join("backup-restore-candidate.yaml");
-    RuntimeMaterializer::materialize_with_overrides_and_chains(
+    if network.routing_policy == RoutingPolicy::Smart || overrides.uses_geo_rules() {
+        crate::routing_assets::ensure_runtime_routing_assets(app, &paths.runtime)?;
+    }
+    RuntimeMaterializer::materialize_with_overrides(
         &generated,
         &candidate,
         &network,
         &tun,
         secret.value(),
         &overrides,
-        Some(id),
-        &app.state::<std::sync::Mutex<crate::proxy::ChainRepository>>()
-            .lock()
-            .map_err(|_| AppError::StateUnavailable)?
-            .definitions(),
     )?;
     app.state::<std::sync::Mutex<CoreManager>>()
         .lock()

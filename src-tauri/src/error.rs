@@ -224,18 +224,6 @@ pub enum AppError {
     CoreNotRunning,
     #[error("the delay test job was not found")]
     DelayJobNotFound,
-    #[error("the proxy chain definition is invalid")]
-    ChainInvalid,
-    #[error("the proxy chain revision is stale")]
-    ChainConflict,
-    #[error("the proxy chain contains a cycle")]
-    ChainCycle,
-    #[error("a referenced proxy is missing")]
-    ChainProxyMissing,
-    #[error("a referenced proxy cannot be used in a chain")]
-    ChainProxyUnsupported,
-    #[error("mihomo rejected the proxy chain candidate")]
-    ChainCandidateRejected,
     #[error("the speed test URL is unsafe")]
     SpeedTestUrlInvalid,
     #[error("the speed test timed out")]
@@ -456,12 +444,6 @@ impl From<AppError> for CommandError {
             AppError::TunConfirmationRequired => "tun_confirmation_required",
             AppError::CoreNotRunning => "core_not_running",
             AppError::DelayJobNotFound => "delay_job_not_found",
-            AppError::ChainInvalid => "chain_invalid",
-            AppError::ChainConflict => "chain_conflict",
-            AppError::ChainCycle => "chain_cycle",
-            AppError::ChainProxyMissing => "chain_proxy_missing",
-            AppError::ChainProxyUnsupported => "chain_proxy_unsupported",
-            AppError::ChainCandidateRejected => "chain_candidate_rejected",
             AppError::SpeedTestUrlInvalid => "speed_test_url_invalid",
             AppError::SpeedTestTimeout => "speed_test_timeout",
             AppError::SpeedTestCancelled => "speed_test_cancelled",
@@ -639,16 +621,6 @@ impl From<AppError> for CommandError {
             }
             AppError::CoreNotRunning => "start the mihomo core and try again".to_string(),
             AppError::DelayJobNotFound => "the delay test job is no longer active".to_string(),
-            AppError::ChainInvalid => "the proxy chain definition is invalid".to_string(),
-            AppError::ChainConflict => "the proxy chain changed; refresh and retry".to_string(),
-            AppError::ChainCycle => "the proxy chain would create a loop".to_string(),
-            AppError::ChainProxyMissing => "a referenced proxy is no longer available".to_string(),
-            AppError::ChainProxyUnsupported => {
-                "the selected proxy cannot be chained safely".to_string()
-            }
-            AppError::ChainCandidateRejected => {
-                "mihomo rejected the proxy chain candidate".to_string()
-            }
             AppError::SpeedTestUrlInvalid => "the speed test URL is unsafe".to_string(),
             AppError::SpeedTestTimeout => "the speed test reached its time limit".to_string(),
             AppError::SpeedTestCancelled => "the speed test was cancelled".to_string(),

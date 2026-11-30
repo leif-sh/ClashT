@@ -80,7 +80,7 @@ pub(crate) enum GroupSelector {
     ProxyType(String),
     Source(String),
     NameRegex(String),
-    Group(Uuid),
+    Group(String),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
@@ -107,38 +107,99 @@ pub(crate) struct OutboundCatalogEntry {
 
 impl RoutingOverrideSet {
     pub(crate) fn validate_shape(&self) -> Result<(), AppError> {
+        if self.shape_issues().is_empty() {
+            Ok(())
+        } else {
+            Err(AppError::RoutingOverridesInvalid)
+        }
+    }
+
+    pub(crate) fn shape_issues(&self) -> Vec<RoutingValidationIssue> {
+        let mut issues = Vec::new();
         if self.schema_version != ROUTING_OVERRIDE_SCHEMA_VERSION
             || self.rules.len() > MAX_RULES
             || self.groups.len() > MAX_GROUPS
         {
-            return Err(AppError::RoutingOverridesInvalid);
+            issues.push(RoutingValidationIssue {
+                code: "routing_overrides_invalid",
+                path: "set".into(),
+            });
+            return issues;
         }
         let mut ids = HashSet::new();
         for (index, rule) in self.rules.iter().enumerate() {
-            if !ids.insert(rule.id)
-                || !valid_name(&rule.name)
-                || !valid_outbound_id(&rule.outbound)
-                || !rule.matcher.is_valid()
-            {
-                let _ = index;
-                return Err(AppError::RoutingOverridesInvalid);
+            if !ids.insert(rule.id) {
+                issues.push(RoutingValidationIssue {
+                    code: "routing_overrides_invalid",
+                    path: format!("rules.{index}.id"),
+                });
+            }
+            if !valid_name(&rule.name) {
+                issues.push(RoutingValidationIssue {
+                    code: "routing_overrides_invalid",
+                    path: format!("rules.{index}.name"),
+                });
+            }
+            if !rule.matcher.is_valid() {
+                issues.push(RoutingValidationIssue {
+                    code: "routing_overrides_invalid",
+                    path: format!("rules.{index}.matcher.value"),
+                });
+            }
+            if !valid_outbound_id(&rule.outbound) {
+                issues.push(RoutingValidationIssue {
+                    code: "routing_overrides_invalid",
+                    path: format!("rules.{index}.outbound"),
+                });
             }
         }
         let mut names = HashSet::new();
-        for group in &self.groups {
+        for (index, group) in self.groups.iter().enumerate() {
             let normalized = group.name.to_ascii_lowercase();
-            if !ids.insert(group.id)
-                || !valid_name(&group.name)
-                || !names.insert(normalized)
-                || group.selectors.is_empty()
-                || group.selectors.len() > MAX_SELECTORS
-                || group.selectors.iter().any(|selector| !selector.is_valid())
-            {
-                return Err(AppError::RoutingOverridesInvalid);
+            if !ids.insert(group.id) {
+                issues.push(RoutingValidationIssue {
+                    code: "routing_overrides_invalid",
+                    path: format!("groups.{index}.id"),
+                });
+            }
+            if !valid_name(&group.name) || !names.insert(normalized) {
+                issues.push(RoutingValidationIssue {
+                    code: "routing_overrides_invalid",
+                    path: format!("groups.{index}.name"),
+                });
+            }
+            if group.selectors.is_empty() || group.selectors.len() > MAX_SELECTORS {
+                issues.push(RoutingValidationIssue {
+                    code: "routing_overrides_invalid",
+                    path: format!("groups.{index}.selectors"),
+                });
+                continue;
+            }
+            for (selector_index, selector) in group.selectors.iter().enumerate() {
+                if !selector.is_valid() {
+                    issues.push(RoutingValidationIssue {
+                        code: "routing_overrides_invalid",
+                        path: format!("groups.{index}.selectors.{selector_index}"),
+                    });
+                }
             }
         }
-        Ok(())
+        issues
     }
+
+    pub(crate) fn uses_geo_rules(&self) -> bool {
+        self.rules.iter().any(|rule| {
+            rule.enabled
+                && matches!(
+                    rule.matcher,
+                    RuleMatcher::GeoSite(_) | RuleMatcher::GeoIp(_)
+                )
+        })
+    }
+}
+
+pub(crate) fn validate_rule_shape(rule: &RuleOverride) -> bool {
+    valid_name(&rule.name) && valid_outbound_id(&rule.outbound) && rule.matcher.is_valid()
 }
 
 impl RuleMatcher {
@@ -183,7 +244,7 @@ impl GroupSelector {
             Self::NameRegex(value) => {
                 !value.is_empty() && value.chars().count() <= MAX_NAME_CHARS && !has_control(value)
             }
-            Self::Group(_) => true,
+            Self::Group(value) => Uuid::parse_str(value.trim()).is_ok(),
         }
     }
 }
@@ -220,17 +281,22 @@ fn valid_domain(value: &str) -> bool {
         })
 }
 
+pub(crate) fn normalize_ip_cidr(value: &str) -> Option<String> {
+    let value = value.trim();
+    if let Some((address, prefix)) = value.split_once('/') {
+        let address = address.parse::<IpAddr>().ok()?;
+        let prefix = prefix.parse::<u8>().ok()?;
+        let max_prefix = if address.is_ipv4() { 32 } else { 128 };
+        return (prefix <= max_prefix).then(|| format!("{address}/{prefix}"));
+    }
+    match value.parse::<IpAddr>().ok()? {
+        IpAddr::V4(address) => Some(format!("{address}/32")),
+        IpAddr::V6(address) => Some(format!("{address}/128")),
+    }
+}
+
 fn valid_cidr(value: &str) -> bool {
-    let Some((address, prefix)) = value.split_once('/') else {
-        return false;
-    };
-    let Ok(address) = address.parse::<IpAddr>() else {
-        return false;
-    };
-    let Ok(prefix) = prefix.parse::<u8>() else {
-        return false;
-    };
-    prefix <= if address.is_ipv4() { 32 } else { 128 }
+    normalize_ip_cidr(value).is_some()
 }
 
 fn valid_token(value: &str) -> bool {
@@ -265,6 +331,8 @@ mod tests {
             RuleMatcher::Domain("example.com".into()),
             RuleMatcher::DomainSuffix("example.com".into()),
             RuleMatcher::IpCidr("2001:db8::/32".into()),
+            RuleMatcher::IpCidr("1.1.1.1".into()),
+            RuleMatcher::IpCidr("2001:db8::1".into()),
             RuleMatcher::GeoSite("cn".into()),
             RuleMatcher::GeoIp("cn".into()),
             RuleMatcher::ProcessName("browser.exe".into()),
@@ -274,6 +342,32 @@ mod tests {
             set.rules.push(rule(matcher));
             assert!(set.validate_shape().is_ok());
         }
+        assert_eq!(normalize_ip_cidr("1.1.1.1").as_deref(), Some("1.1.1.1/32"));
+        assert_eq!(
+            normalize_ip_cidr("2001:db8::1").as_deref(),
+            Some("2001:db8::1/128")
+        );
+    }
+
+    #[test]
+    fn deserializes_empty_group_selector_and_reports_granular_shape_issues() {
+        let parsed: RoutingOverrideSet = serde_json::from_value(serde_json::json!({
+            "schema_version": 1,
+            "revision": 0,
+            "rules": [],
+            "groups": [{
+                "id": Uuid::new_v4(),
+                "name": "Custom",
+                "enabled": true,
+                "kind": "select",
+                "selectors": [{ "kind": "group", "value": "" }]
+            }]
+        }))
+        .unwrap();
+        let issues = parsed.shape_issues();
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].code, "routing_overrides_invalid");
+        assert_eq!(issues[0].path, "groups.0.selectors.0");
     }
 
     #[test]

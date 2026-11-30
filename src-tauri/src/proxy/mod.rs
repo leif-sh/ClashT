@@ -1,15 +1,10 @@
 mod catalog;
-mod chain;
 mod delay;
 mod model;
 mod selection;
 mod speed;
 
 pub(crate) use catalog::load_offline_catalog;
-pub(crate) use chain::{
-    chain_candidates, materialize_chain, validate_definition, ChainCandidate, ChainDefinition,
-    ChainRepository, ProxyReferenceKind,
-};
 pub(crate) use delay::{execute_bounded, ConcurrencyGate, DelayJobRegistry};
 pub(crate) use model::{
     CatalogSource, DelayResult, ProxyAvailability, ProxyCatalog, ProxyGroup, ProxyGroupKind,

@@ -280,26 +280,23 @@ fn create_subscription_from_app(
                 .map_err(|_| AppError::StateUnavailable)?
                 .get();
             let network_settings = network_settings.get();
-            if network_settings.routing_policy == RoutingPolicy::Smart {
-                ensure_runtime_routing_assets(app, &paths.runtime)?;
-            }
             let routing_overrides = app
                 .state::<Mutex<crate::routing_overrides::RoutingOverrideRepository>>()
                 .lock()
                 .map_err(|_| AppError::StateUnavailable)?
                 .get();
-            RuntimeMaterializer::materialize_with_overrides_and_chains(
+            if network_settings.routing_policy == RoutingPolicy::Smart
+                || routing_overrides.uses_geo_rules()
+            {
+                ensure_runtime_routing_assets(app, &paths.runtime)?;
+            }
+            RuntimeMaterializer::materialize_with_overrides(
                 &generated,
                 &candidate,
                 &network_settings,
                 &tun_settings,
                 secret.value(),
                 &routing_overrides,
-                Some(id),
-                &app.state::<Mutex<crate::proxy::ChainRepository>>()
-                    .lock()
-                    .map_err(|_| AppError::StateUnavailable)?
-                    .definitions(),
             )?;
             core.test_config(app, &candidate)?;
             let record = profiles.switch_profile_candidate(
@@ -567,29 +564,24 @@ fn apply_composite_runtime(
         .lock()
         .map_err(|_| AppError::StateUnavailable)?
         .get();
-    if network_settings.routing_policy == RoutingPolicy::Smart {
-        ensure_runtime_routing_assets(app, &paths.runtime)?;
-    }
     let overrides = app
         .state::<Mutex<crate::routing_overrides::RoutingOverrideRepository>>()
         .lock()
         .map_err(|_| AppError::StateUnavailable)?
         .get();
+    if network_settings.routing_policy == RoutingPolicy::Smart || overrides.uses_geo_rules() {
+        ensure_runtime_routing_assets(app, &paths.runtime)?;
+    }
     let secret = app.state::<ControllerSecret>();
     let generated = profiles.generated_config_path(id)?;
     let candidate = paths.runtime.join("candidate-active.yaml");
-    RuntimeMaterializer::materialize_with_overrides_and_chains(
+    RuntimeMaterializer::materialize_with_overrides(
         &generated,
         &candidate,
         &network_settings,
         &tun_settings,
         secret.value(),
         &overrides,
-        Some(id),
-        &app.state::<Mutex<crate::proxy::ChainRepository>>()
-            .lock()
-            .map_err(|_| AppError::StateUnavailable)?
-            .definitions(),
     )?;
     let core = app.state::<Mutex<CoreManager>>();
     let mut core = core.lock().map_err(|_| AppError::StateUnavailable)?;
@@ -665,10 +657,6 @@ pub fn delete_profile(
     drop(delay_jobs);
     service.delete(id)?;
     selections.remove_profile(id)?;
-    app.state::<Mutex<crate::proxy::ChainRepository>>()
-        .lock()
-        .map_err(|_| AppError::StateUnavailable)?
-        .remove_profile(id)?;
     emit_list_changed(&app)?;
     Ok(())
 }
@@ -731,26 +719,23 @@ pub async fn switch_profile(app: AppHandle, id: String) -> Result<ProfileDto, Co
                 .map_err(|_| AppError::StateUnavailable)?
                 .get();
             let network_settings = network_settings.get();
-            if network_settings.routing_policy == RoutingPolicy::Smart {
-                ensure_runtime_routing_assets(&app, &paths.runtime)?;
-            }
             let routing_overrides = app
                 .state::<Mutex<crate::routing_overrides::RoutingOverrideRepository>>()
                 .lock()
                 .map_err(|_| AppError::StateUnavailable)?
                 .get();
-            RuntimeMaterializer::materialize_with_overrides_and_chains(
+            if network_settings.routing_policy == RoutingPolicy::Smart
+                || routing_overrides.uses_geo_rules()
+            {
+                ensure_runtime_routing_assets(&app, &paths.runtime)?;
+            }
+            RuntimeMaterializer::materialize_with_overrides(
                 &generated,
                 &candidate,
                 &network_settings,
                 &tun_settings,
                 secret.value(),
                 &routing_overrides,
-                Some(id),
-                &app.state::<Mutex<crate::proxy::ChainRepository>>()
-                    .lock()
-                    .map_err(|_| AppError::StateUnavailable)?
-                    .definitions(),
             )?;
             core.test_config(&app, &candidate)?;
             let result = profiles.switch_profile_candidate(

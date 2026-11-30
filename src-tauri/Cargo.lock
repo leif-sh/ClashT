@@ -546,7 +546,7 @@ dependencies = [
 
 [[package]]
 name = "clasht"
-version = "0.1.0-28"
+version = "0.1.0-29"
 dependencies = [
  "argon2",
  "base64 0.22.1",

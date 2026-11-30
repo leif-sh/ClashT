@@ -1,15 +1,22 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { normalizeCommandError } from "../../shared/api/errors";
-import { getNetworkStatus, type RoutingPolicy } from "../../shared/api/network";
+import {
+  getNetworkStatus,
+  onNetworkSettingsChanged,
+  onRoutingPolicyChanged,
+  type RoutingPolicy,
+} from "../../shared/api/network";
 import { listProfiles } from "../../shared/api/profiles";
 import {
   applyRoutingOverrides,
   getOutboundCatalog,
   getRoutingOverrides,
+  onRoutingOverridesChanged,
   previewRoutingRule,
   validateRoutingOverrides,
   type CustomGroupKind,
+  type CustomRoutingGroup,
   type GroupSelector,
   type OutboundCatalogEntry,
   type RoutingOverrideSet,
@@ -21,7 +28,15 @@ import { SwitchControl } from "../../shared/ui/SwitchControl";
 import { DnsSettingsPanel } from "../../features/network/DnsSettingsPanel";
 import { TunExclusionsPanel } from "../../features/tun/TunExclusionsPanel";
 
-type BusyState = "loading" | "idle" | "validating" | "saving" | "rollback";
+type BusyState = "loading" | "idle" | "validating" | "saving";
+
+const VALIDATION_ERROR_CODES = new Set([
+  "routing_overrides_invalid",
+  "routing_outbound_missing",
+  "routing_group_cycle",
+  "routing_group_empty",
+  "routing_group_name_conflict",
+]);
 
 const matcherKinds: RuleMatcherKind[] = [
   "domain",
@@ -60,12 +75,32 @@ function newRule(name: string): RoutingRule {
   };
 }
 
-function defaultSelector(kind: GroupSelector["kind"]): GroupSelector {
+function nextUniqueGroupName(
+  base: string,
+  groups: CustomRoutingGroup[],
+): string {
+  const existing = new Set(
+    groups.map((group) => group.name.trim().toLocaleLowerCase()),
+  );
+  if (!existing.has(base.trim().toLocaleLowerCase())) {
+    return base;
+  }
+  let suffix = 2;
+  while (existing.has(`${base} ${suffix}`.toLocaleLowerCase())) {
+    suffix += 1;
+  }
+  return `${base} ${suffix}`;
+}
+
+function defaultSelector(
+  kind: GroupSelector["kind"],
+  otherGroups: CustomRoutingGroup[],
+): GroupSelector {
   switch (kind) {
     case "source":
       return { kind, value: "active" };
     case "group":
-      return { kind, value: "" };
+      return { kind, value: otherGroups[0]?.id ?? "" };
     default:
       return { kind, value: "" };
   }
@@ -88,28 +123,62 @@ export function RoutingPage() {
   const [profileName, setProfileName] = useState<string>();
   const [busy, setBusy] = useState<BusyState>("loading");
   const [error, setError] = useState<string>();
+  const [notice, setNotice] = useState<string>();
   const [previewTargets, setPreviewTargets] = useState<Record<string, string>>(
     {},
   );
   const [previews, setPreviews] = useState<Record<string, string>>({});
 
+  const updateDraft = useCallback(
+    (updater: (current: RoutingOverrideSet) => RoutingOverrideSet) => {
+      setNotice(undefined);
+      setError(undefined);
+      setDraft((current) => (current ? updater(current) : current));
+    },
+    [],
+  );
+
   const load = useCallback(async () => {
     setBusy("loading");
     setError(undefined);
+    setNotice(undefined);
     try {
-      const [response, outbounds, network, profiles] = await Promise.all([
-        getRoutingOverrides(),
-        getOutboundCatalog(),
-        getNetworkStatus(),
-        listProfiles(),
-      ]);
-      setDraft(response.set);
-      setValidation(response.validation);
-      setCatalog(outbounds);
-      setPolicy(network.routing_policy);
-      setProfileName(profiles.find((profile) => profile.is_active)?.name);
-    } catch (cause) {
-      setError(normalizeCommandError(cause).code);
+      const [overridesRes, outboundsRes, networkRes, profilesRes] =
+        await Promise.allSettled([
+          getRoutingOverrides(),
+          getOutboundCatalog(),
+          getNetworkStatus(),
+          listProfiles(),
+        ]);
+
+      let firstError: unknown;
+      if (overridesRes.status === "fulfilled") {
+        setDraft(overridesRes.value.set);
+        setValidation(overridesRes.value.validation);
+      } else {
+        firstError ??= overridesRes.reason;
+      }
+      if (outboundsRes.status === "fulfilled") {
+        setCatalog(outboundsRes.value);
+      } else {
+        firstError ??= outboundsRes.reason;
+      }
+      if (networkRes.status === "fulfilled") {
+        setPolicy(networkRes.value.routing_policy);
+      } else {
+        firstError ??= networkRes.reason;
+      }
+      if (profilesRes.status === "fulfilled") {
+        setProfileName(
+          profilesRes.value.find((profile) => profile.is_active)?.name,
+        );
+      } else {
+        firstError ??= profilesRes.reason;
+      }
+
+      if (firstError !== undefined) {
+        setError(normalizeCommandError(firstError).code);
+      }
     } finally {
       setBusy("idle");
     }
@@ -118,6 +187,34 @@ export function RoutingPage() {
   useEffect(() => {
     void Promise.resolve().then(load);
   }, [load]);
+
+  useEffect(() => {
+    let disposed = false;
+    const listeners = [
+      onRoutingOverridesChanged((response) => {
+        if (disposed) return;
+        setDraft(response.set);
+        setValidation(response.validation);
+        void getOutboundCatalog()
+          .then((entries) => {
+            if (!disposed) setCatalog(entries);
+          })
+          .catch(() => undefined);
+      }),
+      onRoutingPolicyChanged((status) => {
+        if (!disposed) setPolicy(status.routing_policy);
+      }),
+      onNetworkSettingsChanged((status) => {
+        if (!disposed) setPolicy(status.routing_policy);
+      }),
+    ];
+    return () => {
+      disposed = true;
+      void Promise.all(listeners).then((items) =>
+        items.forEach((unlisten) => unlisten()),
+      );
+    };
+  }, []);
 
   const customOutboundEntries = useMemo(
     () =>
@@ -143,8 +240,13 @@ export function RoutingPage() {
     if (!draft) return;
     setBusy("validating");
     setError(undefined);
+    setNotice(undefined);
     try {
-      setValidation(await validateRoutingOverrides(draft));
+      const next = await validateRoutingOverrides(draft);
+      setValidation(next);
+      if (next.valid) {
+        setNotice(t("routing.validated"));
+      }
     } catch (cause) {
       setError(normalizeCommandError(cause).code);
     } finally {
@@ -156,25 +258,32 @@ export function RoutingPage() {
     if (!draft) return;
     setBusy("saving");
     setError(undefined);
+    setNotice(undefined);
     try {
       const response = await applyRoutingOverrides(draft);
       setDraft(response.set);
       setValidation(response.validation);
       setCatalog(await getOutboundCatalog());
+      setNotice(t("routing.saved"));
     } catch (cause) {
       const appError = normalizeCommandError(cause);
       setError(appError.code);
-      setBusy(
-        appError.code === "routing_apply_rollback_failed" ? "rollback" : "idle",
-      );
-      return;
+      if (VALIDATION_ERROR_CODES.has(appError.code)) {
+        try {
+          setValidation(await validateRoutingOverrides(draft));
+        } catch {
+          // Preserve the primary apply error when secondary validation fails.
+        }
+      }
+    } finally {
+      setBusy("idle");
     }
-    setBusy("idle");
   }
 
   async function preview(rule: RoutingRule) {
     const target = previewTargets[rule.id]?.trim();
     if (!target || !draft) return;
+    setError(undefined);
     try {
       const result = await previewRoutingRule(rule, target, draft);
       setPreviews((current) => ({
@@ -202,12 +311,6 @@ export function RoutingPage() {
 
   return (
     <section className="page routing-page" aria-busy={busy !== "idle"}>
-      {error ? (
-        <p className="callout error" role="alert">
-          {t(`errors.${error}`, { defaultValue: t("errors.unknown") })}
-        </p>
-      ) : null}
-
       <div className="routing-summary" aria-label={t("routing.summary")}>
         <div className="panel routing-summary-card">
           <small>{t("routing.policy")}</small>
@@ -237,6 +340,12 @@ export function RoutingPage() {
         </div>
       </div>
 
+      {policy === "global_proxy" || policy === "direct" ? (
+        <p className="callout" role="status">
+          {t("routing.policyInactiveNotice")}
+        </p>
+      ) : null}
+
       <DnsSettingsPanel />
 
       <TunExclusionsPanel />
@@ -250,14 +359,12 @@ export function RoutingPage() {
           </div>
           <button
             type="button"
+            disabled={!draft}
             onClick={() =>
-              setDraft(
-                (current) =>
-                  current && {
-                    ...current,
-                    rules: [...current.rules, newRule(t("routing.newRule"))],
-                  },
-              )
+              updateDraft((current) => ({
+                ...current,
+                rules: [...current.rules, newRule(t("routing.newRule"))],
+              }))
             }
           >
             {t("routing.addRule")}
@@ -272,15 +379,12 @@ export function RoutingPage() {
                     checked={rule.enabled}
                     label={rule.name || t("routing.newRule")}
                     onCheckedChange={(enabled) =>
-                      setDraft(
-                        (current) =>
-                          current && {
-                            ...current,
-                            rules: current.rules.map((item) =>
-                              item.id === rule.id ? { ...item, enabled } : item,
-                            ),
-                          },
-                      )
+                      updateDraft((current) => ({
+                        ...current,
+                        rules: current.rules.map((item) =>
+                          item.id === rule.id ? { ...item, enabled } : item,
+                        ),
+                      }))
                     }
                   />
                   <span>{index + 1}</span>
@@ -289,13 +393,10 @@ export function RoutingPage() {
                     aria-label={t("routing.moveUp")}
                     disabled={index === 0}
                     onClick={() =>
-                      setDraft(
-                        (current) =>
-                          current && {
-                            ...current,
-                            rules: move(current.rules, index, -1),
-                          },
-                      )
+                      updateDraft((current) => ({
+                        ...current,
+                        rules: move(current.rules, index, -1),
+                      }))
                     }
                   >
                     ↑
@@ -305,13 +406,10 @@ export function RoutingPage() {
                     aria-label={t("routing.moveDown")}
                     disabled={index === draft.rules.length - 1}
                     onClick={() =>
-                      setDraft(
-                        (current) =>
-                          current && {
-                            ...current,
-                            rules: move(current.rules, index, 1),
-                          },
-                      )
+                      updateDraft((current) => ({
+                        ...current,
+                        rules: move(current.rules, index, 1),
+                      }))
                     }
                   >
                     ↓
@@ -319,21 +417,18 @@ export function RoutingPage() {
                   <button
                     type="button"
                     onClick={() =>
-                      setDraft(
-                        (current) =>
-                          current && {
-                            ...current,
-                            rules: [
-                              ...current.rules.slice(0, index + 1),
-                              {
-                                ...rule,
-                                id: newId(),
-                                name: `${rule.name} ${t("routing.copySuffix")}`,
-                              },
-                              ...current.rules.slice(index + 1),
-                            ],
+                      updateDraft((current) => ({
+                        ...current,
+                        rules: [
+                          ...current.rules.slice(0, index + 1),
+                          {
+                            ...rule,
+                            id: newId(),
+                            name: `${rule.name} ${t("routing.copySuffix")}`,
                           },
-                      )
+                          ...current.rules.slice(index + 1),
+                        ],
+                      }))
                     }
                   >
                     {t("routing.duplicate")}
@@ -342,15 +437,12 @@ export function RoutingPage() {
                     type="button"
                     className="danger-button"
                     onClick={() =>
-                      setDraft(
-                        (current) =>
-                          current && {
-                            ...current,
-                            rules: current.rules.filter(
-                              (item) => item.id !== rule.id,
-                            ),
-                          },
-                      )
+                      updateDraft((current) => ({
+                        ...current,
+                        rules: current.rules.filter(
+                          (item) => item.id !== rule.id,
+                        ),
+                      }))
                     }
                   >
                     {t("routing.delete")}
@@ -362,17 +454,14 @@ export function RoutingPage() {
                     <input
                       value={rule.name}
                       onChange={(event) =>
-                        setDraft(
-                          (current) =>
-                            current && {
-                              ...current,
-                              rules: current.rules.map((item) =>
-                                item.id === rule.id
-                                  ? { ...item, name: event.target.value }
-                                  : item,
-                              ),
-                            },
-                        )
+                        updateDraft((current) => ({
+                          ...current,
+                          rules: current.rules.map((item) =>
+                            item.id === rule.id
+                              ? { ...item, name: event.target.value }
+                              : item,
+                          ),
+                        }))
                       }
                     />
                   </label>
@@ -381,24 +470,20 @@ export function RoutingPage() {
                     <select
                       value={rule.matcher.kind}
                       onChange={(event) =>
-                        setDraft(
-                          (current) =>
-                            current && {
-                              ...current,
-                              rules: current.rules.map((item) =>
-                                item.id === rule.id
-                                  ? {
-                                      ...item,
-                                      matcher: {
-                                        kind: event.target
-                                          .value as RuleMatcherKind,
-                                        value: item.matcher.value,
-                                      },
-                                    }
-                                  : item,
-                              ),
-                            },
-                        )
+                        updateDraft((current) => ({
+                          ...current,
+                          rules: current.rules.map((item) =>
+                            item.id === rule.id
+                              ? {
+                                  ...item,
+                                  matcher: {
+                                    kind: event.target.value as RuleMatcherKind,
+                                    value: item.matcher.value,
+                                  },
+                                }
+                              : item,
+                          ),
+                        }))
                       }
                     >
                       {matcherKinds.map((kind) => (
@@ -413,23 +498,20 @@ export function RoutingPage() {
                     <input
                       value={rule.matcher.value}
                       onChange={(event) =>
-                        setDraft(
-                          (current) =>
-                            current && {
-                              ...current,
-                              rules: current.rules.map((item) =>
-                                item.id === rule.id
-                                  ? {
-                                      ...item,
-                                      matcher: {
-                                        ...item.matcher,
-                                        value: event.target.value,
-                                      },
-                                    }
-                                  : item,
-                              ),
-                            },
-                        )
+                        updateDraft((current) => ({
+                          ...current,
+                          rules: current.rules.map((item) =>
+                            item.id === rule.id
+                              ? {
+                                  ...item,
+                                  matcher: {
+                                    ...item.matcher,
+                                    value: event.target.value,
+                                  },
+                                }
+                              : item,
+                          ),
+                        }))
                       }
                     />
                   </label>
@@ -438,19 +520,21 @@ export function RoutingPage() {
                     <select
                       value={rule.outbound}
                       onChange={(event) =>
-                        setDraft(
-                          (current) =>
-                            current && {
-                              ...current,
-                              rules: current.rules.map((item) =>
-                                item.id === rule.id
-                                  ? { ...item, outbound: event.target.value }
-                                  : item,
-                              ),
-                            },
-                        )
+                        updateDraft((current) => ({
+                          ...current,
+                          rules: current.rules.map((item) =>
+                            item.id === rule.id
+                              ? { ...item, outbound: event.target.value }
+                              : item,
+                          ),
+                        }))
                       }
                     >
+                      {!outbounds.some(
+                        (outbound) => outbound.id === rule.outbound,
+                      ) ? (
+                        <option value={rule.outbound}>{rule.outbound}</option>
+                      ) : null}
                       {outbounds.map((outbound) => (
                         <option key={outbound.id} value={outbound.id}>
                           {outbound.display_name}
@@ -471,7 +555,11 @@ export function RoutingPage() {
                       }))
                     }
                   />
-                  <button type="button" onClick={() => void preview(rule)}>
+                  <button
+                    type="button"
+                    disabled={!previewTargets[rule.id]?.trim()}
+                    onClick={() => void preview(rule)}
+                  >
                     {t("routing.preview")}
                   </button>
                   {previews[rule.id] ? <code>{previews[rule.id]}</code> : null}
@@ -493,23 +581,24 @@ export function RoutingPage() {
           </div>
           <button
             type="button"
+            disabled={!draft}
             onClick={() =>
-              setDraft(
-                (current) =>
-                  current && {
-                    ...current,
-                    groups: [
-                      ...current.groups,
-                      {
-                        id: newId(),
-                        name: t("routing.newGroup"),
-                        enabled: true,
-                        kind: "select",
-                        selectors: [{ kind: "source", value: "active" }],
-                      },
-                    ],
+              updateDraft((current) => ({
+                ...current,
+                groups: [
+                  ...current.groups,
+                  {
+                    id: newId(),
+                    name: nextUniqueGroupName(
+                      t("routing.newGroup"),
+                      current.groups,
+                    ),
+                    enabled: true,
+                    kind: "select",
+                    selectors: [{ kind: "source", value: "active" }],
                   },
-              )
+                ],
+              }))
             }
           >
             {t("routing.addGroup")}
@@ -524,17 +613,12 @@ export function RoutingPage() {
                     checked={group.enabled}
                     label={group.name}
                     onCheckedChange={(enabled) =>
-                      setDraft(
-                        (current) =>
-                          current && {
-                            ...current,
-                            groups: current.groups.map((item) =>
-                              item.id === group.id
-                                ? { ...item, enabled }
-                                : item,
-                            ),
-                          },
-                      )
+                      updateDraft((current) => ({
+                        ...current,
+                        groups: current.groups.map((item) =>
+                          item.id === group.id ? { ...item, enabled } : item,
+                        ),
+                      }))
                     }
                   />
                   <span>{groupIndex + 1}</span>
@@ -543,13 +627,10 @@ export function RoutingPage() {
                     aria-label={t("routing.moveUp")}
                     disabled={groupIndex === 0}
                     onClick={() =>
-                      setDraft(
-                        (current) =>
-                          current && {
-                            ...current,
-                            groups: move(current.groups, groupIndex, -1),
-                          },
-                      )
+                      updateDraft((current) => ({
+                        ...current,
+                        groups: move(current.groups, groupIndex, -1),
+                      }))
                     }
                   >
                     ↑
@@ -559,13 +640,10 @@ export function RoutingPage() {
                     aria-label={t("routing.moveDown")}
                     disabled={groupIndex === draft.groups.length - 1}
                     onClick={() =>
-                      setDraft(
-                        (current) =>
-                          current && {
-                            ...current,
-                            groups: move(current.groups, groupIndex, 1),
-                          },
-                      )
+                      updateDraft((current) => ({
+                        ...current,
+                        groups: move(current.groups, groupIndex, 1),
+                      }))
                     }
                   >
                     ↓
@@ -574,15 +652,12 @@ export function RoutingPage() {
                     type="button"
                     className="danger-button"
                     onClick={() =>
-                      setDraft(
-                        (current) =>
-                          current && {
-                            ...current,
-                            groups: current.groups.filter(
-                              (item) => item.id !== group.id,
-                            ),
-                          },
-                      )
+                      updateDraft((current) => ({
+                        ...current,
+                        groups: current.groups.filter(
+                          (item) => item.id !== group.id,
+                        ),
+                      }))
                     }
                   >
                     {t("routing.delete")}
@@ -594,17 +669,14 @@ export function RoutingPage() {
                     <input
                       value={group.name}
                       onChange={(event) =>
-                        setDraft(
-                          (current) =>
-                            current && {
-                              ...current,
-                              groups: current.groups.map((item) =>
-                                item.id === group.id
-                                  ? { ...item, name: event.target.value }
-                                  : item,
-                              ),
-                            },
-                        )
+                        updateDraft((current) => ({
+                          ...current,
+                          groups: current.groups.map((item) =>
+                            item.id === group.id
+                              ? { ...item, name: event.target.value }
+                              : item,
+                          ),
+                        }))
                       }
                     />
                   </label>
@@ -613,21 +685,17 @@ export function RoutingPage() {
                     <select
                       value={group.kind}
                       onChange={(event) =>
-                        setDraft(
-                          (current) =>
-                            current && {
-                              ...current,
-                              groups: current.groups.map((item) =>
-                                item.id === group.id
-                                  ? {
-                                      ...item,
-                                      kind: event.target
-                                        .value as CustomGroupKind,
-                                    }
-                                  : item,
-                              ),
-                            },
-                        )
+                        updateDraft((current) => ({
+                          ...current,
+                          groups: current.groups.map((item) =>
+                            item.id === group.id
+                              ? {
+                                  ...item,
+                                  kind: event.target.value as CustomGroupKind,
+                                }
+                              : item,
+                          ),
+                        }))
                       }
                     >
                       {groupKinds.map((kind) => (
@@ -650,26 +718,24 @@ export function RoutingPage() {
                         onChange={(event) => {
                           const replacement = defaultSelector(
                             event.target.value as GroupSelector["kind"],
+                            draft.groups.filter((item) => item.id !== group.id),
                           );
-                          setDraft(
-                            (current) =>
-                              current && {
-                                ...current,
-                                groups: current.groups.map((item) =>
-                                  item.id === group.id
-                                    ? {
-                                        ...item,
-                                        selectors: item.selectors.map(
-                                          (entry, index) =>
-                                            index === selectorIndex
-                                              ? replacement
-                                              : entry,
-                                        ),
-                                      }
-                                    : item,
-                                ),
-                              },
-                          );
+                          updateDraft((current) => ({
+                            ...current,
+                            groups: current.groups.map((item) =>
+                              item.id === group.id
+                                ? {
+                                    ...item,
+                                    selectors: item.selectors.map(
+                                      (entry, index) =>
+                                        index === selectorIndex
+                                          ? replacement
+                                          : entry,
+                                    ),
+                                  }
+                                : item,
+                            ),
+                          }));
                         }}
                       >
                         {selectorKinds.map((kind) => (
@@ -685,28 +751,25 @@ export function RoutingPage() {
                           aria-label={t("routing.selectorValue")}
                           value={selector.value}
                           onChange={(event) =>
-                            setDraft(
-                              (current) =>
-                                current && {
-                                  ...current,
-                                  groups: current.groups.map((item) =>
-                                    item.id === group.id
-                                      ? {
-                                          ...item,
-                                          selectors: item.selectors.map(
-                                            (entry, index) =>
-                                              index === selectorIndex
-                                                ? {
-                                                    kind: "group",
-                                                    value: event.target.value,
-                                                  }
-                                                : entry,
-                                          ),
-                                        }
-                                      : item,
-                                  ),
-                                },
-                            )
+                            updateDraft((current) => ({
+                              ...current,
+                              groups: current.groups.map((item) =>
+                                item.id === group.id
+                                  ? {
+                                      ...item,
+                                      selectors: item.selectors.map(
+                                        (entry, index) =>
+                                          index === selectorIndex
+                                            ? {
+                                                kind: "group",
+                                                value: event.target.value,
+                                              }
+                                            : entry,
+                                      ),
+                                    }
+                                  : item,
+                              ),
+                            }))
                           }
                         >
                           <option value="">{t("routing.chooseGroup")}</option>
@@ -723,28 +786,25 @@ export function RoutingPage() {
                           aria-label={t("routing.selectorValue")}
                           value={selector.value}
                           onChange={(event) =>
-                            setDraft(
-                              (current) =>
-                                current && {
-                                  ...current,
-                                  groups: current.groups.map((item) =>
-                                    item.id === group.id
-                                      ? {
-                                          ...item,
-                                          selectors: item.selectors.map(
-                                            (entry, index) =>
-                                              index === selectorIndex
-                                                ? {
-                                                    kind: "node",
-                                                    value: event.target.value,
-                                                  }
-                                                : entry,
-                                          ),
-                                        }
-                                      : item,
-                                  ),
-                                },
-                            )
+                            updateDraft((current) => ({
+                              ...current,
+                              groups: current.groups.map((item) =>
+                                item.id === group.id
+                                  ? {
+                                      ...item,
+                                      selectors: item.selectors.map(
+                                        (entry, index) =>
+                                          index === selectorIndex
+                                            ? {
+                                                kind: "node",
+                                                value: event.target.value,
+                                              }
+                                            : entry,
+                                      ),
+                                    }
+                                  : item,
+                              ),
+                            }))
                           }
                         >
                           <option value="">
@@ -768,28 +828,25 @@ export function RoutingPage() {
                           value={selector.value}
                           onChange={(event) => {
                             const value = event.target.value;
-                            setDraft(
-                              (current) =>
-                                current && {
-                                  ...current,
-                                  groups: current.groups.map((item) =>
-                                    item.id === group.id
-                                      ? {
-                                          ...item,
-                                          selectors: item.selectors.map(
-                                            (entry, index) =>
-                                              index === selectorIndex
-                                                ? ({
-                                                    ...entry,
-                                                    value,
-                                                  } as GroupSelector)
-                                                : entry,
-                                          ),
-                                        }
-                                      : item,
-                                  ),
-                                },
-                            );
+                            updateDraft((current) => ({
+                              ...current,
+                              groups: current.groups.map((item) =>
+                                item.id === group.id
+                                  ? {
+                                      ...item,
+                                      selectors: item.selectors.map(
+                                        (entry, index) =>
+                                          index === selectorIndex
+                                            ? ({
+                                                ...entry,
+                                                value,
+                                              } as GroupSelector)
+                                            : entry,
+                                      ),
+                                    }
+                                  : item,
+                              ),
+                            }));
                           }}
                         />
                       )}
@@ -797,22 +854,19 @@ export function RoutingPage() {
                         type="button"
                         aria-label={t("routing.delete")}
                         onClick={() =>
-                          setDraft(
-                            (current) =>
-                              current && {
-                                ...current,
-                                groups: current.groups.map((item) =>
-                                  item.id === group.id
-                                    ? {
-                                        ...item,
-                                        selectors: item.selectors.filter(
-                                          (_, index) => index !== selectorIndex,
-                                        ),
-                                      }
-                                    : item,
-                                ),
-                              },
-                          )
+                          updateDraft((current) => ({
+                            ...current,
+                            groups: current.groups.map((item) =>
+                              item.id === group.id
+                                ? {
+                                    ...item,
+                                    selectors: item.selectors.filter(
+                                      (_, index) => index !== selectorIndex,
+                                    ),
+                                  }
+                                : item,
+                            ),
+                          }))
                         }
                       >
                         ×
@@ -822,23 +876,20 @@ export function RoutingPage() {
                   <button
                     type="button"
                     onClick={() =>
-                      setDraft(
-                        (current) =>
-                          current && {
-                            ...current,
-                            groups: current.groups.map((item) =>
-                              item.id === group.id
-                                ? {
-                                    ...item,
-                                    selectors: [
-                                      ...item.selectors,
-                                      { kind: "source", value: "active" },
-                                    ],
-                                  }
-                                : item,
-                            ),
-                          },
-                      )
+                      updateDraft((current) => ({
+                        ...current,
+                        groups: current.groups.map((item) =>
+                          item.id === group.id
+                            ? {
+                                ...item,
+                                selectors: [
+                                  ...item.selectors,
+                                  { kind: "source", value: "active" },
+                                ],
+                              }
+                            : item,
+                        ),
+                      }))
                     }
                   >
                     {t("routing.addSelector")}
@@ -865,6 +916,18 @@ export function RoutingPage() {
           </ul>
         </section>
       ) : null}
+
+      {error ? (
+        <p className="callout error" role="alert">
+          {t(`errors.${error}`, { defaultValue: t("errors.unknown") })}
+        </p>
+      ) : null}
+      {notice ? (
+        <p className="callout" role="status">
+          {notice}
+        </p>
+      ) : null}
+
       <div className="routing-actions">
         <button
           type="button"
@@ -875,7 +938,7 @@ export function RoutingPage() {
         </button>
         <button
           type="button"
-          disabled={busy !== "idle"}
+          disabled={busy !== "idle" || !draft}
           onClick={() => void validate()}
         >
           {busy === "validating"
@@ -885,14 +948,10 @@ export function RoutingPage() {
         <button
           type="button"
           className="primary-action"
-          disabled={busy !== "idle"}
+          disabled={busy !== "idle" || !draft}
           onClick={() => void save()}
         >
-          {busy === "saving"
-            ? t("routing.saving")
-            : busy === "rollback"
-              ? t("routing.rollingBack")
-              : t("routing.save")}
+          {busy === "saving" ? t("routing.saving") : t("routing.save")}
         </button>
       </div>
     </section>

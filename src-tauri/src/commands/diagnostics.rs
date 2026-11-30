@@ -14,9 +14,7 @@ use crate::{
     error::{AppError, CommandError},
     logging::StructuredLogService,
     monitoring::MonitoringSupervisor,
-    proxy::{
-        ChainRepository, ProxyReferenceKind, SpeedTestKind, SpeedTestPhase, SpeedTestRegistry,
-    },
+    proxy::{SpeedTestKind, SpeedTestPhase, SpeedTestRegistry},
     recovery::RecoveryHistoryRepository,
     runtime::{NetworkSettingsRepository, RoutingPolicy},
     security::ControllerSecret,
@@ -52,12 +50,6 @@ pub fn export_diagnostic_bundle(
         .get();
     let routing_update = super::routing::diagnostic_state(&app);
     let routing_overrides = super::routing_overrides::diagnostic_state(&app)?;
-    let chains = app
-        .state::<Mutex<ChainRepository>>()
-        .lock()
-        .map_err(|_| AppError::StateUnavailable)?
-        .definitions();
-    let active_chain = chains.iter().find(|definition| definition.enabled);
     let speed = app
         .state::<Mutex<SpeedTestRegistry>>()
         .lock()
@@ -104,18 +96,6 @@ pub fn export_diagnostic_bundle(
         override_group_count: routing_overrides.group_count,
         override_validation_valid: routing_overrides.validation_valid,
         override_validation_issue_count: routing_overrides.validation_issue_count,
-        chain_enabled_count: chains
-            .iter()
-            .filter(|definition| definition.enabled)
-            .count(),
-        chain_dialer_kind: active_chain.map(|definition| match definition.dialer.kind {
-            ProxyReferenceKind::Node => "node",
-            ProxyReferenceKind::SelectGroup => "select_group",
-        }),
-        chain_exit_kind: active_chain.map(|definition| match definition.exit.kind {
-            ProxyReferenceKind::Node => "node",
-            ProxyReferenceKind::SelectGroup => "select_group",
-        }),
         speed_test_kind: speed.as_ref().map(|job| match job.kind {
             SpeedTestKind::Download => "download",
         }),

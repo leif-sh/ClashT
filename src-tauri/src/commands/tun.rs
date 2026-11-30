@@ -266,6 +266,7 @@ fn apply_tun_exclusions_from_app(
         }
         return Err(AppError::TunExclusionReloadFailed);
     }
+    let _ = replay_runtime_from_app(app);
     let _ = app.emit(STATUS_CHANGED, ());
     Ok(exclusion_dto(&requested, normalized.warnings))
 }
@@ -683,30 +684,23 @@ impl<'a> AppTunBackend<'a> {
             .lock()
             .map_err(|_| AppError::StateUnavailable)?
             .get();
-        if network.routing_policy == RoutingPolicy::Smart {
-            ensure_runtime_routing_assets(self.app, &self.app.state::<AppPaths>().runtime)?;
-        }
-        let secret = self.app.state::<ControllerSecret>();
         let routing_overrides = self
             .app
             .state::<Mutex<crate::routing_overrides::RoutingOverrideRepository>>()
             .lock()
             .map_err(|_| AppError::StateUnavailable)?
             .get();
-        RuntimeMaterializer::materialize_with_overrides_and_chains(
+        if network.routing_policy == RoutingPolicy::Smart || routing_overrides.uses_geo_rules() {
+            ensure_runtime_routing_assets(self.app, &self.app.state::<AppPaths>().runtime)?;
+        }
+        let secret = self.app.state::<ControllerSecret>();
+        RuntimeMaterializer::materialize_with_overrides(
             &generated,
             path,
             &network,
             settings,
             secret.value(),
             &routing_overrides,
-            Some(profile_id),
-            &self
-                .app
-                .state::<Mutex<crate::proxy::ChainRepository>>()
-                .lock()
-                .map_err(|_| AppError::StateUnavailable)?
-                .definitions(),
         )
     }
 

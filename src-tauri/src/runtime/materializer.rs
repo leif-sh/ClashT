@@ -5,8 +5,7 @@ use serde_yaml_ng::{Mapping, Value};
 use crate::{
     error::AppError,
     profile::storage::atomic_write,
-    profile::ProfileId,
-    proxy::{materialize_chain, ChainDefinition, RuntimeMode},
+    proxy::RuntimeMode,
     routing_overrides::{materialize_overrides, RoutingOverrideSet},
     runtime::{DnsEnhancedMode, DnsServer, DnsSource, NetworkSettings, RoutingPolicy},
     tun::{CaptureMode, TunSettings},
@@ -53,29 +52,6 @@ impl RuntimeMaterializer {
         tun_settings: &TunSettings,
         controller_secret: &str,
         overrides: &RoutingOverrideSet,
-    ) -> Result<(), AppError> {
-        Self::materialize_with_overrides_and_chains(
-            generated_path,
-            candidate_path,
-            settings,
-            tun_settings,
-            controller_secret,
-            overrides,
-            None,
-            &[],
-        )
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn materialize_with_overrides_and_chains(
-        generated_path: &Path,
-        candidate_path: &Path,
-        settings: &NetworkSettings,
-        tun_settings: &TunSettings,
-        controller_secret: &str,
-        overrides: &RoutingOverrideSet,
-        profile_id: Option<ProfileId>,
-        chains: &[ChainDefinition],
     ) -> Result<(), AppError> {
         if !settings.validate() || !tun_settings.validate() || controller_secret.is_empty() {
             return Err(AppError::InvalidNetworkSettings);
@@ -125,14 +101,11 @@ impl RuntimeMaterializer {
             Value::Mapping(materialize_tun(tun_settings)),
         );
         materialize_dns(root, settings, tun_settings)?;
-        if settings.routing_policy == RoutingPolicy::Smart {
+        if settings.routing_policy == RoutingPolicy::Smart || overrides.uses_geo_rules() {
             insert(root, "geodata-mode", Value::Bool(false));
             insert(root, "geo-auto-update", Value::Bool(false));
         }
         let user_rules = materialize_overrides(root, overrides)?;
-        if let Some(profile_id) = profile_id {
-            materialize_chain(root, profile_id, chains)?;
-        }
         materialize_routing_rules(root, settings, tun_settings, user_rules)?;
 
         let bytes = serde_yaml_ng::to_string(&document)
@@ -1251,5 +1224,126 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn custom_geo_rules_and_custom_groups_pass_mihomo_validation_in_follow_profile_mode() {
+        use crate::routing_overrides::{CustomGroupKind, CustomProxyGroup, GroupSelector};
+
+        let root = tempdir().unwrap();
+        let generated = root.path().join("generated.yaml");
+        let candidate = root.path().join("candidate-overrides.yaml");
+        fs::write(
+            &generated,
+            "proxies:\n  - {name: Node A, type: socks5, server: 127.0.0.1, port: 1080}\nrules:\n  - MATCH,DIRECT\n",
+        )
+        .unwrap();
+        let binary = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("binaries")
+            .join("mihomo-x86_64-pc-windows-msvc.exe");
+        let routing = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("resources")
+            .join("routing");
+        fs::copy(routing.join("GeoSite.dat"), root.path().join("GeoSite.dat")).unwrap();
+        fs::copy(
+            routing.join("Country.mmdb"),
+            root.path().join("Country.mmdb"),
+        )
+        .unwrap();
+
+        let group_id = Uuid::new_v4();
+        let overrides = RoutingOverrideSet {
+            schema_version: 1,
+            revision: 1,
+            groups: vec![CustomProxyGroup {
+                id: group_id,
+                name: "CustomExit".into(),
+                enabled: true,
+                kind: CustomGroupKind::Select,
+                selectors: vec![GroupSelector::Source("active".into())],
+            }],
+            rules: vec![
+                RuleOverride {
+                    id: Uuid::new_v4(),
+                    name: "Domain".into(),
+                    enabled: true,
+                    matcher: RuleMatcher::Domain("example.com".into()),
+                    outbound: format!("custom_group:{group_id}"),
+                },
+                RuleOverride {
+                    id: Uuid::new_v4(),
+                    name: "Suffix".into(),
+                    enabled: true,
+                    matcher: RuleMatcher::DomainSuffix("example.org".into()),
+                    outbound: "builtin:direct".into(),
+                },
+                RuleOverride {
+                    id: Uuid::new_v4(),
+                    name: "Bare IP".into(),
+                    enabled: true,
+                    matcher: RuleMatcher::IpCidr("1.1.1.1".into()),
+                    outbound: "builtin:reject".into(),
+                },
+                RuleOverride {
+                    id: Uuid::new_v4(),
+                    name: "GeoSite".into(),
+                    enabled: true,
+                    matcher: RuleMatcher::GeoSite("cn".into()),
+                    outbound: "builtin:direct".into(),
+                },
+                RuleOverride {
+                    id: Uuid::new_v4(),
+                    name: "GeoIP".into(),
+                    enabled: true,
+                    matcher: RuleMatcher::GeoIp("cn".into()),
+                    outbound: "builtin:direct".into(),
+                },
+                RuleOverride {
+                    id: Uuid::new_v4(),
+                    name: "ProcName".into(),
+                    enabled: true,
+                    matcher: RuleMatcher::ProcessName("curl.exe".into()),
+                    outbound: "builtin:direct".into(),
+                },
+                RuleOverride {
+                    id: Uuid::new_v4(),
+                    name: "ProcPath".into(),
+                    enabled: true,
+                    matcher: RuleMatcher::ProcessPath(r"C:\Tools\app.exe".into()),
+                    outbound: "builtin:direct".into(),
+                },
+            ],
+        };
+        let settings = NetworkSettings {
+            routing_policy: RoutingPolicy::FollowProfile,
+            ..NetworkSettings::default()
+        };
+        RuntimeMaterializer::materialize_with_overrides(
+            &generated,
+            &candidate,
+            &settings,
+            &TunSettings::default(),
+            "validation-secret",
+            &overrides,
+        )
+        .unwrap();
+        let output = Command::new(&binary)
+            .args(["-t", "-d", root.path().to_str().unwrap(), "-f"])
+            .arg(&candidate)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "mihomo rejected materialized overrides: {} {}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let value: serde_yaml_ng::Value =
+            serde_yaml_ng::from_slice(&fs::read(&candidate).unwrap()).unwrap();
+        assert_eq!(value["geodata-mode"].as_bool(), Some(false));
+        assert_eq!(value["geo-auto-update"].as_bool(), Some(false));
     }
 }

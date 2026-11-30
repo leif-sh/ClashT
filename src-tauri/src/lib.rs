@@ -35,7 +35,7 @@ use logging::StructuredLogService;
 use monitoring::{ApplicationResourceMonitor, MonitoringSupervisor};
 use paths::AppPaths;
 use profile::{ensure_clasht_scheme, ImportPreviewRegistry, ProfileScheduler, ProfileService};
-use proxy::{ChainRepository, DelayJobRegistry, SelectionRepository, SpeedTestRegistry};
+use proxy::{DelayJobRegistry, SelectionRepository, SpeedTestRegistry};
 use recovery::RecoveryHistoryRepository;
 use routing_overrides::RoutingOverrideRepository;
 use runtime::{NetworkSettingsRepository, RuntimeCoordinator};
@@ -91,7 +91,6 @@ pub fn run() {
             let start_core_on_launch = settings.get().start_core_on_launch
                 && persisted_tun_settings.capture_mode != CaptureMode::Tun;
             let selections = SelectionRepository::load(paths.proxy_selections_file())?;
-            let chains = ChainRepository::load(paths.proxy_chains_file())?;
             let proxy_guard = ProxyGuardRepository::load(paths.proxy_guard_file())?;
             let routing_overrides =
                 RoutingOverrideRepository::load(paths.routing_overrides_file())?;
@@ -122,7 +121,6 @@ pub fn run() {
             app.manage(Mutex::new(tun_settings));
             app.manage(Mutex::new(TunOrchestrator::default()));
             app.manage(Mutex::new(selections));
-            app.manage(Mutex::new(chains));
             app.manage(Mutex::new(RuntimeCoordinator));
             app.manage(Mutex::new(routing_overrides));
             app.manage(Mutex::new(system_proxy));
@@ -270,10 +268,6 @@ pub fn run() {
             commands::proxy::start_download_speed_test,
             commands::proxy::cancel_speed_test,
             commands::proxy::get_speed_test_status,
-            commands::chain::get_chain_definitions,
-            commands::chain::validate_chain_definition,
-            commands::chain::apply_chain_definition,
-            commands::chain::disable_chain_definition,
             commands::profile::list_profiles,
             commands::profile::get_profile_detail,
             commands::profile::create_subscription,

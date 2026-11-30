@@ -5,15 +5,21 @@ use serde_yaml_ng::Value;
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::{
-    core::CoreManager,
+    app_update::ensure_mutations_allowed,
+    core::{CoreManager, CoreOwner},
     error::{AppError, CommandError},
     paths::AppPaths,
     profile::ProfileService,
-    routing_overrides::{
-        OutboundCatalog, OutboundCatalogEntry, RoutingOverrideRepository, RoutingOverrideSet,
-        RoutingValidationSummary, RuleMatcher, RuleOverride,
+    proxy::{
+        cancel_speed_tests_from_app, replay_selections, DelayJobRegistry, SelectionRepository,
     },
-    runtime::{NetworkSettingsRepository, RuntimeCoordinator, RuntimeMaterializer},
+    routing_assets::ensure_runtime_routing_assets,
+    routing_overrides::{
+        normalize_ip_cidr, validate_rule_shape, OutboundCatalog, OutboundCatalogEntry,
+        RoutingOverrideRepository, RoutingOverrideSet, RoutingValidationSummary, RuleMatcher,
+        RuleOverride,
+    },
+    runtime::{NetworkSettingsRepository, RoutingPolicy, RuntimeCoordinator, RuntimeMaterializer},
     security::ControllerSecret,
     tun::TunSettingsRepository,
 };
@@ -89,7 +95,9 @@ pub fn get_outbound_catalog(app: AppHandle) -> Result<Vec<OutboundCatalogEntry>,
 pub fn preview_routing_rule(
     input: PreviewRoutingRuleInput,
 ) -> Result<RoutingRulePreviewDto, CommandError> {
-    input.set.validate_shape()?;
+    if !validate_rule_shape(&input.rule) {
+        return Err(AppError::RoutingOverridesInvalid.into());
+    }
     let outbound = match input.rule.outbound.as_str() {
         "builtin:direct" => "DIRECT".to_owned(),
         "builtin:reject" => "REJECT".to_owned(),
@@ -114,10 +122,14 @@ pub fn preview_routing_rule(
         RuleMatcher::DomainSuffix(_) => {
             format!("DOMAIN-SUFFIX,{},{outbound}", value.trim_start_matches('.'))
         }
-        RuleMatcher::IpCidr(_) if value.contains(':') => {
-            format!("IP-CIDR6,{value},{outbound},no-resolve")
+        RuleMatcher::IpCidr(_) => {
+            let cidr = normalize_ip_cidr(value).ok_or(AppError::RoutingOverridesInvalid)?;
+            if cidr.contains(':') {
+                format!("IP-CIDR6,{cidr},{outbound},no-resolve")
+            } else {
+                format!("IP-CIDR,{cidr},{outbound},no-resolve")
+            }
         }
-        RuleMatcher::IpCidr(_) => format!("IP-CIDR,{value},{outbound},no-resolve"),
         RuleMatcher::GeoSite(_) => format!("GEOSITE,{value},{outbound}"),
         RuleMatcher::GeoIp(_) => format!("GEOIP,{value},{outbound},no-resolve"),
         RuleMatcher::ProcessName(_) => format!("PROCESS-NAME,{value},{outbound}"),
@@ -135,12 +147,14 @@ pub async fn apply_routing_overrides(
     app: AppHandle,
     input: ApplyRoutingOverridesInput,
 ) -> Result<RoutingOverridesDto, CommandError> {
+    ensure_mutations_allowed(&app)?;
     let event_app = app.clone();
     let result = tauri::async_runtime::spawn_blocking(move || apply_blocking(&app, input))
         .await
         .map_err(|_| CommandError::from(AppError::StateUnavailable))??;
     event_app
         .emit(CHANGED_EVENT, &result)
+        .and_then(|_| event_app.emit("proxy://catalog-changed", ()))
         .map_err(|_| CommandError::from(AppError::StateUnavailable))?;
     Ok(result)
 }
@@ -155,6 +169,14 @@ fn apply_blocking(
     }
     let coordinator = app.state::<Mutex<RuntimeCoordinator>>();
     let _coordinator = coordinator.lock().map_err(|_| AppError::StateUnavailable)?;
+    let delay_jobs_state = app.state::<Mutex<DelayJobRegistry>>();
+    {
+        let mut delay_jobs = delay_jobs_state
+            .lock()
+            .map_err(|_| AppError::StateUnavailable)?;
+        delay_jobs.cancel_all();
+        cancel_speed_tests_from_app(app)?;
+    }
     let paths = app.state::<AppPaths>();
     let secret = app.state::<ControllerSecret>();
     let settings = app
@@ -177,6 +199,13 @@ fn apply_blocking(
     {
         return Err(AppError::RoutingOverridesConflict.into());
     }
+    if settings.routing_policy == RoutingPolicy::Smart || input.set.uses_geo_rules() {
+        ensure_runtime_routing_assets(app, &paths.runtime)?;
+    }
+    let selections_state = app.state::<Mutex<SelectionRepository>>();
+    let mut selections = selections_state
+        .lock()
+        .map_err(|_| AppError::StateUnavailable)?;
     let profiles_state = app.state::<Mutex<ProfileService>>();
     let mut profiles = profiles_state
         .lock()
@@ -190,18 +219,13 @@ fn apply_blocking(
         return Err(validation_error(&validation).into());
     }
     let candidate = paths.runtime.join("candidate-routing-overrides.yaml");
-    RuntimeMaterializer::materialize_with_overrides_and_chains(
+    RuntimeMaterializer::materialize_with_overrides(
         &generated,
         &candidate,
         &settings,
         &tun,
         secret.value(),
         &input.set,
-        Some(profile_id),
-        &app.state::<Mutex<crate::proxy::ChainRepository>>()
-            .lock()
-            .map_err(|_| AppError::StateUnavailable)?
-            .definitions(),
     )?;
     let core_state = app.state::<Mutex<CoreManager>>();
     let mut core = core_state.lock().map_err(|_| AppError::StateUnavailable)?;
@@ -228,6 +252,14 @@ fn apply_blocking(
             other => other,
         }
         .into());
+    }
+    if core.is_running() {
+        replay_selections(&core, &mut selections, profile_id);
+        if core.owner() == CoreOwner::Local {
+            if let Ok(adapter) = core.delay_adapter() {
+                let _ = adapter.close_connection(None);
+            }
+        }
     }
     let set = app
         .state::<Mutex<RoutingOverrideRepository>>()
@@ -374,6 +406,50 @@ mod tests {
         assert_eq!(
             preview_match(&RuleMatcher::GeoSite("cn".into()), "example.cn"),
             None
+        );
+    }
+
+    #[test]
+    fn preview_ignores_unrelated_incomplete_rules_and_normalizes_bare_ip() {
+        use super::{preview_routing_rule, PreviewRoutingRuleInput};
+        use crate::routing_overrides::{
+            CustomGroupKind, CustomProxyGroup, GroupSelector, RoutingOverrideSet,
+        };
+
+        let group_id = uuid::Uuid::new_v4();
+        let set = RoutingOverrideSet {
+            schema_version: 1,
+            revision: 0,
+            rules: vec![RuleOverride {
+                id: uuid::Uuid::new_v4(),
+                name: "".into(),
+                enabled: true,
+                matcher: RuleMatcher::Domain("".into()),
+                outbound: "builtin:direct".into(),
+            }],
+            groups: vec![CustomProxyGroup {
+                id: group_id,
+                name: "Custom".into(),
+                enabled: true,
+                kind: CustomGroupKind::Select,
+                selectors: vec![GroupSelector::Group("".into())],
+            }],
+        };
+        let result = preview_routing_rule(PreviewRoutingRuleInput {
+            rule: RuleOverride {
+                id: uuid::Uuid::new_v4(),
+                name: "DNS IP".into(),
+                enabled: true,
+                matcher: RuleMatcher::IpCidr("1.1.1.1".into()),
+                outbound: format!("custom_group:{group_id}"),
+            },
+            target: "1.1.1.1".into(),
+            set,
+        })
+        .unwrap();
+        assert_eq!(
+            result.materialized_rule,
+            "IP-CIDR,1.1.1.1/32,Custom,no-resolve"
         );
     }
 }

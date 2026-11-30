@@ -107,4 +107,19 @@ describe("TunExclusionsPanel", () => {
     expect(await screen.findByText("C:\\Games\\game.exe")).toBeInTheDocument();
     expect(screen.getByText("Applying live in TUN")).toBeInTheDocument();
   });
+
+  it("shows an error callout and refresh button when loading fails", async () => {
+    invokeMock.mockRejectedValueOnce({
+      code: "state_unavailable",
+      message: "unavailable",
+    });
+
+    render(<TunExclusionsPanel />);
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Refresh status" }));
+    expect(
+      await screen.findByRole("button", { name: "LAN" }),
+    ).toBeInTheDocument();
+  });
 });

@@ -3,7 +3,7 @@ import { useCallback, useDeferredValue, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { NetworkQuickControls } from "../../features/network/NetworkQuickControls";
 import { useProxyCatalog } from "../../features/proxies/useProxyCatalog";
-import { ChainAndSpeedPanel } from "../../features/proxies/ChainAndSpeedPanel";
+import { SpeedTestPanel } from "../../features/proxies/SpeedTestPanel";
 import {
   loadProxyViewPreferences,
   saveProxyViewPreferences,
@@ -32,7 +32,7 @@ export function ProxiesPage() {
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query);
   const [source, setSource] = useState("all");
-  const [tool, setTool] = useState<"chain" | "speed" | null>(null);
+  const [showSpeedTest, setShowSpeedTest] = useState(false);
   const [viewPreferences, setViewPreferences] = useState(
     loadProxyViewPreferences,
   );
@@ -139,18 +139,17 @@ export function ProxiesPage() {
   );
   const testNode = proxies.testOne;
 
-  if (tool) {
+  if (showSpeedTest) {
     return (
       <div className="page proxies-page">
-        <ChainAndSpeedPanel
+        <SpeedTestPanel
           profileId={proxies.catalog?.profile_id ?? null}
           currentExit={
             proxies.catalog?.groups.find((item) => item.name === "GLOBAL")
               ?.current ?? null
           }
           coreRunning={proxies.catalog?.core_running ?? false}
-          onBack={() => setTool(null)}
-          view={tool}
+          onBack={() => setShowSpeedTest(false)}
         />
       </div>
     );
@@ -158,10 +157,7 @@ export function ProxiesPage() {
 
   return (
     <div className="page proxies-page">
-      <NetworkQuickControls
-        onOpenChain={() => setTool("chain")}
-        onOpenSpeed={() => setTool("speed")}
-      />
+      <NetworkQuickControls onOpenSpeed={() => setShowSpeedTest(true)} />
 
       {proxies.errorCode ? (
         <p className="callout error" role="alert">

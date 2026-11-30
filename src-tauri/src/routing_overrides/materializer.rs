@@ -7,8 +7,8 @@ use uuid::Uuid;
 use crate::{
     error::AppError,
     routing_overrides::{
-        CustomGroupKind, GroupSelector, OutboundCatalogEntry, RoutingOverrideSet,
-        RoutingValidationIssue, RoutingValidationSummary, RuleMatcher,
+        normalize_ip_cidr, CustomGroupKind, GroupSelector, OutboundCatalogEntry,
+        RoutingOverrideSet, RoutingValidationIssue, RoutingValidationSummary, RuleMatcher,
     },
 };
 
@@ -100,9 +100,9 @@ impl OutboundCatalog {
     }
 
     pub(crate) fn validate(&self, set: &RoutingOverrideSet) -> RoutingValidationSummary {
-        let mut issues = Vec::new();
-        if set.validate_shape().is_err() {
-            issues.push(issue("routing_overrides_invalid", "set"));
+        let mut issues = set.shape_issues();
+        if !issues.is_empty() {
+            issues.truncate(64);
             return summary(set, issues);
         }
         let reserved = ["global", "direct", "reject"];
@@ -227,10 +227,12 @@ impl OutboundCatalog {
                     );
                 }
                 GroupSelector::Group(child) => {
-                    self.expand_group(set, *child, visiting, depth + 1)?;
+                    let child =
+                        Uuid::parse_str(child).map_err(|_| AppError::RoutingOutboundMissing)?;
+                    self.expand_group(set, child, visiting, depth + 1)?;
                     let name = self
                         .custom_names
-                        .get(child)
+                        .get(&child)
                         .ok_or(AppError::RoutingOutboundMissing)?;
                     members.push(name.clone());
                 }
@@ -322,10 +324,14 @@ fn format_rule(matcher: &RuleMatcher, outbound: &str) -> String {
         RuleMatcher::DomainSuffix(_) => {
             format!("DOMAIN-SUFFIX,{},{outbound}", value.trim_start_matches('.'))
         }
-        RuleMatcher::IpCidr(_) if value.contains(':') => {
-            format!("IP-CIDR6,{value},{outbound},no-resolve")
+        RuleMatcher::IpCidr(_) => {
+            let cidr = normalize_ip_cidr(value).unwrap_or_else(|| value.to_owned());
+            if cidr.contains(':') {
+                format!("IP-CIDR6,{cidr},{outbound},no-resolve")
+            } else {
+                format!("IP-CIDR,{cidr},{outbound},no-resolve")
+            }
         }
-        RuleMatcher::IpCidr(_) => format!("IP-CIDR,{value},{outbound},no-resolve"),
         RuleMatcher::GeoSite(_) => format!("GEOSITE,{value},{outbound}"),
         RuleMatcher::GeoIp(_) => format!("GEOIP,{value},{outbound},no-resolve"),
         RuleMatcher::ProcessName(_) => format!("PROCESS-NAME,{value},{outbound}"),
@@ -421,14 +427,14 @@ mod tests {
                     name: "A".into(),
                     enabled: true,
                     kind: CustomGroupKind::Select,
-                    selectors: vec![GroupSelector::Group(b)],
+                    selectors: vec![GroupSelector::Group(b.to_string())],
                 },
                 CustomProxyGroup {
                     id: b,
                     name: "B".into(),
                     enabled: true,
                     kind: CustomGroupKind::Select,
-                    selectors: vec![GroupSelector::Group(a)],
+                    selectors: vec![GroupSelector::Group(a.to_string())],
                 },
             ],
         };

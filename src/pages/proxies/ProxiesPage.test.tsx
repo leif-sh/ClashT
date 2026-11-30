@@ -41,29 +41,16 @@ function nodeNames(container: HTMLElement) {
 }
 
 vi.mock("../../features/network/NetworkQuickControls", () => ({
-  NetworkQuickControls: ({
-    onOpenChain,
-    onOpenSpeed,
-  }: {
-    onOpenChain: () => void;
-    onOpenSpeed: () => void;
-  }) => (
+  NetworkQuickControls: ({ onOpenSpeed }: { onOpenSpeed: () => void }) => (
     <section aria-label="Runtime policy">
-      <button onClick={onOpenChain}>Proxy chain</button>
       <button onClick={onOpenSpeed}>Exit speed</button>
     </section>
   ),
 }));
 
-vi.mock("../../features/proxies/ChainAndSpeedPanel", () => ({
-  ChainAndSpeedPanel: ({
-    onBack,
-    view,
-  }: {
-    onBack: () => void;
-    view: "chain" | "speed";
-  }) => (
-    <section aria-label={`${view} tool`}>
+vi.mock("../../features/proxies/SpeedTestPanel", () => ({
+  SpeedTestPanel: ({ onBack }: { onBack: () => void }) => (
+    <section aria-label="speed tool">
       <button onClick={onBack}>Back to node catalog</button>
     </section>
   ),
@@ -76,25 +63,26 @@ beforeEach(() => {
 });
 
 describe("ProxiesPage", () => {
-  it("keeps tools secondary to the runtime policy and node catalog", () => {
+  it("keeps exit speed secondary to the runtime policy and node catalog without proxy chain", () => {
     render(<ProxiesPage />);
 
     expect(screen.getByLabelText("Runtime policy")).toBeVisible();
     expect(screen.getByText("Node catalog")).toBeVisible();
-    expect(screen.queryByLabelText("chain tool")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Proxy chain" }),
+    ).not.toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Refresh" }),
     ).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Proxy chain" }));
-    expect(screen.getByLabelText("chain tool")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Exit speed" }));
+    expect(screen.getByLabelText("speed tool")).toBeVisible();
     expect(screen.queryByText("Node catalog")).not.toBeInTheDocument();
 
     fireEvent.click(
       screen.getByRole("button", { name: "Back to node catalog" }),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Exit speed" }));
-    expect(screen.getByLabelText("speed tool")).toBeVisible();
+    expect(screen.getByText("Node catalog")).toBeVisible();
   });
 
   it("keeps the current node first through availability filtering and sorting", () => {
