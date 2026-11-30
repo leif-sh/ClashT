@@ -72,6 +72,8 @@ pub enum AppError {
     ProfileRequired,
     #[error("the active runtime configuration is invalid")]
     InvalidRuntimeConfig,
+    #[error("follow profile routing requires profile rules with a MATCH fallback")]
+    FollowProfileRulesRequired,
     #[error("mihomo rejected the candidate configuration: {0}")]
     #[allow(dead_code)]
     CoreConfigTestFailed(String),
@@ -380,6 +382,7 @@ impl From<AppError> for CommandError {
             AppError::TunSystemProxyConflict => "tun_system_proxy_conflict",
             AppError::ProfileRequired => "profile_required",
             AppError::InvalidRuntimeConfig => "invalid_runtime_config",
+            AppError::FollowProfileRulesRequired => "follow_profile_rules_required",
             AppError::CoreConfigTestFailed(_) => "core_config_test_failed",
             AppError::CoreConfigTestLaunchFailed => "core_config_test_launch_failed",
             AppError::CoreConfigTestTimeout => "core_config_test_timeout",
@@ -520,6 +523,10 @@ impl From<AppError> for CommandError {
                 "add or import a valid profile before starting mihomo".to_string()
             }
             AppError::InvalidRuntimeConfig => "the active profile is not safe to run".to_string(),
+            AppError::FollowProfileRulesRequired => {
+                "this profile has no routing rules or MATCH fallback for follow-profile routing"
+                    .to_string()
+            }
             AppError::CoreConfigTestFailed(_) => {
                 "mihomo rejected the candidate profile".to_string()
             }
@@ -716,6 +723,12 @@ mod tests {
         assert_eq!(
             CommandError::from(AppError::AutostartUpdateFailed).code,
             "autostart_update_failed"
+        );
+        let follow_profile = CommandError::from(AppError::FollowProfileRulesRequired);
+        assert_eq!(follow_profile.code, "follow_profile_rules_required");
+        assert_eq!(
+            follow_profile.message,
+            "this profile has no routing rules or MATCH fallback for follow-profile routing"
         );
     }
 

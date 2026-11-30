@@ -398,7 +398,7 @@ fn profile_rules(root: &Mapping, required: bool) -> Result<Vec<Value>, AppError>
     let rules = match root.get(&rules_key) {
         Some(Value::Sequence(rules)) => rules.clone(),
         Some(_) => return Err(AppError::InvalidRuntimeConfig),
-        None if required => return Err(AppError::InvalidRuntimeConfig),
+        None if required => return Err(AppError::FollowProfileRulesRequired),
         None => Vec::new(),
     };
     Ok(rules)
@@ -439,7 +439,7 @@ fn materialize_follow_profile_rules(
         .iter()
         .find(|rule| is_terminal_match(rule))
         .cloned()
-        .ok_or(AppError::InvalidRuntimeConfig)?;
+        .ok_or(AppError::FollowProfileRulesRequired)?;
     let mut rules = bypass_rules(settings)?;
     rules.extend(process_rules);
     rules.extend(user_rules);
@@ -572,6 +572,7 @@ fn ipv4_wildcard_cidr(entry: &str) -> Option<String> {
 mod tests {
     use super::RuntimeMaterializer;
     use crate::{
+        error::AppError,
         routing_overrides::{RoutingOverrideSet, RuleMatcher, RuleOverride},
         runtime::{DnsSettings, NetworkSettings, RoutingPolicy},
         tun::{CaptureMode, ProcessDirectRule, ProcessMatcherKind, TunSettings},
@@ -1135,14 +1136,66 @@ mod tests {
             ..NetworkSettings::default()
         };
 
-        assert!(RuntimeMaterializer::materialize(
+        let missing_rules = RuntimeMaterializer::materialize(
             &generated,
             &candidate,
             &settings,
             &TunSettings::default(),
             "expected",
         )
-        .is_err());
+        .unwrap_err();
+        assert!(matches!(
+            missing_rules,
+            AppError::FollowProfileRulesRequired
+        ));
+
+        fs::write(&generated, "proxies: []\nrules:\n  - DOMAIN,example.com,DIRECT\n").unwrap();
+        let missing_match = RuntimeMaterializer::materialize(
+            &generated,
+            &candidate,
+            &settings,
+            &TunSettings::default(),
+            "expected",
+        )
+        .unwrap_err();
+        assert!(matches!(
+            missing_match,
+            AppError::FollowProfileRulesRequired
+        ));
+    }
+
+    #[test]
+    fn follow_profile_accepts_converted_uri_profile_with_match_global() {
+        let root = tempdir().unwrap();
+        let generated = root.path().join("generated.yaml");
+        let candidate = root.path().join("candidate-active.yaml");
+        fs::write(
+            &generated,
+            "proxies:\n  - {name: Node, type: socks5, server: 127.0.0.1, port: 1080}\nrules:\n  - MATCH,GLOBAL\n",
+        )
+        .unwrap();
+        let settings = NetworkSettings {
+            routing_policy: RoutingPolicy::FollowProfile,
+            ..NetworkSettings::default()
+        };
+
+        RuntimeMaterializer::materialize(
+            &generated,
+            &candidate,
+            &settings,
+            &TunSettings::default(),
+            "expected",
+        )
+        .unwrap();
+        let value: serde_yaml_ng::Value =
+            serde_yaml_ng::from_slice(&fs::read(candidate).unwrap()).unwrap();
+        let rules = value["rules"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .map(|rule| rule.as_str().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(rules.last().copied(), Some("MATCH,GLOBAL"));
     }
 
     #[test]

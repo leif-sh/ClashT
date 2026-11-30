@@ -674,6 +674,7 @@ fn should_retry_recovery(error: &AppError) -> bool {
         error,
         AppError::ProfileRequired
             | AppError::InvalidRuntimeConfig
+            | AppError::FollowProfileRulesRequired
             | AppError::CoreConfigTestFailed(_)
     )
 }

@@ -556,15 +556,25 @@ where
         drop(delay_jobs);
         let mut core = core_state.lock().map_err(|_| AppError::StateUnavailable)?;
 
-        let id = profiles
-            .active_profile_id()
-            .ok_or(AppError::ProfileRequired)?;
-        let generated = profiles.generated_config_path(id)?;
         let mut next = settings_repository.get();
         change(&mut next);
         if !next.validate() {
             return Err(AppError::InvalidNetworkSettings);
         }
+        let Some(id) = profiles.active_profile_id() else {
+            validate_settings_without_active_profile(&next)?;
+            if next.routing_policy == RoutingPolicy::Smart {
+                ensure_runtime_routing_assets(&app, &paths.runtime)?;
+            }
+            settings_repository.update(next.clone())?;
+            let proxy_status = app
+                .state::<Mutex<SystemProxyService>>()
+                .lock()
+                .map_err(|_| AppError::StateUnavailable)?
+                .status()?;
+            return Ok::<_, AppError>(dto(&next, proxy_status, false));
+        };
+        let generated = profiles.generated_config_path(id)?;
         let global_proxy_available = profile_supports_global_proxy(&generated)?;
         if next.routing_policy == RoutingPolicy::GlobalProxy && !global_proxy_available {
             return Err(AppError::GlobalProxyUnavailable);
@@ -622,6 +632,16 @@ where
         .emit(event, &result)
         .map_err(|_| AppError::StateUnavailable)?;
     Ok(result)
+}
+
+fn validate_settings_without_active_profile(settings: &NetworkSettings) -> Result<(), AppError> {
+    if !settings.validate() {
+        return Err(AppError::InvalidNetworkSettings);
+    }
+    if settings.routing_policy == RoutingPolicy::GlobalProxy {
+        return Err(AppError::GlobalProxyUnavailable);
+    }
+    Ok(())
 }
 
 fn dto(
@@ -832,7 +852,7 @@ fn route_decision_name(outbound: &str) -> &'static str {
 mod tests {
     use super::{
         dto, ensure_system_proxy_compatible, ip_in_cidr, predict_rule, route_decision_name,
-        validate_rule_target, RuleTarget,
+        validate_rule_target, validate_settings_without_active_profile, RuleTarget,
     };
     use crate::{
         core::CoreOwner,
@@ -922,5 +942,38 @@ mod tests {
                 Err(AppError::TunSystemProxyConflict)
             ));
         }
+    }
+
+    #[test]
+    fn validates_settings_updates_without_active_profile() {
+        for policy in [
+            RoutingPolicy::Smart,
+            RoutingPolicy::FollowProfile,
+            RoutingPolicy::Direct,
+        ] {
+            let settings = NetworkSettings {
+                routing_policy: policy,
+                ..NetworkSettings::default()
+            };
+            assert!(validate_settings_without_active_profile(&settings).is_ok());
+        }
+
+        let global = NetworkSettings {
+            routing_policy: RoutingPolicy::GlobalProxy,
+            ..NetworkSettings::default()
+        };
+        assert!(matches!(
+            validate_settings_without_active_profile(&global),
+            Err(AppError::GlobalProxyUnavailable)
+        ));
+
+        let invalid = NetworkSettings {
+            bypass: vec![String::new()],
+            ..NetworkSettings::default()
+        };
+        assert!(matches!(
+            validate_settings_without_active_profile(&invalid),
+            Err(AppError::InvalidNetworkSettings)
+        ));
     }
 }

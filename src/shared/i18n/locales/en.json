@@ -903,6 +903,7 @@
     "system_proxy_core_unavailable": "The mihomo core must be healthy before enabling the system proxy.",
     "profile_required": "Add a subscription or import a valid local profile first.",
     "invalid_runtime_config": "The active profile is not safe to run.",
+    "follow_profile_rules_required": "This profile has no routing rules or MATCH fallback required by Follow Profile mode. Switch routing policy to Smart/Global or use a profile with rules.",
     "core_config_test_failed": "The subscription contains configuration that mihomo does not support or cannot parse, so it has not been enabled.",
     "core_config_test_launch_failed": "The mihomo configuration checker could not start. Try again later; the current configuration is unchanged.",
     "core_config_test_timeout": "The mihomo configuration check did not finish in time. Try again later; the current configuration is unchanged.",

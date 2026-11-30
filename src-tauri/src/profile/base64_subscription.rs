@@ -76,6 +76,10 @@ fn convert_uri_list(decoded: &[u8]) -> Result<Vec<u8>, &'static str> {
     }
     let mut root = Mapping::new();
     root.insert(key("proxies"), Value::Sequence(proxies));
+    root.insert(
+        key("rules"),
+        Value::Sequence(vec![Value::String("MATCH,GLOBAL".into())]),
+    );
     let bytes = serde_yaml_ng::to_string(&Value::Mapping(root))
         .map_err(|_| "decoded Base64 subscription could not be converted")?
         .into_bytes();
@@ -733,5 +737,21 @@ mod tests {
             b"socks5://user:pass@example.com:1080?unexpected=value"
         )
         .is_err());
+    }
+
+    #[test]
+    fn converted_uri_list_includes_default_match_global_rule() {
+        let lines = "socks5://user:pass@socks.example.com:1080#SOCKS";
+        let normalized = normalize_subscription_payload(STANDARD.encode(lines).as_bytes()).unwrap();
+        let document: Value = serde_yaml_ng::from_slice(&normalized).unwrap();
+        let rules = document["rules"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .map(|rule| rule.as_str().unwrap())
+            .collect::<Vec<_>>();
+
+        assert_eq!(rules, ["MATCH,GLOBAL"]);
+        assert!(document.get("proxy-groups").is_none());
     }
 }
